@@ -1,5 +1,5 @@
 import type { Emote, EmoteIdentity, EmoteProvider } from './emotes';
-import { isRecord } from './settings';
+import { isRecord } from '../settings/settings';
 
 const STORAGE_KEY = 'recentEmotes';
 const LIMIT = 12;

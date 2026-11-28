@@ -1,5 +1,5 @@
 import { openSettingsDialog } from './settings-dialog';
-import { onTwitchPopover } from './twitch-popover';
+import { onTwitchPopover } from '../twitch/twitch-popover';
 
 export function installChatSettingsEntry(): void {
   onTwitchPopover(document, {

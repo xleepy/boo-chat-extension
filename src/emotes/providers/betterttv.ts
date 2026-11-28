@@ -1,6 +1,6 @@
-import type { Emote } from './emotes';
+import type { Emote } from '../emotes';
 import { fetchPublicJson } from './public-json';
-import { isRecord } from './settings';
+import { isRecord } from '../../settings/settings';
 
 const API = 'https://api.betterttv.net/3/cached';
 

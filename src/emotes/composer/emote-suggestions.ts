@@ -1,10 +1,10 @@
-import type { EmoteCatalog } from './emote-catalog';
-import type { Emote, EmoteSelection, EmoteThumbnail } from './emotes';
-import { emoteImage } from './message-content';
-import type { Settings } from './settings';
+import type { EmoteCatalog } from '../emote-catalog';
+import type { Emote, EmoteSelection, EmoteThumbnail } from '../emotes';
+import { emoteImage } from '../../chat/message-content';
+import type { Settings } from '../../settings/settings';
 import {
   findTwitchSuggestions, hasTwitchCompletion, twitchEmoteSuggestions, twitchSuggestionsChanged, twitchSuggestionSurface,
-} from './twitch-suggestions';
+} from '../../twitch/twitch-suggestions';
 
 const LIMIT = 8;
 const REPLACED = 'tcl-replaced-suggestions';

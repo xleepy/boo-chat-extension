@@ -1,7 +1,7 @@
-import { CHANNEL_REQUEST, CHANNEL_RESPONSE, CHAT_ROOT, chatRoute } from './twitch-dom';
-import type { ChatChannel, ChatRoute } from './twitch-dom';
-import { installTwitchEmoteReader } from './twitch-emote-data';
-import { reactProps } from './twitch-react';
+import { CHANNEL_REQUEST, CHANNEL_RESPONSE, CHAT_ROOT, chatRoute } from './twitch/twitch-dom';
+import type { ChatChannel, ChatRoute } from './twitch/twitch-dom';
+import { installTwitchEmoteReader } from './twitch/twitch-emote-data';
+import { reactProps } from './twitch/twitch-react';
 
 interface VideoProps {
   data?: { video?: { id?: unknown; owner?: { id?: unknown; login?: unknown } } };

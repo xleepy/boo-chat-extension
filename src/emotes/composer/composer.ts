@@ -1,10 +1,10 @@
-import { EDITOR, NATIVE_EMOTE, ROW } from './twitch-dom';
-import { EMOTE_PICKER_BUTTON, EmoteMenu } from './emote-menu';
-import type { EmoteCatalog } from './emote-catalog';
+import { EDITOR, NATIVE_EMOTE, ROW } from '../../twitch/twitch-dom';
+import { EMOTE_PICKER_BUTTON, EmoteMenu } from '../picker/emote-menu';
+import type { EmoteCatalog } from '../emote-catalog';
 import { EmoteSuggestions } from './emote-suggestions';
-import type { EmoteSelection } from './emotes';
-import { recordRecentEmote } from './recent-emotes';
-import type { Settings } from './settings';
+import type { EmoteSelection } from '../emotes';
+import { recordRecentEmote } from '../recent-emotes';
+import type { Settings } from '../../settings/settings';
 
 const SLATE_TEXT = '[data-slate-string], [data-slate-zero-width]';
 

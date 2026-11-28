@@ -1,9 +1,9 @@
 import type { EmotePalette } from './emote-palette';
-import type { EmoteCatalog } from './emote-catalog';
-import type { EmoteSelection } from './emotes';
-import { emptyRecentEmotes, watchRecentEmotes } from './recent-emotes';
-import type { Settings } from './settings';
-import { loadTwitchEmoteSets, visibleTwitchPicker } from './twitch-emote-source';
+import type { EmoteCatalog } from '../emote-catalog';
+import type { EmoteSelection } from '../emotes';
+import { emptyRecentEmotes, watchRecentEmotes } from '../recent-emotes';
+import type { Settings } from '../../settings/settings';
+import { loadTwitchEmoteSets, visibleTwitchPicker } from '../../twitch/twitch-emote-source';
 
 export const EMOTE_PICKER_BUTTON = 'button[data-a-target="emote-picker-button"]';
 const MENU_WIDTH = 350;

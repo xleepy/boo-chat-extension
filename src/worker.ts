@@ -1,6 +1,6 @@
-import { defaults, isRecord, normalizeSettings } from './settings';
-import { loadEmotes } from './emote-sets';
-import { parseRecentSelection, saveRecentEmote } from './recent-emotes';
+import { defaults, isRecord, normalizeSettings } from './settings/settings';
+import { loadEmotes } from './emotes/providers/emote-sets';
+import { parseRecentSelection, saveRecentEmote } from './emotes/recent-emotes';
 
 const importMarker = 'rteSettingsImported';
 let pendingWrite: Promise<void> = Promise.resolve();

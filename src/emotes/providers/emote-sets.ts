@@ -1,6 +1,6 @@
 import { fetchBetterTTVEmotes } from './betterttv';
-import { SET_REFRESH_MS } from './emotes';
-import type { Emote, EmoteProvider } from './emotes';
+import { SET_REFRESH_MS } from '../emotes';
+import type { Emote, EmoteProvider } from '../emotes';
 import { fetchSevenTVEmotes } from './seventv';
 
 const sources = { sevenTV: fetchSevenTVEmotes, betterTTV: fetchBetterTTVEmotes };

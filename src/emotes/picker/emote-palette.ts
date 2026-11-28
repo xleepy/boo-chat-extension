@@ -1,14 +1,14 @@
 import { adoptStyles, html, nothing, render } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
-import type { EmoteCatalog, EmoteGroup } from './emote-catalog';
+import type { EmoteCatalog, EmoteGroup } from '../emote-catalog';
 import { menuStyles } from './emote-menu-styles';
-import { emoteProviderNames, emoteProviders, emoteScopes, emoteSource } from './emotes';
-import type { EmoteScope, EmoteSelection, EmoteThumbnail } from './emotes';
+import { emoteProviderNames, emoteProviders, emoteScopes, emoteSource } from '../emotes';
+import type { EmoteScope, EmoteSelection, EmoteThumbnail } from '../emotes';
 import { pickerIcon } from './picker-icons';
-import { availableRecentEmotes } from './recent-emotes';
-import type { RecentEmotes } from './recent-emotes';
-import type { Settings } from './settings';
-import type { TwitchEmoteSection, TwitchEmoteSets } from './twitch-emote-data';
+import { availableRecentEmotes } from '../recent-emotes';
+import type { RecentEmotes } from '../recent-emotes';
+import type { Settings } from '../../settings/settings';
+import type { TwitchEmoteSection, TwitchEmoteSets } from '../../twitch/twitch-emote-data';
 
 const GROUP_PAGE_SIZE = 24;
 const SCOPE_LABELS = { channel: 'Смайлы канала', global: 'Глобальные смайлы' } satisfies Record<EmoteScope, string>;

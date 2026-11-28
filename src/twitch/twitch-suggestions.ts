@@ -1,4 +1,4 @@
-import type { EmoteThumbnail } from './emotes';
+import type { EmoteThumbnail } from '../emotes/emotes';
 
 const MATCH_LIST = '.autocomplete-match-list, [data-a-target="chat-input-autocomplete"], .chat-autocomplete-list, .chat-autocomplete';
 const MATCH_OPTION = 'button[data-click-index], [role="option"]';

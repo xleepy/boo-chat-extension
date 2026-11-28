@@ -1,6 +1,6 @@
 import { emoteProviderNames, emoteProviders, emoteScopes } from './emotes';
 import type { Emote, EmoteProvider, EmoteScope, EmoteSets } from './emotes';
-import type { Settings } from './settings';
+import type { Settings } from '../settings/settings';
 
 export interface EmoteGroup {
   id: EmoteProviderAndScope;

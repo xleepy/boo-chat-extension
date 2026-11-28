@@ -1,7 +1,7 @@
-import { emoteSource } from './emotes';
-import type { Emote, EmoteThumbnail } from './emotes';
-import { isSetId } from './seventv';
-import type { Settings } from './settings';
+import { emoteSource } from '../emotes/emotes';
+import type { Emote, EmoteThumbnail } from '../emotes/emotes';
+import { isSetId } from '../emotes/providers/seventv';
+import type { Settings } from '../settings/settings';
 
 export function webUrl(text: string): URL | undefined {
   const address = /^www\./i.test(text) ? 'https://' + text : text;

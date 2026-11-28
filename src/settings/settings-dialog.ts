@@ -1,4 +1,4 @@
-import styles from '../extension/options.css';
+import styles from '../../extension/options.css';
 import { createSettingsPanel } from './settings-form';
 import { mountSettingsPanel } from './settings-panel';
 
