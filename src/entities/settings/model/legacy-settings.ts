@@ -68,7 +68,6 @@ export function readLegacySettings(storage: Storage): Partial<Settings> {
     unlistedEmotes: flag(data.emotes, 6),
     emoteScale: data.emoteScale,
     emoteMargin: data.emoteMargin,
-    tooltipScale: data.emoteTooltipScale,
     emoteMenu: typeof data.emoteMenu === 'number' ? data.emoteMenu > 0 : data.clickTwitchEmotes,
     autocomplete: data.emoteAutocomplete,
     preferEmotes: data.tabCompletionEmotePriority,

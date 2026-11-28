@@ -171,15 +171,15 @@
   line-height: 0;
   margin-block: var(--tcl-emote-margin, -0.5rem);
 }
+.tcl-emote:focus-visible {
+  outline: 2px solid var(--color-border-button-focus, #a970ff);
+  outline-offset: 2px;
+}
 .tcl-emote-image {
   width: calc(var(--tcl-asset-width, 28) * var(--tcl-emote-scale, 1) * 1px);
   height: calc(var(--tcl-asset-height, 28) * var(--tcl-emote-scale, 1) * 1px);
   max-width: 100%;
   object-fit: contain;
-}
-.tcl-emote:is(:hover, :focus-visible) {
-  scale: var(--tcl-tooltip-scale, 2);
-  z-index: 4;
 }
 .tcl-overlay-host { position: relative; }
 .tcl-overlay-host > .tcl-emote-layer {

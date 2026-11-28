@@ -11,7 +11,6 @@ export const defaults = {
   unlistedEmotes: true,
   emoteScale: 1,
   emoteMargin: -0.5,
-  tooltipScale: 1,
   emoteMenu: true,
   autocomplete: true,
   preferEmotes: false,
@@ -53,7 +52,6 @@ export const settingKeys = Object.keys(defaults) as SettingKey[];
 export const ranges = {
   emoteScale: [0.25, 3],
   emoteMargin: [-1, 1],
-  tooltipScale: [0.25, 3],
   imageWidth: [50, 800],
   imageHeight: [50, 800],
   fontSize: [0, 32],
