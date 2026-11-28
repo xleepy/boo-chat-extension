@@ -1,23 +1,26 @@
 import { html, nothing } from 'lit';
 import type { TemplateResult } from 'lit';
 import type { Translate } from '../shared/i18n';
+import { closeButton } from '../ui/close-button';
+import { checkboxField, colorField, field, fieldGroup, numberField, selectField } from '../ui/form-fields';
+import type { FieldLayout } from '../ui/form-fields';
+import { tabs } from '../ui/tabs';
 import { emotePreferences } from './emote-preferences';
 import { previewSiteList } from './preview-site-list';
 import { languageNames, ranges } from './settings';
 import type { SettingKey, Settings } from './settings';
 
 const manifest = chrome.runtime.getManifest();
-const tabLabelKeys = {
-  general: 'settingsTabGeneral',
-  emotes: undefined,
-  media: 'settingsTabLinks',
-  chat: 'settingsTabChat',
-  filters: 'settingsTabFilters',
-  about: 'settingsTabAbout',
-} as const;
+const settingsTabs = [
+  { id: 'general', label: 'settingsTabGeneral' },
+  { id: 'emotes', label: undefined },
+  { id: 'media', label: 'settingsTabLinks' },
+  { id: 'chat', label: 'settingsTabChat' },
+  { id: 'filters', label: 'settingsTabFilters' },
+  { id: 'about', label: 'settingsTabAbout' },
+] as const;
 
-export type SettingsTab = keyof typeof tabLabelKeys;
-export const settingsTabs = Object.keys(tabLabelKeys) as SettingsTab[];
+export type SettingsTab = (typeof settingsTabs)[number]['id'];
 
 type CheckboxSetting = {
   [Key in SettingKey]: Settings[Key] extends boolean ? Key : never;
@@ -34,7 +37,6 @@ interface SettingsView extends Fields {
   status: string;
   previewSites: readonly string[];
   selectTab: (tab: SettingsTab) => void;
-  onTabKey: (tab: SettingsTab, event: KeyboardEvent) => void;
   onChange: (event: Event) => void;
   forgetSite: (site: string) => void;
   dismiss?: () => void;
@@ -44,25 +46,17 @@ export function inputValue(name: SettingKey, value: Settings[SettingKey]): strin
   return name === 'stripeColor' && value === '' ? '#352b44' : String(value);
 }
 
-function field(label: string, control: TemplateResult, stacked = false): TemplateResult {
-  return html`<label class=${stacked ? 'stack' : nothing}>${label}${control}</label>`;
-}
-
 function checkbox({ settings, disabled }: Fields, label: string, name: CheckboxSetting): TemplateResult {
-  return field(label, html`<input type="checkbox" name=${name} .checked=${settings[name]} ?disabled=${disabled}>`);
+  return checkboxField({ label, name, disabled, checked: settings[name] });
 }
 
-function number({ settings, disabled }: Fields, label: string, name: keyof typeof ranges, step = 1): TemplateResult {
+function number({ settings, disabled }: Fields, label: string, name: keyof typeof ranges, step?: number): TemplateResult {
   const [min, max] = ranges[name];
-  return field(label, html`
-    <input type="number" name=${name} min=${min} max=${max} step=${step} .value=${String(settings[name])} ?disabled=${disabled}>
-  `);
+  return numberField({ label, name, disabled, value: settings[name], min, max, step });
 }
 
 function color({ settings, disabled }: Fields, label: string, name: 'stripeColor' | 'highlightColor'): TemplateResult {
-  return field(label, html`
-    <input type="color" name=${name} .value=${inputValue(name, settings[name])} ?disabled=${disabled}>
-  `);
+  return colorField({ label, name, disabled, value: inputValue(name, settings[name]) });
 }
 
 function select(
@@ -70,16 +64,14 @@ function select(
   label: string,
   name: 'language' | 'mediaMode' | 'chatSide' | 'deletedMode',
   options: Record<string, string>,
-  stacked = false,
+  layout?: FieldLayout,
 ): TemplateResult {
-  return field(label, html`
-    <select name=${name} ?disabled=${disabled}>
-      ${Object.entries(options).map(([value, text]) => html`
-        <option value=${value} lang=${name === 'language' && value !== 'auto' ? value : nothing}
-          .selected=${settings[name] === value}>${text}</option>
-      `)}
-    </select>
-  `, stacked);
+  return selectField({
+    label, name, disabled, layout, value: settings[name],
+    options: Object.entries(options).map(([value, label]) => ({
+      value, label, language: name === 'language' && value !== 'auto' ? value : undefined,
+    })),
+  });
 }
 
 function generalFields(state: Fields): TemplateResult {
@@ -102,7 +94,7 @@ function mediaFields(state: Fields): TemplateResult[] {
   return [
     select(state, message('settingsMediaMode'), 'mediaMode', {
       both: message('settingsMediaBoth'), links: message('settingsMediaLinks'), preview: message('settingsMediaPreview'), hide: message('settingsMediaHide'),
-    }, true),
+    }, 'stacked'),
     checkbox(state, message('settingsBlurPreviews'), 'blurPreviews'),
     checkbox(state, message('settingsZoomPreviews'), 'zoomPreviews'),
     number(state, message('settingsImageWidth'), 'imageWidth'),
@@ -114,12 +106,11 @@ function mediaFields(state: Fields): TemplateResult[] {
 function chatFields(state: Fields): TemplateResult {
   const { settings, disabled, message } = state;
   return html`
-    <fieldset>
-      <legend>${message('settingsAppearance')}</legend>
+    ${fieldGroup(message('settingsAppearance'), html`
       ${field(message('settingsFontFamily'), html`
         <input type="text" name="fontFamily" maxlength="80" placeholder=${message('settingsTwitchDefault')}
           .value=${settings.fontFamily} ?disabled=${disabled}>
-      `, true)}
+      `, 'stacked')}
       ${number(state, message('settingsFontSize'), 'fontSize')}
       ${number(state, message('settingsChatWidth'), 'chatWidth')}
       ${select(state, message('settingsChatSide'), 'chatSide', { right: message('settingsChatRight'), left: message('settingsChatLeft') })}
@@ -130,9 +121,8 @@ function chatFields(state: Fields): TemplateResult {
       ${checkbox(state, message('settingsLocalizedNames'), 'showLocalizedNames')}
       ${checkbox(state, message('settingsBadges'), 'showBadges')}
       ${checkbox(state, message('settingsVodTimestamps'), 'showVodTimestamps')}
-    </fieldset>
-    <fieldset>
-      <legend>${message('settingsMessages')}</legend>
+    `)}
+    ${fieldGroup(message('settingsMessages'), html`
       ${checkbox(state, message('settingsReplies'), 'showReplies')}
       ${checkbox(state, message('settingsPinned'), 'showPinned')}
       ${checkbox(state, message('settingsCommunity'), 'showCommunity')}
@@ -140,9 +130,9 @@ function chatFields(state: Fields): TemplateResult {
       ${checkbox(state, message('settingsCopyMessages'), 'copyMessages')}
       ${select(state, message('settingsDeletedMode'), 'deletedMode', {
         twitch: message('settingsTwitchDefault'), show: message('settingsDeletedShow'), highlight: message('settingsDeletedHighlight'), hide: message('settingsDeletedHide'),
-      }, true)}
+      }, 'stacked')}
       ${checkbox(state, message('settingsDimDeleted'), 'dimDeleted')}
-    </fieldset>
+    `)}
   `;
 }
 
@@ -167,8 +157,8 @@ function filterFields(state: Fields): TemplateResult {
   `;
   return html`
     <p id="filter-help">${filterHelp(message)}</p>
-    ${field(message('settingsHideRules'), rules('hideRules'), true)}
-    ${field(message('settingsHighlightRules'), rules('highlightRules'), true)}
+    ${field(message('settingsHideRules'), rules('hideRules'), 'stacked')}
+    ${field(message('settingsHighlightRules'), rules('highlightRules'), 'stacked')}
     ${color(state, message('settingsHighlightColor'), 'highlightColor')}
     ${number(state, message('settingsHighlightOpacity'), 'highlightOpacity', 5)}
   `;
@@ -204,34 +194,29 @@ export function settingsPanelTemplate(view: SettingsView): TemplateResult {
     filters: filterFields(view),
     about: aboutProject(message),
   };
+  const { list, panels } = tabs({
+    label: message('settings'),
+    items: settingsTabs.map(({ id, label }) => ({
+      id,
+      label: label ? message(label) : '7TV',
+      content: fields[id],
+      focusable: id === 'about',
+    })),
+    active: view.tab,
+    onSelect: view.selectTab,
+  });
 
   return html`
     <main>
       <header>
         <h1 id="settings-title">${manifest.name}</h1>
         <output id="status" role="status" aria-live="polite">${view.status}</output>
-        ${view.dismiss ? html`
-          <button type="button" class="settings-close" aria-label=${message('settingsClose')} autofocus @click=${view.dismiss}>×</button>
-        ` : nothing}
+        ${view.dismiss ? closeButton({
+          label: message('settingsClose'), dismiss: view.dismiss, className: 'settings-close', autofocus: true,
+        }) : nothing}
       </header>
-      <nav role="tablist" aria-label=${message('settings')}>
-        ${settingsTabs.map(tab => {
-          const label = tabLabelKeys[tab];
-          return html`
-            <button id=${'tab-' + tab} type="button" role="tab" aria-controls=${tab}
-              aria-selected=${String(tab === view.tab)} tabindex=${tab === view.tab ? 0 : -1}
-              @click=${() => view.selectTab(tab)} @keydown=${(event: KeyboardEvent) => view.onTabKey(tab, event)}>
-              ${label ? message(label) : '7TV'}
-            </button>
-          `;
-        })}
-      </nav>
-      <form @change=${view.onChange} @submit=${onSubmit}>
-        ${settingsTabs.map(tab => html`
-          <section id=${tab} role="tabpanel" aria-labelledby=${'tab-' + tab}
-            tabindex=${tab === 'about' ? 0 : nothing} ?hidden=${tab !== view.tab}>${fields[tab]}</section>
-        `)}
-      </form>
+      ${list}
+      <form @change=${view.onChange} @submit=${onSubmit}>${panels}</form>
     </main>
   `;
 }

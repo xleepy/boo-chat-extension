@@ -1,5 +1,6 @@
 import { html, render } from 'lit';
-import styles from '../../extension/options.css';
+import panelStyles from '../../extension/options.css';
+import uiStyles from '../../extension/ui.css';
 import { mountSettingsPanel } from './settings-panel';
 
 let activeDialog: HTMLDialogElement | undefined;
@@ -8,7 +9,7 @@ let sheet: CSSStyleSheet | undefined;
 function settingsStyles(): CSSStyleSheet {
   if (!sheet) {
     sheet = new CSSStyleSheet();
-    sheet.replaceSync(styles);
+    sheet.replaceSync(uiStyles + '\n' + panelStyles);
   }
   return sheet;
 }

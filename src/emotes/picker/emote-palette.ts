@@ -11,6 +11,7 @@ import type { RecentEmotes } from '../recent-emotes';
 import type { Settings } from '../../settings/settings';
 import { twitchEmoteSections } from '../../twitch/twitch-emote-data';
 import type { TwitchEmoteSection, TwitchEmoteSets } from '../../twitch/twitch-emote-data';
+import { closeButton } from '../../ui/close-button';
 
 const GROUP_PAGE_SIZE = 24;
 const groupTitleKeys = { channel: 'emoteChannelTitle', global: 'emoteGlobalTitle', recent: 'emoteRecent' } as const;
@@ -103,9 +104,10 @@ export class EmotePalette {
             <input type="search" aria-label=${searchLabel} placeholder=${searchLabel} autocomplete="off"
               spellcheck="false" .value=${this.query} @input=${this.onSearch}>
           </label>
-          <button class="close" type="button" title=${message('emoteClose')} aria-label=${message('emoteCloseMenu')} @click=${this.options.dismiss}>
-            ${pickerIcon('close')}
-          </button>
+          ${closeButton({
+            label: message('emoteCloseMenu'), title: message('emoteClose'), dismiss: this.options.dismiss,
+            className: 'close', icon: pickerIcon('close'),
+          })}
         </header>
         <div class="body" ?data-twitch=${twitch}>
           <div class="sources" role="group" aria-label=${message('emoteSources')}>

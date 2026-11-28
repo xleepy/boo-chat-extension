@@ -1,6 +1,6 @@
 import { render } from 'lit';
 import { getLocale } from '../shared/i18n';
-import { inputValue, settingsPanelTemplate, settingsTabs } from './settings-form';
+import { inputValue, settingsPanelTemplate } from './settings-form';
 import type { SettingsTab } from './settings-form';
 import { changePreviewSite, watchPreviewSites } from './preview-sites';
 import { defaults, normalizeSettings, saveSettings, watchSettings } from './settings';
@@ -57,7 +57,7 @@ export function mountSettingsPanel(container: HTMLElement, { signal, dismiss, la
     if (languageRoot.lang !== language) languageRoot.lang = language;
     render(settingsPanelTemplate({
       settings, tab, disabled: !ready, message, status: notice ? message(notices[notice]) : '', previewSites,
-      selectTab, onTabKey, onChange, forgetSite, dismiss,
+      selectTab, onChange, forgetSite, dismiss,
     }), container);
   }
 
@@ -66,22 +66,6 @@ export function mountSettingsPanel(container: HTMLElement, { signal, dismiss, la
     refresh();
     const form = container.querySelector('form');
     if (form) form.scrollTop = 0;
-  }
-
-  function onTabKey(current: SettingsTab, event: KeyboardEvent): void {
-    const index = settingsTabs.indexOf(current);
-    const { length } = settingsTabs;
-    const targets: Record<string, number> = {
-      ArrowLeft: (index - 1 + length) % length,
-      ArrowRight: (index + 1) % length,
-      Home: 0,
-      End: length - 1,
-    };
-    const target = settingsTabs[targets[event.key]];
-    if (!target) return;
-    event.preventDefault();
-    selectTab(target);
-    container.querySelector<HTMLButtonElement>('#tab-' + target)?.focus();
   }
 
   function showStatus(next: Notice): void {
