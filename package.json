@@ -4,6 +4,7 @@
   "private": true,
   "license": "MIT",
   "scripts": {
+    "test": "node test/emote-palette.test.mjs",
     "typecheck": "tsc --noEmit",
     "build": "npm run typecheck && esbuild src/chat.ts src/twitch-channel.ts src/options.ts src/worker.ts --bundle --format=iife --target=chrome111 --loader:.css=text --outdir=extension/generated"
   },

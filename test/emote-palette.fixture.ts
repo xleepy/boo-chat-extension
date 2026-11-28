@@ -1,0 +1,156 @@
+import english from '../extension/_locales/en/messages.json';
+import ukrainian from '../extension/_locales/uk/messages.json';
+import { defaults } from '../src/settings/settings';
+import type { EmoteCatalog } from '../src/emotes/emote-catalog';
+import type { Emote } from '../src/emotes/emotes';
+import type { TwitchEmoteSets } from '../src/twitch/twitch-emote-data';
+
+const image = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
+function expect(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(message);
+}
+
+function equal(actual: unknown, expected: unknown, message: string): void {
+  expect(actual === expected, message + ' (expected ' + String(expected) + ', got ' + String(actual) + ')');
+}
+
+function find<T extends Element>(root: ParentNode, selector: string): T {
+  const element = root.querySelector<T>(selector);
+  expect(element, 'Missing element ' + selector);
+  return element;
+}
+
+const observers: PageObserver[] = [];
+type PageEntry = Pick<IntersectionObserverEntry, 'target' | 'isIntersecting'>;
+
+class PageObserver {
+  private readonly targets = new Set<Element>();
+
+  constructor(private readonly onIntersect: (entries: PageEntry[]) => void) {
+    observers.push(this);
+  }
+
+  observe(target: Element): void {
+    this.targets.add(target);
+  }
+
+  disconnect(): void {
+    this.targets.clear();
+  }
+
+  takeRecords(): PageEntry[] {
+    return [];
+  }
+
+  reach(target: Element): void {
+    expect(this.targets.has(target), 'The current page end must be observed after rendering');
+    this.onIntersect([{ target, isIntersecting: true }]);
+  }
+}
+
+async function exercisePicker(): Promise<void> {
+  Object.defineProperty(navigator, 'language', { value: 'en-US' });
+  Object.assign(globalThis, {
+    chrome: { i18n: { getMessage: (key: string) => key === 'interfaceLanguage' ? 'en' : key } },
+    IntersectionObserver: PageObserver,
+  });
+  const { EmotePalette } = await import('../src/emotes/picker/emote-palette');
+  const { setInterfaceLanguage } = await import('../src/shared/i18n');
+
+  let settings = defaults;
+  const requests: {
+    resolve: (sets: TwitchEmoteSets) => void;
+    reject: (error: Error) => void;
+  }[] = [];
+  const emotes = Array.from({ length: 30 }, (_, index): Emote => ({
+    id: String(index), code: 'Fixture' + index, provider: 'sevenTV', page: '', image,
+    width: 28, height: 28, listed: true, overlay: false,
+  }));
+  const catalog: EmoteCatalog = {
+    byCode: new Map(emotes.map(emote => [emote.code, emote])),
+    groups: [{ id: 'sevenTV-channel', provider: 'sevenTV', scope: 'channel', channelLogin: 'fixture_channel', emotes }],
+  };
+  const palette = new EmotePalette({
+    settings: () => settings,
+    catalog: () => catalog,
+    recentEmotes: () => ({ sevenTV: [], betterTTV: [] }),
+    loadTwitch: () => new Promise((resolve, reject) => requests.push({ resolve, reject })),
+    insert: () => {},
+    dismiss: () => {},
+    openNativeTwitch: () => {},
+  });
+  document.body.append(palette.element);
+
+  try {
+    palette.refresh();
+    const root = palette.element.shadowRoot;
+    expect(root, 'The picker must render into its shadow root');
+    const search = find<HTMLInputElement>(root, 'input[type="search"]');
+    const buttons = () => [...root.querySelectorAll('.emote')];
+    const status = () => find(root, '.catalog [role="status"]').textContent;
+    const type = (query: string) => {
+      search.value = query;
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+
+    equal(buttons().length, 24, 'The picker should render the first page');
+    const firstButton = buttons()[0];
+    palette.showChannelAvatar(image);
+    equal(find<HTMLImageElement>(root, '.source-avatar img').src, image, 'The avatar should render in the existing picker');
+    observers[0].reach(find(root, '.page-end'));
+    equal(buttons().length, 30, 'Reaching the page end should reveal the rest of the group');
+    equal(buttons()[0], firstButton, 'The first emote button should survive pagination');
+    type('Fixture29');
+    equal(buttons().length, 1, 'Searching should filter the catalog');
+    type('');
+    equal(buttons().length, 24, 'Clearing the search should reset pagination');
+    equal(requests.length, 0, '7TV catalog updates should leave the Twitch loader idle');
+
+    settings = { ...settings, sevenTV: false };
+    palette.refresh();
+    equal(status(), english.emoteTwitchLoading.message, 'Falling back to Twitch should show loading immediately');
+    type('Target');
+    setInterfaceLanguage('uk');
+    palette.refresh();
+    equal(palette.element.lang, 'uk', 'The open picker should adopt the selected language');
+    equal(status(), ukrainian.emoteTwitchLoading.message, 'Changing languages should translate the active loading message');
+    palette.showChannelAvatar(image);
+    equal(search.value, 'Target', 'Redrawing during a pending request should preserve the query');
+    equal(requests.length, 1, 'Search, language, and avatar changes should share the pending Twitch request');
+
+    requests[0].reject(new Error('Fixture request failed'));
+    await Promise.resolve();
+    equal(status(), ukrainian.emoteTwitchLoadFailed.message, 'A failed request should expose retry');
+    const retry = find<HTMLButtonElement>(root, '.catalog-actions button');
+    retry.click();
+    retry.click();
+    equal(requests.length, 2, 'Only one retry request should start even if the old button fires again');
+    equal(root.activeElement, search, 'Retry should return focus to the search input');
+    equal(status(), ukrainian.emoteTwitchLoading.message, 'Retry should reenter the loading state');
+
+    requests[1].resolve({
+      recent: [], global: [], channel: [
+        { id: '1', code: 'TargetEmote', locked: false },
+        { id: '2', code: 'OtherEmote', locked: true },
+      ],
+    });
+    await Promise.resolve();
+    equal(buttons().length, 1, 'The loaded list should respect the current query');
+    equal(buttons()[0].getAttribute('aria-label'), 'TargetEmote', 'The matching Twitch emote should be rendered');
+    type('');
+    const lockedEmote = find<HTMLButtonElement>(root, 'button:has([data-tcl-code="OtherEmote"])');
+    equal(lockedEmote.disabled, true, 'Locked Twitch emotes should be disabled');
+  } finally {
+    palette.disconnect();
+    palette.element.remove();
+  }
+}
+
+const result = find<HTMLOutputElement>(document, '#result');
+void exercisePicker().then(() => {
+  result.dataset.status = 'passed';
+}, (error: unknown) => {
+  result.dataset.status = 'failed';
+  result.textContent = String(error);
+});
