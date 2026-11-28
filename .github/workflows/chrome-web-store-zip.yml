@@ -11,6 +11,10 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+      filename: ${{ steps.package.outputs.filename }}
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - name: Check out release commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,15 +45,15 @@ jobs:
             exit 1
           fi
 
-          archive="$RUNNER_TEMP/Twitch-7TV-Lite-$version.zip"
-          stage=$(mktemp -d "$RUNNER_TEMP/twitch-7tv-lite.XXXXXXXX")
+          archive="$RUNNER_TEMP/Boo-Chat-Extension-$version.zip"
+          stage=$(mktemp -d "$RUNNER_TEMP/boo-chat-extension.XXXXXXXX")
           trap 'rm -rf -- "$stage"' EXIT
 
           cp -R extension/. "$stage/"
           cp LICENSE "$stage/"
           mkdir "$stage/licenses"
-          for package in lit lit-element lit-html @lit/reactive-element; do
-            cp "node_modules/$package/LICENSE" "$stage/licenses/${package##*/}.txt"
+          for package in react react-dom scheduler zustand; do
+            cp "node_modules/$package/LICENSE" "$stage/licenses/$package.txt"
           done
 
           (
@@ -59,11 +63,71 @@ jobs:
           unzip -tq "$archive"
           unzip -p "$archive" manifest.json > /dev/null
           sha256sum "$archive"
-          printf 'zip=%s\n' "$archive" >> "$GITHUB_OUTPUT"
+          {
+            printf 'zip=%s\n' "$archive"
+            printf 'version=%s\n' "$version"
+            printf 'filename=%s\n' "${archive##*/}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Upload ZIP
+        id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: ${{ steps.package.outputs.zip }}
           archive: false
           if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency:
+      group: chrome-extension-release-${{ needs.build.outputs.version }}
+      cancel-in-progress: false
+    steps:
+      - name: Download built ZIP
+        id: download
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          path: ${{ runner.temp }}/release
+          skip-decompress: true
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+          ARCHIVE: ${{ steps.download.outputs.download-path }}/${{ needs.build.outputs.filename }}
+        shell: bash
+        run: |
+          tag="v$VERSION"
+          release_states=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"$tag\") | if .draft then \"draft\" else \"published\" end")
+          case "$release_states" in
+            *published*)
+              echo "GitHub Release $tag is already published."
+              exit 0
+              ;;
+            *draft*)
+              echo "::error::GitHub Release $tag already has a draft."
+              exit 1
+              ;;
+          esac
+
+          has_tag=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" \
+            --jq "any(.[]; .ref == \"refs/tags/$tag\")")
+          if [[ "$has_tag" == true ]]; then
+            tag_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$tag" --jq .sha)
+            if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
+              echo "::error::Tag $tag points to $tag_commit, expected $GITHUB_SHA."
+              exit 1
+            fi
+          fi
+
+          gh release create "$tag" "$ARCHIVE" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Boo Chat Extension $VERSION" \
+            --generate-notes

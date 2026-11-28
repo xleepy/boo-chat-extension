@@ -1,0 +1,398 @@
+{
+  "interfaceLanguage": {
+    "message": "ru"
+  },
+  "extensionDescription": {
+    "message": "Смайлы 7TV, превью ссылок и настройки чата Twitch."
+  },
+  "settings": {
+    "message": "Настройки"
+  },
+  "settingsTabGeneral": {
+    "message": "Общие"
+  },
+  "settingsLanguage": {
+    "message": "Язык интерфейса"
+  },
+  "settingsBrowserLanguage": {
+    "message": "Как в браузере"
+  },
+  "settingsTabLinks": {
+    "message": "Ссылки"
+  },
+  "settingsTabChat": {
+    "message": "Чат"
+  },
+  "settingsTabFilters": {
+    "message": "Фильтры"
+  },
+  "settingsTabAbout": {
+    "message": "О проекте"
+  },
+  "settingsClose": {
+    "message": "Закрыть настройки"
+  },
+  "settingsOpenFailed": {
+    "message": "Не удалось открыть настройки"
+  },
+  "settingsVersion": {
+    "message": "Версия $VERSION$",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  },
+  "settingsGitHub": {
+    "message": "Обратная связь на GitHub"
+  },
+  "settingsSevenTV": {
+    "message": "Смайлы 7TV"
+  },
+  "settingsBetterTTV": {
+    "message": "Смайлы BetterTTV"
+  },
+  "settingsAnimatedEmotes": {
+    "message": "Анимация"
+  },
+  "settingsZeroWidth": {
+    "message": "Наложение смайлов"
+  },
+  "settingsUnlistedEmotes": {
+    "message": "Смайлы вне каталога"
+  },
+  "settingsEmoteScale": {
+    "message": "Масштаб смайлов"
+  },
+  "settingsEmoteMargin": {
+    "message": "Вертикальный отступ, rem"
+  },
+  "settingsTooltipScale": {
+    "message": "Увеличение при наведении"
+  },
+  "settingsEmoteMenu": {
+    "message": "Меню 7TV Lite по кнопке смайлов"
+  },
+  "settingsAutocomplete": {
+    "message": "Подсказки смайлов по : с выбором через Enter или Tab"
+  },
+  "settingsPreferEmotes": {
+    "message": "Приоритет 7TV и BetterTTV в подсказках"
+  },
+  "settingsInsertOnRightClick": {
+    "message": "Вставка по правому клику"
+  },
+  "settingsMediaMode": {
+    "message": "Ссылки на картинки"
+  },
+  "settingsMediaBoth": {
+    "message": "Ссылка и превью"
+  },
+  "settingsMediaLinks": {
+    "message": "Только ссылка"
+  },
+  "settingsMediaPreview": {
+    "message": "Только превью"
+  },
+  "settingsMediaHide": {
+    "message": "Скрыть ссылки на картинки"
+  },
+  "settingsBlurPreviews": {
+    "message": "Размывать до наведения"
+  },
+  "settingsZoomPreviews": {
+    "message": "Увеличивать при наведении"
+  },
+  "settingsImageWidth": {
+    "message": "Макс. ширина превью, px"
+  },
+  "settingsImageHeight": {
+    "message": "Макс. высота превью, px"
+  },
+  "settingsHideNativeGifs": {
+    "message": "Сворачивать встроенные GIF Twitch"
+  },
+  "settingsPreviewSites": {
+    "message": "Разрешённые сайты для превью"
+  },
+  "settingsNoPreviewSites": {
+    "message": "Список пуст"
+  },
+  "settingsForgetSite": {
+    "message": "Забыть"
+  },
+  "settingsForgetSiteName": {
+    "message": "Забыть $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "settingsAppearance": {
+    "message": "Оформление"
+  },
+  "settingsFontFamily": {
+    "message": "Шрифт"
+  },
+  "settingsTwitchDefault": {
+    "message": "По умолчанию Twitch"
+  },
+  "settingsFontSize": {
+    "message": "Размер шрифта, px (0 — Twitch)"
+  },
+  "settingsChatWidth": {
+    "message": "Ширина чата, px (0 — Twitch)"
+  },
+  "settingsChatSide": {
+    "message": "Сторона чата"
+  },
+  "settingsChatRight": {
+    "message": "Справа"
+  },
+  "settingsChatLeft": {
+    "message": "Слева"
+  },
+  "settingsReverseChat": {
+    "message": "Новые сообщения сверху"
+  },
+  "settingsStripeChat": {
+    "message": "Чередовать фон строк"
+  },
+  "settingsStripeColor": {
+    "message": "Цвет полос"
+  },
+  "settingsNameColors": {
+    "message": "Цвета имён"
+  },
+  "settingsLocalizedNames": {
+    "message": "Локализованные имена"
+  },
+  "settingsBadges": {
+    "message": "Значки пользователей"
+  },
+  "settingsVodTimestamps": {
+    "message": "Метки времени в записях"
+  },
+  "settingsMessages": {
+    "message": "Сообщения"
+  },
+  "settingsReplies": {
+    "message": "Ответы"
+  },
+  "settingsPinned": {
+    "message": "Закреплённые сообщения"
+  },
+  "settingsCommunity": {
+    "message": "Карточки сообщества"
+  },
+  "settingsAutoClaimBonus": {
+    "message": "Автосбор бонусных баллов"
+  },
+  "settingsCopyMessages": {
+    "message": "Кнопка копирования"
+  },
+  "settingsDeletedMode": {
+    "message": "Удалённые сообщения"
+  },
+  "settingsDeletedShow": {
+    "message": "Показывать виденный текст"
+  },
+  "settingsDeletedHighlight": {
+    "message": "Подсвечивать виденный текст"
+  },
+  "settingsDeletedHide": {
+    "message": "Скрывать"
+  },
+  "settingsDimDeleted": {
+    "message": "Приглушать удалённые сообщения"
+  },
+  "settingsFilterHelp": {
+    "message": "Одно правило на строку. Вводи слово или фразу, $USERNAME$, $BADGE$ или $EXACT_TEXT$. Префикс $CHANNEL$ ограничивает правило одним каналом.",
+    "placeholders": {
+      "username": {
+        "content": "$1"
+      },
+      "badge": {
+        "content": "$2"
+      },
+      "exact_text": {
+        "content": "$3"
+      },
+      "channel": {
+        "content": "$4"
+      }
+    }
+  },
+  "settingsFilterUsername": {
+    "message": "@ник"
+  },
+  "settingsFilterBadge": {
+    "message": "#значок"
+  },
+  "settingsFilterExactText": {
+    "message": "!точный текст"
+  },
+  "settingsFilterChannel": {
+    "message": "[канал]"
+  },
+  "settingsHideRules": {
+    "message": "Скрывать сообщения"
+  },
+  "settingsHighlightRules": {
+    "message": "Подсвечивать сообщения"
+  },
+  "settingsHighlightColor": {
+    "message": "Цвет подсветки"
+  },
+  "settingsHighlightOpacity": {
+    "message": "Непрозрачность подсветки, %"
+  },
+  "settingsLoading": {
+    "message": "Загрузка настроек…"
+  },
+  "settingsSaved": {
+    "message": "Сохранено"
+  },
+  "settingsInvalidValue": {
+    "message": "Проверь значение"
+  },
+  "settingsSaveFailed": {
+    "message": "Не удалось сохранить"
+  },
+  "settingsForgetFailed": {
+    "message": "Не удалось подтвердить удаление"
+  },
+  "settingsUnavailable": {
+    "message": "Настройки недоступны"
+  },
+  "chatCopy": {
+    "message": "Копировать сообщение"
+  },
+  "chatCopied": {
+    "message": "Скопировано"
+  },
+  "chatCopyFailed": {
+    "message": "Не удалось скопировать"
+  },
+  "chatShowGif": {
+    "message": "Показать GIF"
+  },
+  "previewShowOnce": {
+    "message": "Показать один раз"
+  },
+  "previewRememberSite": {
+    "message": "Запомнить сайт для автопоказа"
+  },
+  "previewShownOnce": {
+    "message": "Показано один раз"
+  },
+  "previewSiteRemembered": {
+    "message": "Сайт запомнен"
+  },
+  "previewSaveUnconfirmed": {
+    "message": "Не удалось подтвердить сохранение"
+  },
+  "previewSaving": {
+    "message": "Запоминаю сайт…"
+  },
+  "previewLoading": {
+    "message": "Загрузка превью…"
+  },
+  "previewUnavailable": {
+    "message": "Превью недоступно"
+  },
+  "previewRememberedButUnavailable": {
+    "message": "Сайт запомнен · Превью недоступно"
+  },
+  "previewImageAlt": {
+    "message": "Превью изображения"
+  },
+  "previewOpenSite": {
+    "message": "Открыть $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "emoteSuggestions": {
+    "message": "Подсказки смайлов"
+  },
+  "emoteMenu": {
+    "message": "Смайлы"
+  },
+  "emoteSearch": {
+    "message": "Поиск смайлов"
+  },
+  "emoteSearchTwitch": {
+    "message": "Поиск смайлов Twitch"
+  },
+  "emoteClose": {
+    "message": "Закрыть"
+  },
+  "emoteCloseMenu": {
+    "message": "Закрыть меню смайлов"
+  },
+  "emoteSources": {
+    "message": "Источники смайлов"
+  },
+  "emoteSetType": {
+    "message": "Тип набора"
+  },
+  "emoteSets": {
+    "message": "Наборы смайлов"
+  },
+  "emoteChannel": {
+    "message": "Канал"
+  },
+  "emoteGlobal": {
+    "message": "Глобальные"
+  },
+  "emoteChannelTitle": {
+    "message": "Смайлы канала"
+  },
+  "emoteGlobalTitle": {
+    "message": "Глобальные смайлы"
+  },
+  "emoteRecent": {
+    "message": "Недавние"
+  },
+  "emoteTwitch": {
+    "message": "Смайлы Twitch"
+  },
+  "emoteTwitchLoadFailed": {
+    "message": "Не удалось загрузить смайлы Twitch"
+  },
+  "emoteRetry": {
+    "message": "Повторить"
+  },
+  "emoteNativeTwitchMenu": {
+    "message": "Открыть меню Twitch"
+  },
+  "emoteTwitchLoading": {
+    "message": "Загрузка смайлов Twitch…"
+  },
+  "emoteNoMatches": {
+    "message": "Смайлы не найдены"
+  },
+  "emoteUnavailable": {
+    "message": "Смайлы пока недоступны"
+  },
+  "emoteProviderDisabled": {
+    "message": "$PROVIDER$ выключен",
+    "placeholders": {
+      "provider": {
+        "content": "$1"
+      }
+    }
+  },
+  "emoteLocked": {
+    "message": "$EMOTE$ · Недоступен в Twitch",
+    "placeholders": {
+      "emote": {
+        "content": "$1"
+      }
+    }
+  }
+}

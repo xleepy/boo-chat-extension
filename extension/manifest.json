@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Twitch 7TV Lite",
+  "name": "Boo Chat Extension",
   "version": "0.2.1",
   "description": "__MSG_extensionDescription__",
   "default_locale": "en",
@@ -17,7 +17,7 @@
     "service_worker": "generated/worker.js"
   },
   "action": {
-    "default_title": "Twitch 7TV Lite",
+    "default_title": "Boo Chat Extension",
     "default_icon": {
       "16": "icons/icon-16.png",
       "24": "icons/icon-24.png",

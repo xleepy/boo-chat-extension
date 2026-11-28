@@ -9,7 +9,7 @@
 
 ## Модули и проверка
 
-- Следуй `tsconfig.json` с `strict: true` и `verbatimModuleSyntax: true`. Используй `import type` и `export type` для символов, нужных только при проверке типов. [Modules](https://www.typescriptlang.org/docs/handbook/2/modules.html) · [`verbatimModuleSyntax`](https://www.typescriptlang.org/tsconfig/verbatimModuleSyntax.html)
+- Следуй `tsconfig.json` с `strict: true` и `verbatimModuleSyntax: true`. Используй `import type` и `export type` для символов, нужных только при проверке типов. Пиши компоненты в файлах `.tsx`. [Modules](https://www.typescriptlang.org/docs/handbook/2/modules.html) · [JSX](https://www.typescriptlang.org/docs/handbook/jsx.html)
 - Запускай `npm run typecheck` после изменений TypeScript. При изменениях точек входа или импортов, влияющих на сборку, проверяй `npm run build`. `tsc` проверяет типы, а esbuild собирает JavaScript расширения для Chrome.
 
 Полный справочник по языку и дополнительные гайды доступны в [TypeScript Handbook](https://www.typescriptlang.org/docs/handbook/intro.html).

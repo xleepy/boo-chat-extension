@@ -1,0 +1,49 @@
+.boo-field {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 12px;
+  align-items: center;
+  min-height: 24px;
+  padding: 5px 0;
+}
+.boo-field[data-layout="stacked"] { grid-template-columns: 1fr; gap: 4px; }
+.boo-field :is(input, select, textarea) { font: inherit; }
+.boo-field :is(input[type="number"], input[type="text"], select, textarea) {
+  border: 1px solid var(--line);
+  color: var(--ink);
+  background: transparent;
+  border-radius: 5px;
+  padding: 4px 6px;
+}
+.boo-field input[type="number"] { width: 64px; }
+.boo-field input[type="color"] { width: 30px; height: 25px; padding: 2px; border: 1px solid var(--line); }
+.boo-field input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  margin: 1px 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.boo-field textarea { resize: vertical; min-height: 46px; }
+
+.boo-field-group { border: 0; padding: 0; margin: 0 0 14px; }
+.boo-field-group > legend { font-weight: 650; padding: 4px 0 1px; color: var(--accent); }
+
+.boo-tabs {
+  background: var(--surface);
+  display: flex;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+}
+.boo-tabs > button {
+  flex: 1 1 auto;
+  font: inherit;
+  font-weight: 650;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 8px 2px;
+  color: var(--gray);
+  cursor: pointer;
+}
+.boo-tabs > button[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); }
