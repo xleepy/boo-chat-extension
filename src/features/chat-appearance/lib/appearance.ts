@@ -23,7 +23,6 @@ export function applyAppearance(settings: Settings): void {
 
   style.setProperty('--tcl-emote-scale', String(settings.emoteScale));
   style.setProperty('--tcl-emote-margin', settings.emoteMargin + 'rem');
-  style.setProperty('--tcl-tooltip-scale', String(1 + settings.tooltipScale));
   style.setProperty('--tcl-image-width', settings.imageWidth + 'px');
   style.setProperty('--tcl-image-height', settings.imageHeight + 'px');
   style.setProperty('--tcl-highlight', settings.highlightColor);

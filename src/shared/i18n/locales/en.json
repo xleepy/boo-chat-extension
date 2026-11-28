@@ -67,9 +67,6 @@
   "settingsEmoteMargin": {
     "message": "Vertical spacing, rem"
   },
-  "settingsTooltipScale": {
-    "message": "Scale on hover"
-  },
   "settingsEmoteMenu": {
     "message": "Open the 7TV Lite menu with the emote button"
   },

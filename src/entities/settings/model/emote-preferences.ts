@@ -9,7 +9,6 @@ export const emotePreferences = [
   { key: 'unlistedEmotes', labelKey: 'settingsUnlistedEmotes' },
   { key: 'emoteScale', labelKey: 'settingsEmoteScale', step: 0.25 },
   { key: 'emoteMargin', labelKey: 'settingsEmoteMargin', step: 0.1 },
-  { key: 'tooltipScale', labelKey: 'settingsTooltipScale', step: 0.25 },
   { key: 'emoteMenu', labelKey: 'settingsEmoteMenu' },
   { key: 'autocomplete', labelKey: 'settingsAutocomplete' },
   { key: 'preferEmotes', labelKey: 'settingsPreferEmotes' },
