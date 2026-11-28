@@ -150,6 +150,9 @@ export function mountSettingsPanel(container: HTMLElement, { signal, dismiss, la
       (container.querySelector<HTMLElement>('.tcl-preview-sites button') ?? container.querySelector<HTMLSelectElement>('#media select'))?.focus();
     }
   });
+  window.addEventListener('languagechange', () => {
+    if (settings.language === 'auto') refresh();
+  }, { signal });
   signal?.addEventListener('abort', () => {
     stop();
     unwatchSites();

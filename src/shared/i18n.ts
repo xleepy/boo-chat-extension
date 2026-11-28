@@ -16,10 +16,13 @@ const catalogs: Record<InterfaceLanguage, Record<MessageKey, CatalogMessage>> = 
   en: english, ru: russian, uk: ukrainian, be: belarusian,
 };
 
-const chromeLanguage = chrome.i18n.getMessage('interfaceLanguage');
-// Chrome offers Belarusian as a preferred language for sites.
-const browserLanguage = /^be(?:-|$)/i.test(navigator.language) ? 'be'
-  : Object.hasOwn(catalogs, chromeLanguage) ? chromeLanguage as InterfaceLanguage : 'en';
+function getBrowserLanguage(): InterfaceLanguage {
+  // Chrome offers Belarusian as a preferred language for sites.
+  if (/^be(?:-|$)/i.test(navigator.language)) return 'be';
+
+  const chromeLanguage = chrome.i18n.getMessage('interfaceLanguage');
+  return Object.hasOwn(catalogs, chromeLanguage) ? chromeLanguage as InterfaceLanguage : 'en';
+}
 
 function format({ message: text, placeholders }: CatalogMessage, substitutions?: string | string[]): string {
   if (!placeholders) return text;
@@ -32,7 +35,7 @@ function format({ message: text, placeholders }: CatalogMessage, substitutions?:
 }
 
 export function getLocale(preference: LanguagePreference): { language: InterfaceLanguage; message: Translate } {
-  const language = preference === 'auto' ? browserLanguage : preference;
+  const language = preference === 'auto' ? getBrowserLanguage() : preference;
   const catalog = catalogs[language];
   return { language, message: (key, substitutions) => format(catalog[key], substitutions) };
 }

@@ -52,6 +52,9 @@ class Chat {
     this.hostObserver.observe(document.body, { childList: true, subtree: true });
     window.navigation?.addEventListener('currententrychange', () => this.syncRoot());
     window.addEventListener('popstate', () => this.syncRoot());
+    window.addEventListener('languagechange', () => {
+      if (this.settings.language === 'auto') this.updateSettings({ language: 'auto' });
+    });
 
     try {
       const legacy = readLegacySettings(window.localStorage);
@@ -99,7 +102,7 @@ class Chat {
     const languageChanged = patch.language !== undefined && setInterfaceLanguage(patch.language);
     applyAppearance(this.settings);
     this.rows.updateSettings(patch);
-    if (languageChanged) this.rows.invalidate();
+    if (languageChanged) this.rows.refreshLabels();
     if ('autoClaimBonus' in patch) this.points.mount(this.root, this.settings.autoClaimBonus);
 
     const catalogChanged = this.catalog.updateSettings(this.settings);
