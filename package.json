@@ -2,6 +2,7 @@
   "name": "twitch-7tv-lite",
   "version": "0.2.1",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "npm run typecheck && esbuild src/chat.ts src/twitch-channel.ts src/options.ts src/worker.ts --bundle --format=iife --target=chrome111 --loader:.css=text --outdir=extension/generated"
