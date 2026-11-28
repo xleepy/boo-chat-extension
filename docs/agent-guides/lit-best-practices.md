@@ -1,6 +1,6 @@
 # Lit Best Practices
 
-Меню смайлов и диалог настроек используют `html` и `render()` в Shadow DOM, который изолирует их разметку и стили. Страница настроек использует тот же шаблон панели. Превью, подсказки и кнопки расширения рендерятся в DOM чата, где доступны стили Twitch. Браузерные DOM API связывают эти элементы с узлами Twitch. [Standalone lit-html](https://lit.dev/docs/libraries/standalone-templates/) · [Shadow DOM](https://lit.dev/docs/components/shadow-dom/)
+Меню смайлов и диалог настроек используют `html` и `render()` в Shadow DOM, который изолирует их разметку и стили. Страница настроек использует тот же шаблон панели. Превью и подсказки рендерятся в DOM чата, где доступны стили Twitch. Чат загружает Lit через `src/chat/lit-views.ts`. Если политика страницы запрещает Lit, контроллеры превью и подсказок используют DOM, а кнопка настроек открывает страницу расширения. [Standalone lit-html](https://lit.dev/docs/libraries/standalone-templates/) · [Shadow DOM](https://lit.dev/docs/components/shadow-dom/)
 
 ## Шаблоны
 

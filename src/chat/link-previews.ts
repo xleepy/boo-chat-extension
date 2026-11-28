@@ -1,7 +1,4 @@
 import { interfaceLanguage, message } from '../shared/i18n';
-import { html, nothing, render } from 'lit';
-import type { TemplateResult } from 'lit';
-import { createRef, ref } from 'lit/directives/ref.js';
 import { changePreviewSite } from '../settings/preview-sites';
 import type { MessageChanges } from './message-content';
 import { fetchPreviewImage } from './preview-image';
@@ -30,6 +27,47 @@ type PreviewAction = keyof typeof actions;
 type PreviewNotice = keyof typeof notices;
 type PreviewPhase = 'waiting' | 'loading' | 'ready' | 'failed';
 
+interface PreviewElements {
+  container: HTMLSpanElement;
+  image: HTMLImageElement;
+  destination: HTMLAnchorElement;
+  actionButtons: readonly HTMLButtonElement[];
+  imageHost: string;
+}
+
+type RenderPreview = (state: { phase: PreviewPhase; status: string }) => void;
+export type CreatePreviewRenderer = (elements: PreviewElements) => RenderPreview;
+
+function span(className: string): HTMLSpanElement {
+  const element = document.createElement('span');
+  element.className = className;
+  return element;
+}
+
+const createDomPreviewRenderer: CreatePreviewRenderer = ({ container, image, destination, actionButtons, imageHost }) => {
+  const skeleton = span('tcl-preview-skeleton');
+  const consent = span('tcl-preview-consent');
+  const site = document.createElement('strong');
+  site.className = 'tcl-preview-site';
+  site.textContent = imageHost;
+  const buttons = span('tcl-preview-actions');
+  buttons.append(...actionButtons);
+  consent.append(site, buttons);
+  skeleton.append(consent);
+
+  const picture = span('tcl-preview-picture');
+  picture.append(image);
+  const notice = span('tcl-preview-status');
+  notice.setAttribute('role', 'status');
+  container.append(skeleton, picture, notice, destination);
+
+  return ({ phase, status }) => {
+    skeleton.hidden = phase === 'ready' || phase === 'failed';
+    picture.hidden = phase !== 'ready';
+    notice.textContent = status;
+  };
+};
+
 interface PreviewSource {
   readonly node: HTMLElement;
   readonly target: URL;
@@ -54,9 +92,11 @@ type PreviewState = { kind: 'idle' } | LoadingPreview
   | { kind: 'failed' };
 
 class LinkPreview {
-  private readonly element = document.createElement('span');
-  private readonly image = createRef<HTMLImageElement>();
-  private readonly destination = createRef<HTMLAnchorElement>();
+  private readonly element = span('tcl-preview');
+  private readonly image = document.createElement('img');
+  private readonly destination = document.createElement('a');
+  private readonly actionButtons = [this.actionButton('once'), this.actionButton('remember')];
+  private readonly renderPreview: RenderPreview;
   private placement?: PreviewPlacement;
   private observer?: IntersectionObserver;
   private touchHint?: HTMLButtonElement;
@@ -65,9 +105,24 @@ class LinkPreview {
   private saving = false;
   private notice?: PreviewNotice;
 
-  constructor(readonly source: PreviewSource, private readonly isAllowed: (site: string) => boolean) {
-    this.element.className = 'tcl-preview';
+  constructor(
+    readonly source: PreviewSource,
+    private readonly isAllowed: (site: string) => boolean,
+    createRenderer: CreatePreviewRenderer,
+  ) {
     this.element.lang = interfaceLanguage;
+    this.image.alt = message('previewImageAlt');
+    this.image.decoding = 'async';
+    this.image.referrerPolicy = 'no-referrer';
+    this.destination.className = 'tcl-chat-link tcl-preview-destination';
+    this.destination.href = source.target.href;
+    this.destination.target = '_blank';
+    this.destination.rel = 'noopener noreferrer';
+    this.destination.textContent = message('previewOpenSite', source.target.host);
+    this.renderPreview = createRenderer({
+      container: this.element, image: this.image, destination: this.destination,
+      actionButtons: this.actionButtons, imageHost: source.image.host,
+    });
   }
 
   matches({ node, target, image }: PreviewSource): boolean {
@@ -131,54 +186,51 @@ class LinkPreview {
 
   private refresh(): void {
     const phase = this.phase;
-    const { state, placement, source } = this;
+    const { state, placement } = this;
     const replacesSource = placement?.mode === 'preview' && state.kind === 'ready';
-    const imageUrl = state.kind === 'loading' || state.kind === 'ready' ? state.objectUrl : undefined;
     this.element.dataset.tclPhase = phase;
-    render(html`
-      <span class="tcl-preview-skeleton" ?hidden=${phase === 'ready' || phase === 'failed'}>
-        <span class="tcl-preview-consent">
-          <strong class="tcl-preview-site">${source.image.host}</strong>
-          <span class="tcl-preview-actions">
-            ${this.actionButton('once', phase !== 'waiting')}
-            ${this.actionButton('remember', phase !== 'waiting')}
-          </span>
-        </span>
-      </span>
-      <span class="tcl-preview-picture" ?hidden=${phase !== 'ready'}>
-        <img ${ref(this.image)} src=${imageUrl ?? nothing} alt=${message('previewImageAlt')} decoding="async" referrerpolicy="no-referrer">
-      </span>
-      <span class="tcl-preview-status" role="status">${this.status(phase)}</span>
-      <a ${ref(this.destination)} class="tcl-chat-link tcl-preview-destination" href=${source.target.href}
-        target="_blank" rel="noopener noreferrer" ?hidden=${!replacesSource}>${message('previewOpenSite', source.target.host)}</a>
-    `, this.element);
+    this.destination.hidden = !replacesSource;
+    for (const button of this.actionButtons) button.disabled = phase !== 'waiting';
+    this.renderPreview({ phase, status: this.status(phase) });
 
     if (placement) {
       const { anchor, changes } = placement;
-      if (replacesSource && document.activeElement === anchor) this.destination.value?.focus({ preventScroll: true });
+      if (replacesSource && document.activeElement === anchor) this.destination.focus({ preventScroll: true });
       changes.setHidden(anchor, replacesSource);
     }
   }
 
-  private actionButton(action: PreviewAction, disabled: boolean): TemplateResult {
+  private actionButton(action: PreviewAction): HTMLButtonElement {
     const { label, path } = actions[action];
-    return html`
-      <button type="button" class="tcl-preview-action" data-tcl-action=${action} data-tcl-tooltip=${label}
-        aria-label=${label} ?disabled=${disabled} @click=${(event: MouseEvent) => this.choose(action, event)}
-        @pointerenter=${(event: PointerEvent) => (event.currentTarget as HTMLButtonElement).removeAttribute('data-tcl-tooltip-dismissed')}
-        @blur=${(event: FocusEvent) => {
-          const button = event.currentTarget as HTMLButtonElement;
-          button.removeAttribute('data-tcl-tooltip-dismissed');
-          if (this.touchHint === button) this.clearTouchHint();
-        }}
-        @keydown=${(event: KeyboardEvent) => {
-          if (event.key !== 'Escape') return;
-          (event.currentTarget as HTMLButtonElement).setAttribute('data-tcl-tooltip-dismissed', '');
-          this.clearTouchHint();
-        }}>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d=${path}></path></svg>
-      </button>
-    `;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'tcl-preview-action';
+    button.dataset.tclAction = action;
+    button.dataset.tclTooltip = label;
+    button.setAttribute('aria-label', label);
+
+    const namespace = 'http://www.w3.org/2000/svg';
+    const icon = document.createElementNS(namespace, 'svg');
+    icon.setAttribute('viewBox', '0 0 24 24');
+    icon.setAttribute('aria-hidden', 'true');
+    const shape = document.createElementNS(namespace, 'path');
+    shape.setAttribute('d', path);
+    icon.append(shape);
+    button.append(icon);
+
+    const resetTooltip = () => button.removeAttribute('data-tcl-tooltip-dismissed');
+    button.addEventListener('click', event => this.choose(action, button, event));
+    button.addEventListener('pointerenter', resetTooltip);
+    button.addEventListener('blur', () => {
+      resetTooltip();
+      if (this.touchHint === button) this.clearTouchHint();
+    });
+    button.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      button.setAttribute('data-tcl-tooltip-dismissed', '');
+      this.clearTouchHint();
+    });
+    return button;
   }
 
   private clearTouchHint(): void {
@@ -186,10 +238,9 @@ class LinkPreview {
     this.touchHint = undefined;
   }
 
-  private choose(action: PreviewAction, event: MouseEvent): void {
+  private choose(action: PreviewAction, button: HTMLButtonElement, event: MouseEvent): void {
     if (!event.isTrusted || !this.placement || !this.element.isConnected || this.saving || this.canLoad()) return;
 
-    const button = event.currentTarget as HTMLButtonElement;
     const touch = event instanceof PointerEvent && event.pointerType === 'touch';
     if (touch && this.touchHint !== button) {
       this.clearTouchHint();
@@ -238,16 +289,15 @@ class LinkPreview {
 
       const objectUrl = URL.createObjectURL(blob);
       pending.objectUrl = objectUrl;
-      this.refresh();
-      const image = this.image.value!;
-      await image.decode();
+      this.image.src = objectUrl;
+      await this.image.decode();
       if (this.state !== pending) return;
 
       if (!this.canLoad() || !this.element.isConnected) {
         this.reset();
         return;
       }
-      const pixels = image.naturalWidth * image.naturalHeight;
+      const pixels = this.image.naturalWidth * this.image.naturalHeight;
       if (pixels === 0 || pixels > maxPixels) {
         fail();
         return;
@@ -273,7 +323,7 @@ class LinkPreview {
     }
     const objectUrl = state.kind === 'ready' || state.kind === 'loading' ? state.objectUrl : undefined;
     if (objectUrl) {
-      this.image.value?.removeAttribute('src');
+      this.image.removeAttribute('src');
       URL.revokeObjectURL(objectUrl);
     }
   }
@@ -283,11 +333,14 @@ export class MessagePreviews {
   private previous: LinkPreview[] = [];
   private readonly current = new Set<LinkPreview>();
 
-  constructor(private readonly isAllowed: (site: string) => boolean) {}
+  constructor(
+    private readonly isAllowed: (site: string) => boolean,
+    private readonly createRenderer: CreatePreviewRenderer = createDomPreviewRenderer,
+  ) {}
 
   add(source: PreviewSource, placement: PreviewPlacement): void {
     const existing = this.previous.find(preview => !this.current.has(preview) && preview.matches(source));
-    const preview = existing ?? new LinkPreview(source, this.isAllowed);
+    const preview = existing ?? new LinkPreview(source, this.isAllowed, this.createRenderer);
     this.current.add(preview);
     preview.mount(placement);
   }

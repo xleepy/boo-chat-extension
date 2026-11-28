@@ -1,4 +1,3 @@
-import { html, render } from 'lit';
 import { interfaceLanguage, message } from '../shared/i18n';
 import type { Emote } from '../emotes/emotes';
 import type { SettingKey, Settings } from '../settings/settings';
@@ -6,6 +5,7 @@ import { BODY, NATIVE_EMOTE, NATIVE_GIF, NOTICE, ROW, TEXT } from '../twitch/twi
 import { matchRule, readRules } from './filters';
 import type { MessageText } from './filters';
 import { MessagePreviews } from './link-previews';
+import type { CreatePreviewRenderer } from './link-previews';
 import { MessageChanges, MessageRenderer } from './message-content';
 
 export const OWNED = '.tcl-owned';
@@ -83,37 +83,40 @@ function addCopyButton(row: HTMLElement, text: string, changes: MessageChanges):
   action.className = 'tcl-copy-action';
   action.lang = interfaceLanguage;
   const label = message('chatCopy');
-  let feedback: { icon: string; status: string } | undefined;
-
-  function refresh(): void {
-    const status = feedback?.status ?? '';
-    render(html`
-      <button type="button" class="tcl-copy" title=${status || label} aria-label=${label}
-        @pointerenter=${resetFeedback} @focus=${resetFeedback} @click=${copy}>
-        <span class="tcl-copy-icon" aria-hidden="true">${feedback?.icon ?? ''}</span>
-      </button>
-      <span class="tcl-copy-status" role="status">${status}</span>
-    `, action);
-  }
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'tcl-copy';
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  const icon = document.createElement('span');
+  icon.className = 'tcl-copy-icon';
+  icon.setAttribute('aria-hidden', 'true');
+  const status = document.createElement('span');
+  status.className = 'tcl-copy-status';
+  status.setAttribute('role', 'status');
 
   function resetFeedback(): void {
-    if (!feedback) return;
-    feedback = undefined;
-    refresh();
+    button.title = label;
+    icon.textContent = '';
+    status.textContent = '';
   }
 
-  async function copy(event: MouseEvent): Promise<void> {
+  button.addEventListener('pointerenter', resetFeedback);
+  button.addEventListener('focus', resetFeedback);
+  button.addEventListener('click', async event => {
     event.stopPropagation();
     try {
       await navigator.clipboard.writeText(text);
-      feedback = { icon: '✓', status: message('chatCopied') };
+      icon.textContent = '✓';
+      status.textContent = message('chatCopied');
     } catch {
-      feedback = { icon: '!', status: message('chatCopyFailed') };
+      icon.textContent = '!';
+      status.textContent = message('chatCopyFailed');
     }
-    refresh();
-  }
-
-  refresh();
+    button.title = status.textContent;
+  });
+  button.append(icon);
+  action.append(button, status);
   const nativeActions = row.querySelector(':scope > * > .chat-line__message-container + .chat-line__icons');
   changes.mark(action);
   if (nativeActions) {
@@ -124,26 +127,21 @@ function addCopyButton(row: HTMLElement, text: string, changes: MessageChanges):
 }
 
 function addGifToggle(image: HTMLImageElement, changes: MessageChanges): void {
-  const host = document.createElement('span');
-  const label = image.alt || message('chatShowGif');
-  if (!image.alt) host.lang = interfaceLanguage;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'tcl-native-gif-toggle';
+  button.textContent = image.alt || message('chatShowGif');
+  if (!image.alt) button.lang = interfaceLanguage;
+  button.setAttribute('aria-expanded', 'false');
   let expanded = false;
-
-  function refresh(): void {
-    render(html`
-      <button type="button" class="tcl-native-gif-toggle" aria-expanded=${String(expanded)} @click=${toggle}>${label}</button>
-    `, host);
-  }
-
-  function toggle(): void {
+  button.addEventListener('click', () => {
     expanded = !expanded;
+    button.setAttribute('aria-expanded', String(expanded));
     changes.setHidden(image, !expanded);
-    refresh();
-  }
+  });
 
   changes.setHidden(image, true);
-  refresh();
-  changes.insertAfter(image.closest('a, button') ?? image, host);
+  changes.insertAfter(image.closest('a, button') ?? image, button);
 }
 
 function showLogin(row: HTMLElement, changes: MessageChanges): void {
@@ -179,7 +177,10 @@ export class ChatRows {
   private hideRules = readRules('');
   private highlightRules = readRules('');
 
-  constructor(private readonly context: () => RowRenderContext) {}
+  constructor(
+    private readonly context: () => RowRenderContext,
+    private readonly createPreviewRenderer?: CreatePreviewRenderer,
+  ) {}
 
   mount(root: HTMLElement | undefined): void {
     cancelAnimationFrame(this.frame);
@@ -267,7 +268,7 @@ export class ChatRows {
     this.clearRow(row);
     const state = this.rowStates.get(row) ?? {
       changes: new MessageChanges(),
-      previews: new MessagePreviews(this.isPreviewSiteAllowed),
+      previews: new MessagePreviews(this.isPreviewSiteAllowed, this.createPreviewRenderer),
     };
     this.rowStates.set(row, state);
     try {

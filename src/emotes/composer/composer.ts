@@ -2,6 +2,8 @@ import { EDITOR, NATIVE_EMOTE, ROW } from '../../twitch/twitch-dom';
 import { EMOTE_PICKER_BUTTON, EmoteMenu } from '../picker/emote-menu';
 import type { EmoteCatalog } from '../emote-catalog';
 import { EmoteSuggestions } from './emote-suggestions';
+import type { CreateSuggestionRenderer } from './emote-suggestions';
+import type { EmotePalette } from '../picker/emote-palette';
 import type { EmoteSelection } from '../emotes';
 import { recordRecentEmote } from '../recent-emotes';
 import type { Settings } from '../../settings/settings';
@@ -126,6 +128,11 @@ function insertEmoteCode(editor: HTMLElement, code: string, replaceLength: numbe
   return document.execCommand('insertText', false, text);
 }
 
+interface ComposerViews {
+  EmotePalette: typeof EmotePalette;
+  createSuggestionRenderer: CreateSuggestionRenderer;
+}
+
 export class EmoteComposer {
   private editor?: HTMLElement;
   private root?: HTMLElement;
@@ -138,12 +145,13 @@ export class EmoteComposer {
   constructor(
     private readonly settings: () => Settings,
     private readonly catalog: () => EmoteCatalog,
+    private readonly views?: ComposerViews,
   ) {
     this.menu = new EmoteMenu(settings, catalog, emote => {
       const caret = this.menuCaret;
       this.menuCaret = undefined;
       this.insert(emote, 0, caret);
-    });
+    }, views?.EmotePalette);
   }
 
   mount(root: HTMLElement | undefined): void {
@@ -178,7 +186,7 @@ export class EmoteComposer {
       catalog: this.catalog,
       readToken: () => activeToken(editor),
       insert: (emote, replaceLength) => this.insert(emote, replaceLength),
-    });
+    }, this.views?.createSuggestionRenderer);
 
     this.refresh();
   }

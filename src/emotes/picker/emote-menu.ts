@@ -1,4 +1,4 @@
-import { EmotePalette } from './emote-palette';
+import type { EmotePalette } from './emote-palette';
 import type { EmoteCatalog } from '../emote-catalog';
 import { hasEmoteProvider } from '../emotes';
 import type { EmoteSelection } from '../emotes';
@@ -44,7 +44,9 @@ export class EmoteMenu {
     private readonly settings: () => Settings,
     private readonly catalog: () => EmoteCatalog,
     private readonly insert: (emote: EmoteSelection) => void,
+    private readonly Palette?: typeof EmotePalette,
   ) {
+    if (!Palette) return;
     watchRecentEmotes(history => {
       this.recentEmotes = history;
       this.refresh();
@@ -52,6 +54,8 @@ export class EmoteMenu {
   }
 
   connect(root: HTMLElement, signal: AbortSignal): void {
+    const Palette = this.Palette;
+    if (!Palette) return;
     root.addEventListener('click', event => {
       if (!event.isTrusted || !this.settings().emoteMenu || !(event.target instanceof Element)) {
         return;
@@ -60,7 +64,7 @@ export class EmoteMenu {
       if (!opener || opener.disabled || visibleTwitchPicker(root)) {
         return;
       }
-      if (!this.toggle(root, opener)) {
+      if (!this.toggle(root, opener, Palette)) {
         return;
       }
 
@@ -88,14 +92,14 @@ export class EmoteMenu {
     menu.palette.refresh();
   }
 
-  private toggle(root: HTMLElement, opener: HTMLButtonElement): boolean {
+  private toggle(root: HTMLElement, opener: HTMLButtonElement, Palette: typeof EmotePalette): boolean {
     if (this.menu?.opener === opener) {
       this.close(true);
       return true;
     }
 
     try {
-      this.open(root, opener);
+      this.open(root, opener, Palette);
       return true;
     } catch {
       this.close();
@@ -103,10 +107,10 @@ export class EmoteMenu {
     }
   }
 
-  private open(root: HTMLElement, opener: HTMLButtonElement): void {
+  private open(root: HTMLElement, opener: HTMLButtonElement, Palette: typeof EmotePalette): void {
     this.close();
     const events = new AbortController();
-    const palette = new EmotePalette({
+    const palette = new Palette({
       settings: this.settings,
       catalog: this.catalog,
       recentEmotes: () => this.recentEmotes,

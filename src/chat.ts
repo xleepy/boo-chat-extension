@@ -12,6 +12,8 @@ import type { Settings, SettingKey } from './settings/settings';
 import { CHAT_ROOT, EDITOR, ROW, chatRoute } from './twitch/twitch-dom';
 import type { ChatRoute } from './twitch/twitch-dom';
 
+type ChatViews = typeof import('./chat/lit-views');
+
 class Chat {
   private root?: HTMLElement;
   private route: ChatRoute = { key: '' };
@@ -20,13 +22,9 @@ class Chat {
     if (catalogChanged) this.composer.refresh();
     this.rows.invalidate();
   });
-  private readonly composer = new EmoteComposer(() => this.settings, () => this.catalog.current.catalog);
+  private readonly composer: EmoteComposer;
   private readonly points = new ChannelPointCollector();
-  private readonly rows = new ChatRows(() => ({
-    settings: this.settings,
-    emotes: this.catalog.current.catalog.byCode,
-    channelLogin: this.catalog.current.channelLogin,
-  }));
+  private readonly rows: ChatRows;
   private readonly hostObserver = new MutationObserver(records => {
     if (this.root?.isConnected) return;
     if (this.root || records.some(record => Array.from(record.addedNodes).some(node =>
@@ -34,13 +32,22 @@ class Chat {
   });
   private readonly rowObserver = new MutationObserver(records => this.onChatChange(records));
 
+  constructor(private readonly views?: ChatViews) {
+    this.composer = new EmoteComposer(() => this.settings, () => this.catalog.current.catalog, views);
+    this.rows = new ChatRows(() => ({
+      settings: this.settings,
+      emotes: this.catalog.current.catalog.byCode,
+      channelLogin: this.catalog.current.channelLogin,
+    }), views?.createPreviewRenderer);
+  }
+
   async start(): Promise<void> {
     this.updateSettings(await readSettings());
     watchSettings(patch => this.updateSettings(patch));
     watchPreviewSites(sites => this.rows.updatePreviewSites(sites));
 
     this.syncRoot();
-    installChatSettingsEntry();
+    installChatSettingsEntry(this.views?.openSettingsDialog);
     this.hostObserver.observe(document.body, { childList: true, subtree: true });
     window.navigation?.addEventListener('currententrychange', () => this.syncRoot());
     window.addEventListener('popstate', () => this.syncRoot());
@@ -144,4 +151,15 @@ class Chat {
   }
 }
 
-void new Chat().start().catch(error => console.warn('Twitch 7TV Lite:', error));
+async function startChat(): Promise<void> {
+  // A page can disallow the Trusted Types policy Lit needs for its templates.
+  const views = await import('./chat/lit-views').catch((error: unknown) => {
+    const policyDenied = error instanceof TypeError && error.message.includes('TrustedTypePolicyFactory')
+      && error.message.includes('lit-html');
+    if (!policyDenied) console.warn('Twitch 7TV Lite: Could not load chat templates', error);
+    return undefined;
+  });
+  await new Chat(views).start();
+}
+
+void startChat().catch(error => console.warn('Twitch 7TV Lite:', error));
