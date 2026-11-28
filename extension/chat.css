@@ -236,7 +236,9 @@
     transform: translateX(calc(-1 * var(--tcl-chat-width))) !important;
   }
   .tcl-chat-width:not(.tcl-chat-left) :is(.channel-root__player--with-chat, .channel-info-content,
-    .channel-root--hold-chat + .persistent-player, .channel-root--watch-chat + .persistent-player) {
+    .channel-root--hold-chat + .persistent-player, .channel-root--watch-chat + .persistent-player),
+  .tcl-chat-width:not(.tcl-chat-left):has(.right-column--theatre.right-column--beside:not(.right-column--collapsed))
+    .persistent-player--theatre {
     width: calc(100% - var(--tcl-chat-width)) !important;
   }
   .tcl-chat-left .right-column { order: -1; z-index: 3; }
