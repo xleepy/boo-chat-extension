@@ -37,9 +37,7 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, respond) => {
     if (provider !== 'sevenTV' && provider !== 'betterTTV') return false;
     if (channelId !== undefined && (typeof channelId !== 'string' || !/^\d{1,20}$/.test(channelId))) return false;
     result = loadEmotes(provider, channelId);
-  } else if (type === 'open-options' && isTwitch) {
-    result = chrome.runtime.openOptionsPage();
-  } else if ((type === 'save-settings' && isOptions) || (type === 'import-settings' && isTwitch)) {
+  } else if ((type === 'save-settings' && (isOptions || isTwitch)) || (type === 'import-settings' && isTwitch)) {
     result = writeSettings(type, raw.settings);
   } else {
     return false;

@@ -98,12 +98,14 @@ export async function readSettings(): Promise<Settings> {
   return { ...defaults, ...normalizeSettings(await chrome.storage.local.get(settingKeys)) };
 }
 
-export function watchSettings(onChange: (settings: Partial<Settings>) => void): void {
-  chrome.storage.local.onChanged.addListener(changes => {
+export function watchSettings(onChange: (settings: Partial<Settings>) => void): () => void {
+  const listener = (changes: Record<string, chrome.storage.StorageChange>) => {
     const patch = Object.fromEntries(settingKeys.filter(key => key in changes)
       .map(key => [key, changes[key].newValue ?? defaults[key]]));
     if (Object.keys(patch).length) onChange(normalizeSettings(patch));
-  });
+  };
+  chrome.storage.local.onChanged.addListener(listener);
+  return () => chrome.storage.local.onChanged.removeListener(listener);
 }
 
 export async function saveSettings(settings: Partial<Settings>): Promise<void> {

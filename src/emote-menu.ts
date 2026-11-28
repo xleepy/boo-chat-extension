@@ -1,0 +1,142 @@
+import type { EmotePalette } from './emote-palette';
+import type { EmoteCatalog } from './emote-catalog';
+import type { Settings } from './settings';
+
+export const EMOTE_PICKER_BUTTON = 'button[data-a-target="emote-picker-button"]';
+const TWITCH_PICKER = '[data-a-target="chat-emote-picker"]';
+const MENU_WIDTH = 350;
+const VIEWPORT_MARGIN = 10;
+const ANCHOR_GAP = 7;
+let paletteClass: typeof EmotePalette | undefined;
+
+// A page can disallow the Trusted Types policy Lit needs for its templates.
+void import('./emote-palette').then(({ EmotePalette }) => { paletteClass = EmotePalette; }, () => {});
+
+interface OpenMenu {
+  opener: HTMLButtonElement;
+  attributes: Record<string, string | null>;
+  palette: EmotePalette;
+  events: AbortController;
+  placementFrame: number;
+}
+
+function placeMenu(menu: OpenMenu): void {
+  const { opener, palette } = menu;
+  const anchor = opener.getBoundingClientRect();
+  const width = Math.min(MENU_WIDTH, window.innerWidth - 2 * VIEWPORT_MARGIN);
+  const left = Math.max(VIEWPORT_MARGIN, Math.min(anchor.right - width, window.innerWidth - width - VIEWPORT_MARGIN));
+  const above = anchor.top - ANCHOR_GAP - VIEWPORT_MARGIN;
+  const below = window.innerHeight - anchor.bottom - ANCHOR_GAP - VIEWPORT_MARGIN;
+  const openAbove = above >= 340 || above >= below;
+
+  palette.element.style.width = width + 'px';
+  palette.element.style.left = left + 'px';
+  palette.element.style.top = openAbove ? 'auto' : anchor.bottom + ANCHOR_GAP + 'px';
+  palette.element.style.bottom = openAbove ? window.innerHeight - anchor.top + ANCHOR_GAP + 'px' : 'auto';
+  palette.element.style.setProperty('--tcl-menu-space', Math.max(0, openAbove ? above : below) + 'px');
+}
+
+export class EmoteMenu {
+  private menu?: OpenMenu;
+
+  constructor(
+    private readonly settings: () => Settings,
+    private readonly catalog: () => EmoteCatalog,
+    private readonly insert: (code: string) => void,
+  ) {}
+
+  connect(root: HTMLElement, signal: AbortSignal): void {
+    root.addEventListener('click', event => {
+      if (!paletteClass || !event.isTrusted || !this.settings().emoteMenu || !(event.target instanceof Element)) return;
+      const opener = event.target.closest<HTMLButtonElement>(EMOTE_PICKER_BUTTON);
+      if (!opener || opener.disabled) return;
+      if ([...document.querySelectorAll<HTMLElement>(TWITCH_PICKER)].some(picker => picker.getClientRects().length)) return;
+
+      if (this.menu?.opener === opener) this.close(true);
+      else {
+        try {
+          this.open(opener, paletteClass);
+        } catch {
+          this.close();
+          return;
+        }
+      }
+      event.preventDefault();
+      event.stopPropagation();
+    }, { capture: true, signal });
+    signal.addEventListener('abort', () => this.close(), { once: true });
+  }
+
+  refresh(): void {
+    if (!this.menu) return;
+    if (!this.settings().emoteMenu || !this.menu.opener.isConnected) this.close();
+    else this.menu.palette.refresh();
+  }
+
+  private open(opener: HTMLButtonElement, Palette: typeof EmotePalette): void {
+    this.close();
+    const palette = new Palette({
+      settings: this.settings,
+      catalog: this.catalog,
+      insert: code => {
+        this.close();
+        this.insert(code);
+      },
+      dismiss: () => this.close(true),
+      openTwitch: () => {
+        this.close(true);
+        // A programmatic click reaches Twitch's handler without reopening our picker.
+        if (opener.isConnected) opener.click();
+      },
+    });
+    const menu: OpenMenu = {
+      opener,
+      attributes: { 'aria-controls': opener.getAttribute('aria-controls'), 'aria-expanded': opener.getAttribute('aria-expanded') },
+      palette,
+      events: new AbortController(),
+      placementFrame: 0,
+    };
+    this.menu = menu;
+    opener.setAttribute('aria-controls', palette.element.id);
+    opener.setAttribute('aria-expanded', 'true');
+    const container = document.fullscreenElement?.contains(opener) ? document.fullscreenElement : document.body;
+    container.append(palette.element);
+    placeMenu(menu);
+    palette.refresh();
+    palette.focusSearch();
+
+    const { signal } = menu.events;
+    const dismissOutside = (event: Event) => {
+      if (event.target instanceof Node && !opener.contains(event.target) && !palette.element.contains(event.target)) this.close();
+    };
+    document.addEventListener('pointerdown', dismissOutside, { capture: true, signal });
+    document.addEventListener('focusin', dismissOutside, { signal });
+    document.addEventListener('fullscreenchange', () => this.close(), { signal });
+    const schedulePlacement = (event: Event) => {
+      if (event.target instanceof Node && palette.element.contains(event.target)) return;
+      if (menu.placementFrame) return;
+      menu.placementFrame = requestAnimationFrame(() => {
+        menu.placementFrame = 0;
+        if (!opener.isConnected) this.close();
+        else placeMenu(menu);
+      });
+    };
+    window.addEventListener('resize', schedulePlacement, { passive: true, signal });
+    window.addEventListener('scroll', schedulePlacement, { capture: true, passive: true, signal });
+  }
+
+  private close(focusOpener = false): void {
+    const menu = this.menu;
+    if (!menu) return;
+    this.menu = undefined;
+    const { opener, attributes, palette, events, placementFrame } = menu;
+    events.abort();
+    cancelAnimationFrame(placementFrame);
+    palette.element.remove();
+    for (const [name, value] of Object.entries(attributes)) {
+      if (value === null) opener.removeAttribute(name);
+      else opener.setAttribute(name, value);
+    }
+    if (focusOpener && opener.isConnected) opener.focus({ preventScroll: true });
+  }
+}

@@ -1,4 +1,4 @@
-import { emoteProviders, emoteScopes } from './emotes';
+import { emoteProviderNames, emoteProviders, emoteScopes } from './emotes';
 import type { Emote, EmoteProvider, EmoteScope, EmoteSets } from './emotes';
 import type { Settings } from './settings';
 
@@ -30,7 +30,7 @@ export function createEmoteCatalog(
     for (const provider of emoteProviders) {
       if (!settings[provider]) continue;
 
-      const providerName = provider === 'sevenTV' ? '7TV' : 'BetterTTV';
+      const providerName = emoteProviderNames[provider];
       const title = providerName + ' · ' + (scope === 'channel' ? channelLogin ?? 'Канал' : 'Глобальные');
       const available: Emote[] = [];
       for (const emote of sets[provider][scope].emotes) {

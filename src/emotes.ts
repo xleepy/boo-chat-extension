@@ -4,6 +4,7 @@ export const emoteScopes = ['channel', 'global'] as const;
 export type EmoteProvider = (typeof emoteProviders)[number];
 export type EmoteScope = (typeof emoteScopes)[number];
 export type EmoteSets<T> = Record<EmoteProvider, Record<EmoteScope, T>>;
+export const emoteProviderNames: Record<EmoteProvider, string> = { sevenTV: '7TV', betterTTV: 'BetterTTV' };
 
 export function hasEmoteProvider(settings: Record<EmoteProvider, boolean>): boolean {
   return emoteProviders.some(provider => settings[provider]);
@@ -19,6 +20,10 @@ export interface Emote {
   height: number;
   listed: boolean;
   overlay: boolean;
+}
+
+export function emoteSource(emote: Emote, animated: boolean): string {
+  return animated ? emote.image : emote.stillImage ?? emote.image;
 }
 
 export const SET_REFRESH_MS = 5 * 60_000;

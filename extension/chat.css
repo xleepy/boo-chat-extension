@@ -115,7 +115,7 @@
   }
 }
 
-.tcl-copy, .tcl-native-gif-toggle, .tcl-picker-tab, .tcl-palette button {
+.tcl-copy, .tcl-native-gif-toggle, .tcl-palette button {
   font: inherit;
   color: inherit;
   border: 0;
@@ -153,65 +153,11 @@
   border: 1px solid var(--color-border-base, #3d3648);
   box-shadow: 0 6px 20px #0004;
 }
-.tcl-native-picker-extra :is(.emote-picker__scroll-container, [data-tcl-native-search]),
-.tcl-picker-search[hidden] { display: none !important; }
-.tcl-picker-tab {
-  display: grid;
-  place-items: center;
-  align-self: center;
-  margin-inline: 4px;
-  width: 34px;
-  height: 30px;
-}
-.tcl-picker-tab[aria-pressed="true"] { background: var(--color-background-button-brand, #6e36b8); color: #fff; }
-.tcl-picker-navigation {
-  display: grid;
-  justify-items: center;
-  gap: 3px;
-  margin-top: 4px;
-}
-.tcl-picker-group {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  min-width: 40px;
-  min-height: 29px;
-  border-radius: 4px;
-}
-.tcl-picker-icon { width: 20px; height: 20px; }
-.tcl-picker-group[data-provider="sevenTV"] { color: #1aaf9e; }
-.tcl-picker-group[data-provider="betterTTV"] { color: #ee6171; }
-.tcl-picker-group .tcl-picker-scope { width: 12px; height: 12px; color: var(--color-text-alt, #adadb8); }
-.tcl-picker-group:is(:hover, :focus-visible) { background: var(--color-background-button-secondary-hover, #524861); }
-.tcl-palette-embedded {
-  position: static;
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  width: 100%;
-  min-height: 0;
-  min-width: 0;
-  max-height: 305px;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-}
-.tcl-palette-catalog {
-  position: relative;
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-.tcl-palette-group + .tcl-palette-group { margin-top: 10px; border-top: 1px solid var(--color-border-base, #3d3648); padding-top: 7px; }
-.tcl-palette-group h3 { font-size: 12px; margin: 1px 0 5px; font-weight: 650; }
 .tcl-palette-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(34px, 1fr));
   gap: 4px;
 }
-.tcl-palette-embedded .tcl-palette-list { grid-template-columns: repeat(auto-fill, minmax(32px, 1fr)); gap: 3px; }
 .tcl-palette .tcl-palette-emote {
   display: grid;
   place-items: center;
@@ -219,13 +165,10 @@
   padding: 3px;
   background: transparent;
 }
-.tcl-palette-embedded .tcl-palette-emote { min-height: 32px; }
 .tcl-palette-emote img { width: auto; height: auto; max-width: 30px; max-height: 28px; }
 .tcl-palette .tcl-palette-emote:is(:hover, :focus-visible, .tcl-is-selected) {
   background: var(--color-background-button-secondary-hover, #524861);
 }
-.tcl-palette-more { grid-column: 1 / -1; padding: 4px; }
-.tcl-palette-empty { margin: 4px 0; padding: 4px 0; color: var(--color-text-alt, #adadb8); }
 
 .tcl-chat-options {
   display: block;

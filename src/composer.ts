@@ -1,13 +1,26 @@
 import { EDITOR, NATIVE_EMOTE, ROW } from './twitch-dom';
-import { createEmoteButton } from './emote-palette';
-import { EMOTE_PICKER_BUTTON, NativeEmoteMenu } from './native-emote-menu';
+import { EMOTE_PICKER_BUTTON, EmoteMenu } from './emote-menu';
 import type { EmoteCatalog } from './emote-catalog';
 import { hasEmoteProvider } from './emotes';
 import type { Emote } from './emotes';
+import { emoteImage } from './message-content';
 import type { Settings } from './settings';
 
 const NATIVE_SUGGESTIONS = '[data-a-target="chat-input-autocomplete"], .chat-autocomplete, .chat-autocomplete-list';
 const SLATE_TEXT = '[data-slate-string], [data-slate-zero-width]';
+
+function createSuggestion(emote: Emote, settings: Settings, insert: () => void, selected: boolean): HTMLButtonElement {
+  const cell = document.createElement('button');
+  cell.type = 'button';
+  cell.className = 'tcl-palette-emote';
+  cell.title = emote.code;
+  cell.setAttribute('aria-label', emote.code);
+  if (selected) cell.classList.add('tcl-is-selected');
+  cell.append(emoteImage(emote, settings));
+  cell.addEventListener('pointerdown', event => event.preventDefault());
+  cell.addEventListener('click', insert);
+  return cell;
+}
 
 type Caret = Range | { start: number; end: number };
 
@@ -130,18 +143,19 @@ function insertEmoteCode(editor: HTMLElement, code: string, replaceLength: numbe
 export class EmoteComposer {
   private editor?: HTMLElement;
   private root?: HTMLElement;
+  private rootEvents?: AbortController;
   private events?: AbortController;
   private dock?: HTMLDivElement;
   private list?: HTMLDivElement;
   private menuCaret?: Caret;
   private selected = 0;
-  private readonly nativeMenu: NativeEmoteMenu;
+  private readonly menu: EmoteMenu;
 
   constructor(
     private readonly settings: () => Settings,
     private readonly catalog: () => EmoteCatalog,
   ) {
-    this.nativeMenu = new NativeEmoteMenu(settings, catalog, code => {
+    this.menu = new EmoteMenu(settings, catalog, code => {
       const caret = this.menuCaret;
       this.menuCaret = undefined;
       this.insert(code, 0, caret);
@@ -150,14 +164,15 @@ export class EmoteComposer {
 
   mount(root: HTMLElement | undefined): void {
     const editor = root?.querySelector<HTMLElement>(EDITOR);
-    if (this.root === root && this.editor === editor && this.dock?.isConnected) return;
+    const rootChanged = this.root !== root;
+    if (rootChanged) this.connectRoot(root);
+    if (!rootChanged && this.editor === editor && (!editor || this.dock?.isConnected)) return;
 
     this.events?.abort();
     this.dock?.remove();
     this.dock = undefined;
     this.list = undefined;
     this.editor = undefined;
-    this.root = root;
     this.menuCaret = undefined;
     if (!editor || !root || !editor.parentElement) return;
 
@@ -172,15 +187,12 @@ export class EmoteComposer {
     const inputWrapper = editor.closest('.chat-wysiwyg-input-box') ?? editor;
     inputWrapper.after(dock);
 
-    this.nativeMenu.connect(root, signal);
-    root.addEventListener('pointerdown', event => {
-      if (event.target instanceof Element && event.target.closest(EMOTE_PICKER_BUTTON)) this.menuCaret = readCaret(editor);
-    }, { signal, capture: true });
-    root.addEventListener('contextmenu', event => this.handleRightClick(event), { signal });
-
     editor.addEventListener('input', () => {
       this.selected = 0;
       this.renderSuggestions();
+    }, { signal });
+    editor.addEventListener('focusout', () => {
+      this.menuCaret = readCaret(editor) ?? this.menuCaret;
     }, { signal });
     editor.addEventListener('keydown', event => this.handleKey(event), { signal, capture: true });
     document.addEventListener('pointerdown', event => {
@@ -191,8 +203,24 @@ export class EmoteComposer {
     this.refresh();
   }
 
+  private connectRoot(root: HTMLElement | undefined): void {
+    this.rootEvents?.abort();
+    this.root = root;
+    if (!root) return;
+
+    this.rootEvents = new AbortController();
+    const { signal } = this.rootEvents;
+    this.menu.connect(root, signal);
+    root.addEventListener('pointerdown', event => {
+      if (this.editor && event.target instanceof Element && event.target.closest(EMOTE_PICKER_BUTTON)) {
+        this.menuCaret = readCaret(this.editor);
+      }
+    }, { signal, capture: true });
+    root.addEventListener('contextmenu', event => this.handleRightClick(event), { signal });
+  }
+
   refresh(): void {
-    this.nativeMenu.refresh();
+    this.menu.refresh();
     this.renderSuggestions();
   }
 
@@ -225,7 +253,7 @@ export class EmoteComposer {
     this.selected = Math.min(this.selected, items.length - 1);
     dock.hidden = false;
     list.replaceChildren(...items.map((emote, index) =>
-      createEmoteButton(emote, settings, () => this.insert(emote.code, token.length), index === this.selected)));
+      createSuggestion(emote, settings, () => this.insert(emote.code, token.length), index === this.selected)));
   }
 
   private insert(code: string, replaceLength = 0, caret?: Caret): boolean {

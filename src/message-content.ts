@@ -1,3 +1,4 @@
+import { emoteSource } from './emotes';
 import type { Emote } from './emotes';
 import { isSetId } from './seventv';
 import type { Settings } from './settings';
@@ -135,7 +136,7 @@ export function emoteImage(emote: Emote, settings: Settings): HTMLImageElement {
   image.style.setProperty('--tcl-asset-height', String(emote.height));
   image.decoding = 'async';
   image.referrerPolicy = 'no-referrer';
-  image.src = settings.animatedEmotes ? emote.image : emote.stillImage ?? emote.image;
+  image.src = emoteSource(emote, settings.animatedEmotes);
   return image;
 }
 

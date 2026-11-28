@@ -1,7 +1,7 @@
 interface PopoverTrigger {
   trigger: string;
   popup: string;
-  onOpen: (popup: HTMLElement) => void;
+  onOpen: (popup: HTMLElement, opener: HTMLElement) => void;
 }
 
 export function onTwitchPopover(
@@ -17,25 +17,26 @@ export function onTwitchPopover(
     stopWatching();
   }
 
-  function findPopup(): boolean {
-    const element = document.querySelector<HTMLElement>(popup);
+  function findPopup(opener: HTMLElement): boolean {
+    const element = [...document.querySelectorAll<HTMLElement>(popup)].find(candidate => candidate.getClientRects().length);
     if (!element) return false;
-    onOpen(element);
+    onOpen(element, opener);
     return true;
   }
 
   target.addEventListener('click', event => {
     const clicked = event.target;
-    if (!(clicked instanceof Element) || !clicked.closest(trigger)) return;
+    const opener = clicked instanceof Element ? clicked.closest<HTMLElement>(trigger) : null;
+    if (!opener) return;
 
     cancel();
     frame = requestAnimationFrame(() => {
-      if (findPopup()) return;
+      if (findPopup(opener)) return;
 
       const observer = new MutationObserver(records => {
         const mightContainPopup = records.some(record => Array.from(record.addedNodes).some(node =>
           node instanceof Element && (node.closest(popup) || node.querySelector(popup))));
-        if (mightContainPopup && findPopup()) cleanup();
+        if (mightContainPopup && findPopup(opener)) cleanup();
       });
       const timeout = window.setTimeout(() => cleanup(), 1500);
       const cleanup = () => {

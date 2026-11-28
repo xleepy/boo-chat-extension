@@ -10,7 +10,7 @@ const preferences = [
   { key: 'emoteScale', label: 'Масштаб смайлов', step: 0.25 },
   { key: 'emoteMargin', label: 'Вертикальный отступ, rem', step: 0.1 },
   { key: 'tooltipScale', label: 'Увеличение при наведении', step: 0.25 },
-  { key: 'emoteMenu', label: 'Дополнительные смайлы в меню Twitch' },
+  { key: 'emoteMenu', label: 'Меню 7TV Lite по кнопке смайлов' },
   { key: 'autocomplete', label: 'Подсказки по : и дополнение по Tab' },
   { key: 'preferEmotes', label: 'Приоритет 7TV при дополнении' },
   { key: 'insertOnRightClick', label: 'Вставка по правому клику' },
