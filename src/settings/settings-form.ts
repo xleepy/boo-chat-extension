@@ -85,9 +85,26 @@ function filterFields(): HTMLElement[] {
   ];
 }
 
+function aboutProject({ description, icons, version }: chrome.runtime.Manifest): HTMLElement {
+  const details = element('div', {}, element('p', { class: 'settings-version' }, `Версия ${version}`));
+  if (description) {
+    details.prepend(element('p', {}, description));
+  }
+
+  const about = element('div', { class: 'settings-about' }, details);
+  const icon = icons?.['128'];
+  if (icon) {
+    about.prepend(element('img', {
+      src: chrome.runtime.getURL(icon), alt: '', width: '64', height: '64', loading: 'lazy',
+    }));
+  }
+  return about;
+}
+
 export function createSettingsPanel(): HTMLElement {
+  const manifest = chrome.runtime.getManifest();
   const header = element('header', {},
-    element('h1', { id: 'settings-title' }, 'Twitch 7TV Lite'),
+    element('h1', { id: 'settings-title' }, manifest.name),
     element('output', { id: 'status', role: 'status', 'aria-live': 'polite' }),
   );
   const tabs = element('nav', { role: 'tablist', 'aria-label': 'Настройки' });
@@ -97,6 +114,7 @@ export function createSettingsPanel(): HTMLElement {
     ['media', 'Ссылки', mediaFields()],
     ['chat', 'Чат', chatFields()],
     ['filters', 'Фильтры', filterFields()],
+    ['about', 'О проекте', [aboutProject(manifest)]],
   ] as const;
 
   for (const [index, [id, label, fields]] of sections.entries()) {
@@ -105,6 +123,9 @@ export function createSettingsPanel(): HTMLElement {
     tabs.append(element('button', { id: tabId, type: 'button', role: 'tab', 'aria-controls': id,
       'aria-selected': String(selected), tabindex: selected ? '0' : '-1' }, label));
     const section = element('section', { id, role: 'tabpanel', 'aria-labelledby': tabId }, ...fields);
+    if (id === 'about') {
+      section.tabIndex = 0;
+    }
     section.hidden = !selected;
     form.append(section);
   }

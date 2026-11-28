@@ -40,12 +40,12 @@ nav {
   top: 0;
   z-index: 1;
   background: var(--surface);
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  display: flex;
   border-bottom: 1px solid var(--line);
   margin-bottom: 9px;
 }
 nav button {
+  flex: 1 1 auto;
   font: inherit;
   font-weight: 650;
   background: none;
@@ -57,6 +57,10 @@ nav button {
 }
 nav button[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); }
 section > p { margin: 0.6rem 0; color: var(--gray); }
+.settings-about { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
+.settings-about img { flex: none; }
+.settings-about p { margin: 0; }
+.settings-about .settings-version { margin-top: 4px; color: var(--gray); font-size: 12px; }
 fieldset { border: 0; padding: 0; margin: 0 0 14px; }
 legend { font-weight: 650; padding: 4px 0 1px; color: var(--accent); }
 .tcl-preview-sites { list-style: none; padding: 0; margin: 4px 0 0; }
