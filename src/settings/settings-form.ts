@@ -162,13 +162,13 @@ function filterFields(state: Fields): TemplateResult {
 }
 
 function aboutProject(): TemplateResult {
-  const { description, icons, version } = manifest;
+  const { icons, version } = manifest;
   const icon = icons?.['128'];
   return html`
     <div class="settings-about">
       ${icon ? html`<img src=${chrome.runtime.getURL(icon)} alt="" width="64" height="64" loading="lazy">` : nothing}
       <div>
-        ${description ? html`<p>${description}</p>` : nothing}
+        <p>${message('extensionDescription')}</p>
         <p class="settings-version">${message('settingsVersion', version)}</p>
         <a href="https://github.com/xleepy/twitch-7tv-lite/issues" target="_blank" rel="noopener noreferrer">${message('settingsGitHub')}</a>
       </div>

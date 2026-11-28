@@ -8,7 +8,7 @@
 - Для свойств DOM используй привязки вроде `.value`, для булевых HTML-атрибутов — `?disabled`, для обработчиков — `@click`. Используй `nothing`, чтобы убрать содержимое или атрибут целиком. [Expressions](https://lit.dev/docs/templates/expressions/)
 - Для списков, где элементы переупорядочиваются или должны сохранять свои DOM-узлы, используй `repeat()` со стабильным уникальным ключом. Для простых списков подходит `map()`. [Lists](https://lit.dev/docs/templates/lists/)
 - Подставляй текст из чата и API через обычные выражения `html`. `unsafeHTML` допустим только для разметки под контролем разработчика. [Built-in directives](https://lit.dev/docs/templates/directives/#unsafehtml)
-- Подписи, подсказки, статусы и доступные имена бери из словарей `extension/_locales/en` и `extension/_locales/ru` через `message()`. [Chrome i18n](https://developer.chrome.com/docs/extensions/reference/api/i18n)
+- Подписи, подсказки, статусы и доступные имена бери через `message()` из `src/shared/i18n.ts`. Словари Chrome находятся в `extension/_locales`, белорусский словарь интерфейса — в `src/shared/locales/be.json`. [Chrome i18n](https://developer.chrome.com/docs/extensions/reference/api/i18n)
 
 ## События и оформление
 
