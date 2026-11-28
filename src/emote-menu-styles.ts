@@ -73,7 +73,8 @@ export const menuStyles = css`
   .body {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 50px;
-    grid-template-areas: 'catalog sources';
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: 'scopes sources' 'catalog sources';
     flex: 1;
     min-height: 0;
   }
@@ -122,7 +123,20 @@ export const menuStyles = css`
     content: '';
   }
   @media (forced-colors: active) {
-    .source[aria-pressed="true"] { border: 1px solid Highlight; }
+    :is(.source, .scope)[aria-pressed="true"] { border: 1px solid Highlight; }
+  }
+  .scopes {
+    grid-area: scopes;
+    display: flex;
+    gap: 4px;
+    padding: 3px 8px;
+    border-bottom: 1px solid var(--line);
+  }
+  .scope { display: grid; place-items: center; width: 35px; height: 29px; padding: 2px; }
+  .scope svg { width: 16px; height: 16px; }
+  .scope[aria-pressed="true"] {
+    background: var(--rail);
+    box-shadow: inset 0 -2px currentColor;
   }
   .catalog {
     grid-area: catalog;
@@ -145,6 +159,6 @@ export const menuStyles = css`
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(33px, 1fr)); gap: 3px; }
   .emote { display: grid; min-width: 0; min-height: 34px; place-items: center; padding: 2px; }
   .emote img { display: block; width: auto; height: auto; max-width: 30px; max-height: 28px; object-fit: contain; }
-  .more { width: 100%; margin-top: 5px; padding: 5px 8px; background: var(--rail); text-align: start; font-size: 12px; }
+  .page-end { block-size: 1px; }
   .empty { margin: 8px 4px; font-size: 13px; color: var(--secondary); }
 `;

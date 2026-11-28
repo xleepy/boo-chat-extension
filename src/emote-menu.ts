@@ -132,6 +132,7 @@ export class EmoteMenu {
     const { opener, attributes, palette, events, placementFrame } = menu;
     events.abort();
     cancelAnimationFrame(placementFrame);
+    palette.disconnect();
     palette.element.remove();
     for (const [name, value] of Object.entries(attributes)) {
       if (value === null) opener.removeAttribute(name);
