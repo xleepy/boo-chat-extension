@@ -1,8 +1,10 @@
 import type { EmotePalette } from './emote-palette';
 import type { EmoteCatalog } from '../emote-catalog';
+import { hasEmoteProvider } from '../emotes';
 import type { EmoteSelection } from '../emotes';
 import { emptyRecentEmotes, watchRecentEmotes } from '../recent-emotes';
 import type { Settings } from '../../settings/settings';
+import { loadChannelAvatar } from '../../twitch/channel-avatar';
 import { loadTwitchEmoteSets, visibleTwitchPicker } from '../../twitch/twitch-emote-source';
 
 export const EMOTE_PICKER_BUTTON = 'button[data-a-target="emote-picker-button"]';
@@ -151,6 +153,13 @@ export class EmoteMenu {
     palette.focusSearch();
 
     const { signal } = menu.events;
+    if (hasEmoteProvider(this.settings())) {
+      void loadChannelAvatar(root, signal).then(avatar => {
+        if (avatar && !signal.aborted) {
+          palette.showChannelAvatar(avatar);
+        }
+      });
+    }
     const dismissOutside = (event: Event) => {
       const { target } = event;
       if (!(target instanceof Node) || opener.contains(target) || palette.element.contains(target)) {

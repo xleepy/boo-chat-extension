@@ -4,10 +4,15 @@ import { isRecord } from '../../shared/validation';
 
 const API = 'https://api.betterttv.net/3/cached';
 
+function imageDimension(value: unknown): number {
+  const valid = typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= 512;
+  return valid ? value : 28;
+}
+
 function normalizeEmote(value: unknown): Emote | undefined {
   if (!isRecord(value)) return;
 
-  const { id, code, imageType, animated, modifier } = value;
+  const { id, code, imageType, animated, modifier, width, height } = value;
   if (typeof id !== 'string' || !/^[\da-f]{24}$/i.test(id)) return;
   if (typeof code !== 'string' || !/^[^\s]{1,100}$/u.test(code)) return;
   const image = 'https://cdn.betterttv.net/emote/' + id + '/2x';
@@ -19,8 +24,8 @@ function normalizeEmote(value: unknown): Emote | undefined {
     page: 'https://betterttv.com/emotes/' + id,
     image,
     stillImage: animated === true || imageType === 'gif' ? image + '.png' : undefined,
-    width: 28,
-    height: 28,
+    width: imageDimension(width),
+    height: imageDimension(height),
     listed: true,
     overlay: modifier === true,
   };

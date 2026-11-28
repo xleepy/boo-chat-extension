@@ -95,7 +95,23 @@ export const menuStyles = css`
     background: var(--rail);
   }
   .source { position: relative; width: 40px; height: 40px; flex: 0 0 auto; }
-  .source[data-provider="sevenTV"] svg { width: 24px; height: 24px; }
+  .source[data-provider="sevenTV"] > svg { width: 24px; height: 24px; }
+  .source-avatar { position: relative; display: block; width: 32px; height: 32px; }
+  .source-avatar img { display: block; border-radius: 50%; object-fit: cover; }
+  .source-badge {
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border: 1px solid currentColor;
+    border-radius: 50%;
+    color: var(--color-text-base, #efeff1);
+    background: var(--surface);
+  }
+  .source-badge svg { width: 14px; height: 14px; }
   .source[aria-pressed="true"], .source[aria-pressed="true"]:hover {
     border-radius: 9px;
     background: var(--active);
@@ -132,11 +148,12 @@ export const menuStyles = css`
   .scopes {
     grid-area: scopes;
     display: flex;
+    flex-wrap: wrap;
     gap: 4px;
     padding: 3px 8px;
     border-bottom: 1px solid var(--line);
   }
-  .scope { display: grid; place-items: center; width: 35px; height: 29px; padding: 2px; }
+  .scope { display: flex; align-items: center; gap: 5px; min-height: 29px; padding: 2px 7px; font-size: 12px; }
   .scope svg { width: 16px; height: 16px; }
   .scope[aria-pressed="true"] {
     background: var(--rail);

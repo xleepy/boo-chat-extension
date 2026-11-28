@@ -55,7 +55,8 @@ export class EmotePalette {
   private pageObserver?: IntersectionObserver;
   private provider?: PickerProvider;
   private twitch?: { status: 'loading' | 'failed' } | { status: 'ready'; groups: readonly PickerGroup[] };
-  private scope: EmoteScope = 'channel';
+  private scope?: EmoteScope;
+  private channelAvatar?: string;
   private query = '';
 
   constructor(private readonly options: PaletteOptions) {
@@ -72,8 +73,9 @@ export class EmotePalette {
 
     const twitch = this.provider === 'twitch';
     if (twitch && !this.twitch) void this.loadTwitch();
+    const scope = this.scope ?? (this.provider === 'betterTTV' ? 'global' : 'channel');
     const needle = this.query.trim().toLowerCase();
-    const groups = this.visibleGroups(needle);
+    const groups = this.visibleGroups(needle, scope);
     const searchLabel = twitch ? 'Поиск смайлов Twitch' : 'Поиск смайлов';
 
     render(html`
@@ -94,7 +96,7 @@ export class EmotePalette {
           </div>
           ${!needle && !twitch ? html`
             <div class="scopes" role="group" aria-label="Тип набора">
-              ${emoteScopes.map(scope => this.scopeButton(scope))}
+              ${emoteScopes.map(option => this.scopeButton(option, option === scope))}
             </div>` : nothing}
           <div class="catalog" id="tcl-menu-catalog" aria-label="Наборы смайлов">
             ${groups.length ? repeat(groups, group => group.id, group => this.group(group, settings.animatedEmotes))
@@ -106,6 +108,11 @@ export class EmotePalette {
     this.observePageEnds();
   }
 
+  showChannelAvatar(url: string): void {
+    this.channelAvatar = url;
+    this.refresh();
+  }
+
   focusSearch(): void {
     this.shadow.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true });
   }
@@ -115,7 +122,7 @@ export class EmotePalette {
     this.pageObserver?.takeRecords();
   }
 
-  private visibleGroups(needle: string): readonly PickerGroup[] {
+  private visibleGroups(needle: string, scope: EmoteScope): readonly PickerGroup[] {
     const provider = this.provider;
     if (provider === 'twitch') {
       const groups = this.twitch?.status === 'ready' ? this.twitch.groups : [];
@@ -126,7 +133,7 @@ export class EmotePalette {
     if (needle) return this.searchGroups(emoteProviders.flatMap(source => groups.filter(group => group.provider === source)), needle);
     if (!provider) return [];
 
-    const visible: PickerGroup[] = groups.filter(group => group.provider === provider && group.scope === this.scope);
+    const visible: PickerGroup[] = groups.filter(group => group.provider === provider && group.scope === scope);
     const recent = availableRecentEmotes(this.options.recentEmotes(), provider, byCode);
     if (recent.length) visible.unshift({ id: `${provider}-recent`, scope: 'recent', title: RECENT_TITLE, emotes: recent });
     return visible;
@@ -163,11 +170,12 @@ export class EmotePalette {
     if (this.element.isConnected && this.provider === 'twitch') this.refresh();
   }
 
-  private scopeButton(scope: EmoteScope) {
+  private scopeButton(scope: EmoteScope, selected: boolean) {
     return html`
-      <button class="scope" type="button" title=${SCOPE_LABELS[scope]} aria-label=${SCOPE_LABELS[scope]}
-        aria-controls="tcl-menu-catalog" aria-pressed=${String(this.scope === scope)}
-        @click=${() => this.selectScope(scope)}>${pickerIcon(scope)}</button>
+      <button class="scope" type="button" title=${SCOPE_LABELS[scope]}
+        aria-controls="tcl-menu-catalog" aria-pressed=${String(selected)} @click=${() => this.selectScope(scope)}>
+        ${pickerIcon(scope)} ${scope === 'channel' ? 'Канал' : 'Глобальные'}
+      </button>
     `;
   }
 
@@ -175,11 +183,17 @@ export class EmotePalette {
     const enabled = provider === 'twitch' || settings[provider];
     const name = provider === 'twitch' ? 'Смайлы Twitch' : emoteProviderNames[provider];
     const label = enabled ? name : name + ' выключен';
+    const avatar = provider !== 'twitch' && enabled ? this.channelAvatar : undefined;
     return html`
       <button class="source" type="button" data-provider=${provider} title=${label} aria-label=${label}
         aria-controls="tcl-menu-catalog" aria-pressed=${String(selected)} ?disabled=${!enabled}
         @click=${(event: MouseEvent) => { if (provider !== 'twitch' || event.isTrusted) this.selectProvider(provider); }}>
-        ${pickerIcon(provider)}
+        ${avatar ? html`
+          <span class="source-avatar" aria-hidden="true">
+            <img src=${avatar} alt="" width="32" height="32" decoding="async" referrerpolicy="no-referrer"
+              @error=${this.onAvatarError}>
+            <span class="source-badge">${pickerIcon(provider)}</span>
+          </span>` : pickerIcon(provider)}
       </button>
     `;
   }
@@ -255,6 +269,14 @@ export class EmotePalette {
   }
 
   private readonly onSearch = (event: Event) => this.setQuery((event.target as HTMLInputElement).value);
+
+  private readonly onAvatarError = (event: Event): void => {
+    const image = event.currentTarget;
+    if (image instanceof HTMLImageElement && image.src === this.channelAvatar) {
+      this.channelAvatar = undefined;
+      this.refresh();
+    }
+  };
 
   private readonly onKey = (event: KeyboardEvent) => {
     if (event.key !== 'Escape') return;

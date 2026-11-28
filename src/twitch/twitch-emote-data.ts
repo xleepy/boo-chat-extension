@@ -7,7 +7,7 @@ export const TWITCH_PICKER = '[data-a-target="chat-emote-picker"]';
 const REQUEST = 'twitch-7tv-lite:twitch-emotes';
 const RESPONSE = 'twitch-7tv-lite:twitch-emote-data';
 
-export const twitchEmoteSections = ['recent', 'global', 'channel'] as const;
+export const twitchEmoteSections = ['recent', 'channel', 'global'] as const;
 export type TwitchEmoteSection = (typeof twitchEmoteSections)[number];
 
 export interface TwitchEmote {
