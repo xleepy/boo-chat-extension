@@ -11,8 +11,8 @@ const preferences = [
   { key: 'emoteMargin', label: 'Вертикальный отступ, rem', step: 0.1 },
   { key: 'tooltipScale', label: 'Увеличение при наведении', step: 0.25 },
   { key: 'emoteMenu', label: 'Меню 7TV Lite по кнопке смайлов' },
-  { key: 'autocomplete', label: 'Подсказки по : и дополнение по Tab' },
-  { key: 'preferEmotes', label: 'Приоритет 7TV при дополнении' },
+  { key: 'autocomplete', label: 'Подсказки смайлов по : с выбором через Enter или Tab' },
+  { key: 'preferEmotes', label: 'Приоритет 7TV и BetterTTV в подсказках' },
   { key: 'insertOnRightClick', label: 'Вставка по правому клику' },
 ] as const satisfies readonly { key: SettingKey; label: string; step?: number }[];
 

@@ -1,5 +1,5 @@
 import { emoteSource } from './emotes';
-import type { Emote } from './emotes';
+import type { Emote, EmoteThumbnail } from './emotes';
 import { isSetId } from './seventv';
 import type { Settings } from './settings';
 
@@ -125,7 +125,7 @@ export function addPreview(
   image.src = imageUrl;
 }
 
-export function emoteImage(emote: Emote, settings: Settings): HTMLImageElement {
+export function emoteImage(emote: EmoteThumbnail, settings: Settings): HTMLImageElement {
   const image = document.createElement('img');
   image.className = 'tcl-emote-image';
   image.alt = emote.code;

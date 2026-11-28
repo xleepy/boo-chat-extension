@@ -22,6 +22,8 @@ export interface Emote {
   overlay: boolean;
 }
 
+export type EmoteThumbnail = Pick<Emote, 'code' | 'image' | 'stillImage' | 'width' | 'height'>;
+
 export function emoteSource(emote: Pick<Emote, 'image' | 'stillImage'>, animated: boolean): string {
   return animated ? emote.image : emote.stillImage ?? emote.image;
 }

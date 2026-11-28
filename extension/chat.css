@@ -138,7 +138,7 @@
   opacity: 1;
   pointer-events: auto;
 }
-.tcl-composer { position: relative; display: flex; justify-content: end; margin-block: 3px; }
+.tcl-composer { position: relative; block-size: 0; }
 .tcl-palette {
   position: absolute;
   z-index: 20;
@@ -166,8 +166,13 @@
   background: transparent;
 }
 .tcl-palette-emote img { width: auto; height: auto; max-width: 30px; max-height: 28px; }
-.tcl-palette .tcl-palette-emote:is(:hover, :focus-visible, .tcl-is-selected) {
+.tcl-palette .tcl-palette-emote:is(:hover, :focus-visible, [aria-selected="true"]) {
   background: var(--color-background-button-secondary-hover, #524861);
+}
+.tcl-palette-emote[aria-selected="true"] { box-shadow: inset 0 -2px currentColor; }
+.tcl-replaced-suggestions, .tcl-replaced-suggestions * {
+  visibility: hidden !important;
+  pointer-events: none !important;
 }
 
 .tcl-chat-options {

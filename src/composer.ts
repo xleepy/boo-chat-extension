@@ -1,26 +1,10 @@
 import { EDITOR, NATIVE_EMOTE, ROW } from './twitch-dom';
 import { EMOTE_PICKER_BUTTON, EmoteMenu } from './emote-menu';
 import type { EmoteCatalog } from './emote-catalog';
-import { hasEmoteProvider } from './emotes';
-import type { Emote } from './emotes';
-import { emoteImage } from './message-content';
+import { EmoteSuggestions } from './emote-suggestions';
 import type { Settings } from './settings';
 
-const NATIVE_SUGGESTIONS = '[data-a-target="chat-input-autocomplete"], .chat-autocomplete, .chat-autocomplete-list';
 const SLATE_TEXT = '[data-slate-string], [data-slate-zero-width]';
-
-function createSuggestion(emote: Emote, settings: Settings, insert: () => void, selected: boolean): HTMLButtonElement {
-  const cell = document.createElement('button');
-  cell.type = 'button';
-  cell.className = 'tcl-palette-emote';
-  cell.title = emote.code;
-  cell.setAttribute('aria-label', emote.code);
-  if (selected) cell.classList.add('tcl-is-selected');
-  cell.append(emoteImage(emote, settings));
-  cell.addEventListener('pointerdown', event => event.preventDefault());
-  cell.addEventListener('click', insert);
-  return cell;
-}
 
 type Caret = Range | { start: number; end: number };
 
@@ -145,10 +129,8 @@ export class EmoteComposer {
   private root?: HTMLElement;
   private rootEvents?: AbortController;
   private events?: AbortController;
-  private dock?: HTMLDivElement;
-  private list?: HTMLDivElement;
+  private suggestions?: EmoteSuggestions;
   private menuCaret?: Caret;
-  private selected = 0;
   private readonly menu: EmoteMenu;
 
   constructor(
@@ -166,12 +148,10 @@ export class EmoteComposer {
     const editor = root?.querySelector<HTMLElement>(EDITOR);
     const rootChanged = this.root !== root;
     if (rootChanged) this.connectRoot(root);
-    if (!rootChanged && this.editor === editor && (!editor || this.dock?.isConnected)) return;
+    if (!rootChanged && this.editor === editor && (!editor || this.suggestions?.isConnected)) return;
 
     this.events?.abort();
-    this.dock?.remove();
-    this.dock = undefined;
-    this.list = undefined;
+    this.suggestions = undefined;
     this.editor = undefined;
     this.menuCaret = undefined;
     if (!editor || !root || !editor.parentElement) return;
@@ -179,26 +159,16 @@ export class EmoteComposer {
     this.editor = editor;
     this.events = new AbortController();
     const { signal } = this.events;
-    const dock = this.dock = document.createElement('div');
-    dock.className = 'tcl-composer tcl-owned';
-    const list = this.list = document.createElement('div');
-    list.className = 'tcl-palette tcl-palette-list tcl-owned';
-    dock.append(list);
-    const inputWrapper = editor.closest('.chat-wysiwyg-input-box') ?? editor;
-    inputWrapper.after(dock);
-
-    editor.addEventListener('input', () => {
-      this.selected = 0;
-      this.renderSuggestions();
-    }, { signal });
     editor.addEventListener('focusout', () => {
       this.menuCaret = readCaret(editor) ?? this.menuCaret;
     }, { signal });
-    editor.addEventListener('keydown', event => this.handleKey(event), { signal, capture: true });
-    document.addEventListener('pointerdown', event => {
-      const target = event.target;
-      if (target instanceof Node && !dock.contains(target) && !editor.contains(target)) this.hideSuggestions();
-    }, { signal, capture: true });
+    this.suggestions = new EmoteSuggestions({
+      root, editor, signal,
+      settings: this.settings,
+      catalog: this.catalog,
+      readToken: () => activeToken(editor),
+      insert: (code, replaceLength) => this.insert(code, replaceLength),
+    });
 
     this.refresh();
   }
@@ -221,71 +191,15 @@ export class EmoteComposer {
 
   refresh(): void {
     this.menu.refresh();
-    this.renderSuggestions();
-  }
-
-  private hideSuggestions(): void {
-    if (this.dock) this.dock.hidden = true;
-    this.list?.replaceChildren();
-  }
-
-  private suggestions(prefix: string, limit: number): Emote[] {
-    const results: Emote[] = [];
-    const query = prefix.toLowerCase();
-    for (const emote of this.catalog().byCode.values()) {
-      if (!emote.code.toLowerCase().startsWith(query)) continue;
-      results.push(emote);
-      if (results.length === limit) break;
-    }
-    return results;
-  }
-
-  private renderSuggestions(): void {
-    const { editor, dock, list } = this;
-    if (!editor || !dock || !list) return;
-
-    const settings = this.settings();
-    const token = activeToken(editor);
-    if (!settings.autocomplete || !token.startsWith(':')) return this.hideSuggestions();
-    const items = this.suggestions(token.slice(1), 6);
-    if (!items.length) return this.hideSuggestions();
-
-    this.selected = Math.min(this.selected, items.length - 1);
-    dock.hidden = false;
-    list.replaceChildren(...items.map((emote, index) =>
-      createSuggestion(emote, settings, () => this.insert(emote.code, token.length), index === this.selected)));
+    this.suggestions?.refresh();
   }
 
   private insert(code: string, replaceLength = 0, caret?: Caret): boolean {
     if (!this.editor?.isConnected) return false;
     if (caret) restoreCaret(this.editor, caret);
     if (!insertEmoteCode(this.editor, code, replaceLength)) return false;
-    this.hideSuggestions();
+    this.suggestions?.dismiss();
     return true;
-  }
-
-  private handleKey(event: KeyboardEvent): void {
-    if (!hasEmoteProvider(this.settings()) || !this.settings().autocomplete || !this.editor || event.isComposing) return;
-    if (event.key === 'Escape') return this.hideSuggestions();
-
-    const token = activeToken(this.editor);
-    const colon = token.startsWith(':');
-    if (!token || (!colon && token.length < 2) || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
-    if (event.key !== 'Tab' && (!colon || !['ArrowUp', 'ArrowDown'].includes(event.key))) return;
-
-    if (!colon && !this.settings().preferEmotes
-      && [...(this.root?.querySelectorAll(NATIVE_SUGGESTIONS) ?? [])].some(node => node.getClientRects().length)) return;
-    const candidates = this.suggestions(token.replace(/^:/, ''), 6);
-    if (!candidates.length) return;
-
-    if (event.key === 'Tab' && !this.insert(candidates[colon ? this.selected : 0]?.code ?? candidates[0].code, token.length)) return;
-    if (event.key !== 'Tab') {
-      const move = event.key === 'ArrowDown' ? 1 : -1;
-      this.selected = (this.selected + move + candidates.length) % candidates.length;
-      this.renderSuggestions();
-    }
-    event.preventDefault();
-    event.stopPropagation();
   }
 
   private handleRightClick(event: MouseEvent): void {
