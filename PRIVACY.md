@@ -23,4 +23,4 @@ The extension has no account, developer-operated collection endpoint, or analyti
 ## Questions
 
 For support or privacy questions about the extension, contact the project through its GitHub Issues page.
-<https://github.com/xleepy/twitch-7tv-lite/issues>
+<https://github.com/xleepy/boo-chat-extension/issues>

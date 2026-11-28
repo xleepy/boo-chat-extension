@@ -183,7 +183,7 @@ function aboutProject(message: Translate): TemplateResult {
       <div>
         <p>${message('extensionDescription')}</p>
         <p class="settings-version">${message('settingsVersion', version)}</p>
-        <a href="https://github.com/xleepy/twitch-7tv-lite/issues" target="_blank" rel="noopener noreferrer">${message('settingsGitHub')}</a>
+        <a href="https://github.com/xleepy/boo-chat-extension/issues" target="_blank" rel="noopener noreferrer">${message('settingsGitHub')}</a>
       </div>
     </div>
   `;
