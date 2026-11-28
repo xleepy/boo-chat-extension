@@ -95,11 +95,55 @@ jobs:
           path: ${{ runner.temp }}/release
           skip-decompress: true
 
+      - name: Prepare release notes
+        id: notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCHIVE_NAME: ${{ needs.build.outputs.filename }}
+        shell: bash
+        run: |
+          readme=$(gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/$GITHUB_REPOSITORY/contents/README.md?ref=$GITHUB_SHA" | tr -d '\r')
+
+          readme_section() {
+            awk -v heading="## $1" '
+              $0 == heading { in_section = 1; next }
+              in_section && /^## / { exit }
+              in_section { print }
+            ' <<< "$readme"
+          }
+
+          features=$(readme_section 'Возможности')
+          if [[ -z "${features//[[:space:]]/}" ]]; then
+            echo "::error file=README.md::The release description needs a non-empty «Возможности» section."
+            exit 1
+          fi
+
+          introduction=$(awk 'BEGIN { RS = "" } NR == 2 { print; exit }' <<< "$readme")
+          languages=$(readme_section 'Язык интерфейса' | awk 'BEGIN { RS = "" } NR == 1 { print; exit }')
+          repository_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          notes="$RUNNER_TEMP/release-notes.md"
+
+          {
+            printf '%s\n\n## Возможности\n%s\n\n' "$introduction" "$features"
+            if [[ -n "$languages" ]]; then
+              printf '## Язык интерфейса\n\n%s\n\n' "$languages"
+            fi
+            printf '## Установка\n\n'
+            printf 'Распакуйте `%s`. В `chrome://extensions/` включите «Режим разработчика», нажмите «Загрузить распакованное расширение» и выберите папку с `manifest.json`. Обновите вкладку Twitch.\n\n' "$ARCHIVE_NAME"
+            printf '[README этой сборки](%s/blob/%s/README.md) · [История коммитов](%s/commits/%s)\n' \
+              "$repository_url" "$GITHUB_SHA" "$repository_url" "$GITHUB_SHA"
+          } > "$notes"
+
+          cat "$notes" >> "$GITHUB_STEP_SUMMARY"
+          printf 'path=%s\n' "$notes" >> "$GITHUB_OUTPUT"
+
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
           ARCHIVE: ${{ steps.download.outputs.download-path }}/${{ needs.build.outputs.filename }}
+          NOTES_FILE: ${{ steps.notes.outputs.path }}
         shell: bash
         run: |
           tag="v$VERSION"
@@ -130,4 +174,4 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "Boo Chat Extension $VERSION" \
-            --generate-notes
+            --notes-file "$NOTES_FILE"
