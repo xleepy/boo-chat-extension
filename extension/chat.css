@@ -252,7 +252,8 @@
   }
 }
 
-.tcl-copy, .tcl-native-gif-toggle, .tcl-palette button {
+.tcl-copy, .tcl-native-gif-toggle, .tcl-palette button,
+.chat-line__message > * > .chat-line__icons .chat-line__reply-icon button:enabled {
   font: inherit;
   color: inherit;
   border: 0;
@@ -262,23 +263,95 @@
 }
 .tcl-native-gif-toggle { padding: 2px 5px; }
 
-/* Put actions below the message so its text can use the full chat width. */
+/* Each slot covers one icon and the gap to the text or the preceding icon. */
+.chat-line__message > :has(> .chat-line__message-container + .chat-line__icons) {
+  position: relative;
+  container: tcl-chat-line / inline-size;
+  display: flex;
+  flex-direction: column;
+  --tcl-chat-action-size: 20px;
+  --tcl-chat-action-gap: 4px;
+  --tcl-chat-action-slot: calc(var(--tcl-chat-action-size) + var(--tcl-chat-action-gap));
+  --tcl-chat-copy-slot: 0px;
+  --tcl-chat-reply-slot: 0px;
+  --tcl-chat-pin-slot: 0px;
+  --tcl-chat-pause-slot: 0px;
+  --tcl-chat-action-width: calc(var(--tcl-chat-copy-slot) + var(--tcl-chat-reply-slot) + var(--tcl-chat-pin-slot) + var(--tcl-chat-pause-slot));
+  --tcl-chat-action-position: absolute;
+}
+.chat-line__message > :has(> .chat-line__icons > .tcl-copy-action) { --tcl-chat-copy-slot: var(--tcl-chat-action-slot); }
+.chat-line__message:not(.chat-line__message--native) > :has(> .chat-line__icons .chat-line__reply-icon) {
+  --tcl-chat-reply-slot: var(--tcl-chat-action-slot);
+}
+.chat-line__message:not(.chat-line__message--native) > :has(> .chat-line__icons .chat-line__pin-icon) {
+  --tcl-chat-pin-slot: var(--tcl-chat-action-slot);
+}
+.chat-line__message:not(.chat-line__message--native) > :has(> .chat-line__icons .chat-line__pause-icon) {
+  --tcl-chat-pause-slot: var(--tcl-chat-action-slot);
+}
+.tcl-no-replies :is(.chat-room, .video-chat) .chat-line__message > :has(> .chat-line__icons) {
+  --tcl-chat-reply-slot: 0px;
+}
+
+/* Text buttons, shared chat and alternate layouts use an in-flow toolbar above the message. */
+.chat-line__message:not(.chat-line__message--native) > :has(> .chat-line__icons .chat-line__try-it-icon),
+.chat-line__message > :has(> .chat-line__message-container + .chat-line__shared-chat-message-icons),
+.chat-line__message > :has(> .chat-line__message-container + .chat-line__icons):not(:has(> .chat-line__message-container > * > .chat-line__no-background)) {
+  --tcl-chat-action-position: static;
+  --tcl-chat-action-width: 0px;
+}
+.chat-line__message > * > .chat-line__message-container:has(+ .chat-line__icons) {
+  --tcl-chat-action-height: min(var(--tcl-chat-action-size), var(--tcl-chat-action-width));
+  min-inline-size: 0;
+  min-block-size: var(--tcl-chat-action-height);
+}
+.chat-line__message > * > .chat-line__message-container:has(+ .chat-line__icons) > :first-child:not(:empty) {
+  min-block-size: var(--tcl-chat-action-height);
+  padding-right: var(--tcl-chat-action-width);
+}
+.chat-line__message > * > .chat-line__message-container:has(+ .chat-line__icons):has(> :first-child:empty)
+  > * > .chat-line__no-background > :last-child {
+  flex: 1;
+  min-inline-size: 0;
+}
+.chat-line__message > * > .chat-line__message-container:has(+ .chat-line__icons):has(> :first-child:empty)
+  > * > .chat-line__no-background > :last-child::before {
+  content: "";
+  float: right;
+  inline-size: var(--tcl-chat-action-width);
+  block-size: var(--tcl-chat-action-height);
+}
+.chat-line__no-background .tcl-preview {
+  display: flow-root;
+}
 .chat-line__message > * > .chat-line__message-container + .chat-line__icons {
-  position: relative !important;
-  inset: auto !important;
+  position: var(--tcl-chat-action-position) !important;
+  inset: 0 0 auto auto !important;
+  order: -1;
+  z-index: 1;
+  max-inline-size: 100%;
+  margin-left: auto;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 4px;
+  gap: var(--tcl-chat-action-gap);
 }
-.chat-line__message:not(:hover, :focus-within) > * > .chat-line__message-container + .chat-line__icons {
-  block-size: 0;
-  overflow: clip;
+@container tcl-chat-line (max-width: 128px) {
+  .chat-line__message > * > .chat-line__message-container:has(+ .chat-line__icons) {
+    --tcl-chat-action-width: 0px;
+  }
+  .chat-line__message > * > .chat-line__message-container + .chat-line__icons {
+    --tcl-chat-action-position: static;
+  }
 }
 .chat-line__message > * > .chat-line__icons :is(.tcl-copy-action, .chat-line__icon) {
   margin-inline-start: 0;
 }
 .chat-line__message--native > * > .chat-line__icons .chat-line__icon { display: none; }
+.chat-line__message > * > .chat-line__icons .chat-line__reply-icon {
+  background: transparent !important;
+  box-shadow: none !important;
+}
 
 .tcl-copy-action {
   display: inline-flex;
@@ -291,8 +364,8 @@
   box-sizing: border-box;
   display: grid;
   place-items: center;
-  inline-size: 20px;
-  block-size: 20px;
+  inline-size: var(--tcl-chat-action-size, 20px);
+  block-size: var(--tcl-chat-action-size, 20px);
   padding: 0;
 }
 .chat-line__message > * > .chat-line__icons .chat-line__icon button svg {
@@ -300,12 +373,21 @@
   inline-size: 14px;
   block-size: 14px;
 }
-.tcl-copy:is(:hover, :focus-visible) {
+.tcl-copy,
+.chat-line__message > * > .chat-line__icons .chat-line__reply-icon :is(button:enabled, button svg) {
+  color: var(--color-text-base, inherit);
+}
+.chat-line__message > * > .chat-line__icons .chat-line__reply-icon button :is(svg, svg [fill]):not([fill="none"]) {
+  fill: currentColor;
+}
+.tcl-copy:is(:hover, :focus-visible),
+.chat-line__message > * > .chat-line__icons .chat-line__reply-icon button:is(:hover, :focus-visible):enabled {
   background: var(--color-background-button-secondary-hover, #524861);
 }
-.tcl-copy:focus-visible {
+.tcl-copy:focus-visible,
+.chat-line__message > * > .chat-line__icons .chat-line__reply-icon button:focus-visible {
   outline: 2px solid var(--color-border-button-focus, #a970ff);
-  outline-offset: -1px;
+  outline-offset: -2px;
 }
 .tcl-copy-icon {
   position: relative;
@@ -341,15 +423,10 @@
   white-space: nowrap;
 }
 @media (hover: hover) {
+  .chat-line__message:not(:hover, :focus-within) > * > .chat-line__message-container + .chat-line__icons,
   :not(.chat-line__icons, :hover, :focus-within) > .tcl-copy-action {
     opacity: 0;
     pointer-events: none;
-  }
-}
-@media (hover: none) {
-  .chat-line__message > * > .chat-line__message-container + .chat-line__icons:has(> .tcl-copy-action) {
-    block-size: auto;
-    overflow: visible;
   }
 }
 .tcl-composer { position: relative; block-size: 0; }
