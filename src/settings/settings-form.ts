@@ -86,7 +86,14 @@ function filterFields(): HTMLElement[] {
 }
 
 function aboutProject({ description, icons, version }: chrome.runtime.Manifest): HTMLElement {
-  const details = element('div', {}, element('p', { class: 'settings-version' }, `Версия ${version}`));
+  const details = element('div', {},
+    element('p', { class: 'settings-version' }, `Версия ${version}`),
+    element('a', {
+      href: 'https://github.com/xleepy/twitch-7tv-lite/issues',
+      target: '_blank',
+      rel: 'noopener noreferrer',
+    }, 'Обратная связь на GitHub'),
+  );
   if (description) {
     details.prepend(element('p', {}, description));
   }
