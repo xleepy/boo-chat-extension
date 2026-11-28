@@ -13,6 +13,7 @@ function normalizeEmote(value: unknown): Emote | undefined {
   const image = 'https://cdn.betterttv.net/emote/' + id + '/2x';
 
   return {
+    provider: 'betterTTV',
     id,
     code,
     page: 'https://betterttv.com/emotes/' + id,

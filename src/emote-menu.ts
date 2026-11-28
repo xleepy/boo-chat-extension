@@ -1,5 +1,7 @@
 import type { EmotePalette } from './emote-palette';
 import type { EmoteCatalog } from './emote-catalog';
+import type { EmoteSelection } from './emotes';
+import { emptyRecentEmotes, watchRecentEmotes } from './recent-emotes';
 import type { Settings } from './settings';
 import { loadTwitchEmoteSets, visibleTwitchPicker } from './twitch-emote-source';
 
@@ -38,12 +40,18 @@ function placeMenu(menu: OpenMenu): void {
 
 export class EmoteMenu {
   private menu?: OpenMenu;
+  private recentEmotes = emptyRecentEmotes;
 
   constructor(
     private readonly settings: () => Settings,
     private readonly catalog: () => EmoteCatalog,
-    private readonly insert: (code: string) => void,
-  ) {}
+    private readonly insert: (emote: EmoteSelection) => void,
+  ) {
+    watchRecentEmotes(history => {
+      this.recentEmotes = history;
+      this.refresh();
+    });
+  }
 
   connect(root: HTMLElement, signal: AbortSignal): void {
     root.addEventListener('click', event => {
@@ -78,9 +86,10 @@ export class EmoteMenu {
     const palette = new Palette({
       settings: this.settings,
       catalog: this.catalog,
-      insert: code => {
+      recentEmotes: () => this.recentEmotes,
+      insert: emote => {
         this.close();
-        this.insert(code);
+        this.insert(emote);
       },
       dismiss: () => this.close(true),
       loadTwitch: async () => {

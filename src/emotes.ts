@@ -10,9 +10,15 @@ export function hasEmoteProvider(settings: Record<EmoteProvider, boolean>): bool
   return emoteProviders.some(provider => settings[provider]);
 }
 
-export interface Emote {
+export interface EmoteIdentity {
+  provider: EmoteProvider;
   id: string;
   code: string;
+}
+
+export type EmoteSelection = EmoteIdentity | { code: string; provider?: never; id?: never };
+
+export interface Emote extends EmoteIdentity {
   page: string;
   image: string;
   stillImage?: string;

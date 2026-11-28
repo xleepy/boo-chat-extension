@@ -1,13 +1,20 @@
 import { defaults, isRecord, normalizeSettings } from './settings';
 import { loadEmotes } from './emote-sets';
+import { parseRecentSelection, saveRecentEmote } from './recent-emotes';
 
 const importMarker = 'rteSettingsImported';
-let pendingWrite: Promise<unknown> = Promise.resolve();
+let pendingWrite: Promise<void> = Promise.resolve();
+
+function queueWrite(write: () => Promise<void>): Promise<void> {
+  const operation = pendingWrite.then(write);
+  pendingWrite = operation.catch(() => {});
+  return operation;
+}
 
 function writeSettings(type: 'save-settings' | 'import-settings', input: unknown): Promise<void> {
   const changes = normalizeSettings(input);
   const keys = Object.keys(changes);
-  const operation = pendingWrite.then(async () => {
+  return queueWrite(async () => {
     if (type !== 'import-settings') {
       if (!keys.length) throw new Error('Invalid option');
       await chrome.storage.local.set(changes);
@@ -21,8 +28,6 @@ function writeSettings(type: 'save-settings' | 'import-settings', input: unknown
       .map(key => [key, changes[key as keyof typeof changes]]));
     await chrome.storage.local.set({ ...unset, [importMarker]: true });
   });
-  pendingWrite = operation.catch(() => {});
-  return operation;
 }
 
 chrome.runtime.onMessage.addListener((raw: unknown, sender, respond) => {
@@ -37,6 +42,10 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, respond) => {
     if (provider !== 'sevenTV' && provider !== 'betterTTV') return false;
     if (channelId !== undefined && (typeof channelId !== 'string' || !/^\d{1,20}$/.test(channelId))) return false;
     result = loadEmotes(provider, channelId);
+  } else if (type === 'record-recent-emote' && isTwitch) {
+    const emote = parseRecentSelection(raw.emote);
+    if (!emote) return false;
+    result = queueWrite(() => saveRecentEmote(emote));
   } else if ((type === 'save-settings' && (isOptions || isTwitch)) || (type === 'import-settings' && isTwitch)) {
     result = writeSettings(type, raw.settings);
   } else {

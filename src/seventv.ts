@@ -33,6 +33,7 @@ function normalizeEmote(value: unknown): Emote | undefined {
   const imageBase = 'https://cdn.7tv.app/emote/' + hostMatch[1];
 
   return {
+    provider: 'sevenTV',
     id,
     code: name,
     page: 'https://7tv.app/emotes/' + id,

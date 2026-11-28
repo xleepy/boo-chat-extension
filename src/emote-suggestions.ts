@@ -1,5 +1,5 @@
 import type { EmoteCatalog } from './emote-catalog';
-import type { EmoteThumbnail } from './emotes';
+import type { Emote, EmoteSelection, EmoteThumbnail } from './emotes';
 import { emoteImage } from './message-content';
 import type { Settings } from './settings';
 import {
@@ -8,6 +8,7 @@ import {
 
 const LIMIT = 8;
 const REPLACED = 'tcl-replaced-suggestions';
+type Suggestion = EmoteThumbnail & EmoteSelection;
 
 interface SuggestionOptions {
   root: HTMLElement;
@@ -16,19 +17,19 @@ interface SuggestionOptions {
   settings: () => Settings;
   catalog: () => EmoteCatalog;
   readToken: () => string;
-  insert: (code: string, replaceLength: number) => boolean;
+  insert: (emote: EmoteSelection, replaceLength: number) => boolean;
 }
 
 interface Suggestions {
   token: string;
-  items: readonly EmoteThumbnail[];
+  items: readonly Suggestion[];
   selected: number;
   animated: boolean;
 }
 
-function sameThumbnail(first: EmoteThumbnail, second: EmoteThumbnail): boolean {
+function sameThumbnail(first: Suggestion, second: Suggestion): boolean {
   return first.code === second.code && first.image === second.image && first.stillImage === second.stillImage
-    && first.width === second.width && first.height === second.height;
+    && first.width === second.width && first.height === second.height && first.provider === second.provider && first.id === second.id;
 }
 
 function consume(event: KeyboardEvent): void {
@@ -127,7 +128,7 @@ export class EmoteSuggestions {
     const external = this.externalMatches(prefix);
     const twitch = native ?? [];
     const ordered = settings.preferEmotes ? [...external, ...twitch] : [...twitch, ...external];
-    const unique = new Map<string, EmoteThumbnail>();
+    const unique = new Map<string, Suggestion>();
     for (const item of ordered) {
       if (!unique.has(item.code)) unique.set(item.code, item);
       if (unique.size === LIMIT) break;
@@ -152,8 +153,8 @@ export class EmoteSuggestions {
     });
   }
 
-  private externalMatches(prefix: string): EmoteThumbnail[] {
-    const items: EmoteThumbnail[] = [];
+  private externalMatches(prefix: string): Emote[] {
+    const items: Emote[] = [];
     for (const emote of this.options.catalog().byCode.values()) {
       if (emote.code.toLowerCase().startsWith(prefix)) items.push(emote);
       if (items.length === LIMIT) break;
@@ -161,7 +162,7 @@ export class EmoteSuggestions {
     return items;
   }
 
-  private show(token: string, items: readonly EmoteThumbnail[], settings: Settings): void {
+  private show(token: string, items: readonly Suggestion[], settings: Settings): void {
     const previous = this.shown;
     const previousCode = previous?.token === token ? previous.items[previous.selected].code : undefined;
     const selected = Math.max(0, items.findIndex(item => item.code === previousCode));
@@ -226,10 +227,10 @@ export class EmoteSuggestions {
     this.replaced = surface;
   }
 
-  private accept(item: EmoteThumbnail): void {
+  private accept(item: Suggestion): void {
     const token = this.shown?.token;
     if (!token || token !== this.options.readToken()) return this.dismiss();
-    if (!this.options.insert(item.code, token.length)) this.dismiss();
+    if (!this.options.insert(item, token.length)) this.dismiss();
   }
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
@@ -275,6 +276,6 @@ export class EmoteSuggestions {
     if (!settings.autocomplete || token.length < 2 || token.startsWith(':')) return;
     if (!settings.preferEmotes && hasTwitchCompletion(this.scope)) return;
     const [first] = this.externalMatches(token.toLowerCase());
-    if (first && this.options.insert(first.code, token.length)) consume(event);
+    if (first && this.options.insert(first, token.length)) consume(event);
   };
 }

@@ -2,6 +2,8 @@ import { EDITOR, NATIVE_EMOTE, ROW } from './twitch-dom';
 import { EMOTE_PICKER_BUTTON, EmoteMenu } from './emote-menu';
 import type { EmoteCatalog } from './emote-catalog';
 import { EmoteSuggestions } from './emote-suggestions';
+import type { EmoteSelection } from './emotes';
+import { recordRecentEmote } from './recent-emotes';
 import type { Settings } from './settings';
 
 const SLATE_TEXT = '[data-slate-string], [data-slate-zero-width]';
@@ -137,10 +139,10 @@ export class EmoteComposer {
     private readonly settings: () => Settings,
     private readonly catalog: () => EmoteCatalog,
   ) {
-    this.menu = new EmoteMenu(settings, catalog, code => {
+    this.menu = new EmoteMenu(settings, catalog, emote => {
       const caret = this.menuCaret;
       this.menuCaret = undefined;
-      this.insert(code, 0, caret);
+      this.insert(emote, 0, caret);
     });
   }
 
@@ -167,7 +169,7 @@ export class EmoteComposer {
       settings: this.settings,
       catalog: this.catalog,
       readToken: () => activeToken(editor),
-      insert: (code, replaceLength) => this.insert(code, replaceLength),
+      insert: (emote, replaceLength) => this.insert(emote, replaceLength),
     });
 
     this.refresh();
@@ -194,18 +196,22 @@ export class EmoteComposer {
     this.suggestions?.refresh();
   }
 
-  private insert(code: string, replaceLength = 0, caret?: Caret): boolean {
+  private insert(emote: EmoteSelection, replaceLength = 0, caret?: Caret): boolean {
     if (!this.editor?.isConnected) return false;
     if (caret) restoreCaret(this.editor, caret);
-    if (!insertEmoteCode(this.editor, code, replaceLength)) return false;
+    if (!insertEmoteCode(this.editor, emote.code, replaceLength)) return false;
     this.suggestions?.dismiss();
+    if (emote.provider) void recordRecentEmote(emote).catch(() => {});
     return true;
   }
 
   private handleRightClick(event: MouseEvent): void {
     if (!this.settings().insertOnRightClick || !(event.target instanceof Element) || !event.target.closest(ROW)) return;
-    const code = event.target.closest<HTMLElement>('[data-tcl-code]')?.dataset.tclCode
-      ?? event.target.closest<HTMLImageElement>(NATIVE_EMOTE)?.alt;
-    if (code && this.insert(code)) event.preventDefault();
+    const external = event.target.closest<HTMLImageElement>('img.tcl-emote-image[data-tcl-code]');
+    const code = external?.dataset.tclCode ?? event.target.closest<HTMLImageElement>(NATIVE_EMOTE)?.alt;
+    if (!code) return;
+    const emote = external && this.catalog().byCode.get(code);
+    const selection = emote && (external.src === emote.image || external.src === emote.stillImage) ? emote : { code };
+    if (this.insert(selection)) event.preventDefault();
   }
 }

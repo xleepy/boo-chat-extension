@@ -3,21 +3,24 @@ import { repeat } from 'lit/directives/repeat.js';
 import type { EmoteCatalog, EmoteGroup } from './emote-catalog';
 import { menuStyles } from './emote-menu-styles';
 import { emoteProviderNames, emoteProviders, emoteScopes, emoteSource } from './emotes';
-import type { Emote, EmoteScope } from './emotes';
+import type { EmoteScope, EmoteSelection, EmoteThumbnail } from './emotes';
 import { pickerIcon } from './picker-icons';
+import { availableRecentEmotes } from './recent-emotes';
+import type { RecentEmotes } from './recent-emotes';
 import type { Settings } from './settings';
 import type { TwitchEmoteSection, TwitchEmoteSets } from './twitch-emote-data';
 
 const GROUP_PAGE_SIZE = 24;
 const SCOPE_LABELS = { channel: 'Смайлы канала', global: 'Глобальные смайлы' } satisfies Record<EmoteScope, string>;
+const RECENT_TITLE = 'Недавние';
 const TWITCH_SECTIONS = ['recent', 'global', 'channel'] as const;
-const TWITCH_LABELS = { recent: 'Недавние', ...SCOPE_LABELS };
+const TWITCH_LABELS = { recent: RECENT_TITLE, ...SCOPE_LABELS };
 const PICKER_PROVIDERS = [...emoteProviders, 'twitch'] as const;
 
 type PickerProvider = (typeof PICKER_PROVIDERS)[number];
-type PickerEmote = Pick<Emote, 'code' | 'image' | 'stillImage' | 'width' | 'height'> & { locked?: boolean };
+type PickerEmote = EmoteThumbnail & EmoteSelection & { locked?: boolean };
 interface PickerGroup {
-  id: EmoteGroup['id'] | `twitch-${TwitchEmoteSection}`;
+  id: EmoteGroup['id'] | `twitch-${TwitchEmoteSection}` | `${PickerProvider}-recent`;
   scope: TwitchEmoteSection;
   title: string;
   emotes: readonly PickerEmote[];
@@ -38,7 +41,8 @@ function twitchGroups(sets: TwitchEmoteSets): PickerGroup[] {
 interface PaletteOptions {
   settings: () => Settings;
   catalog: () => EmoteCatalog;
-  insert: (code: string) => void;
+  recentEmotes: () => RecentEmotes;
+  insert: (emote: EmoteSelection) => void;
   dismiss: () => void;
   loadTwitch: () => Promise<TwitchEmoteSets>;
   openNativeTwitch: () => void;
@@ -112,14 +116,20 @@ export class EmotePalette {
   }
 
   private visibleGroups(needle: string): readonly PickerGroup[] {
-    if (this.provider === 'twitch') {
+    const provider = this.provider;
+    if (provider === 'twitch') {
       const groups = this.twitch?.status === 'ready' ? this.twitch.groups : [];
       return needle ? this.searchGroups(groups, needle) : groups;
     }
 
-    const groups = this.options.catalog().groups;
-    if (!needle) return groups.filter(group => group.provider === this.provider && group.scope === this.scope);
-    return this.searchGroups(emoteProviders.flatMap(provider => groups.filter(group => group.provider === provider)), needle);
+    const { byCode, groups } = this.options.catalog();
+    if (needle) return this.searchGroups(emoteProviders.flatMap(source => groups.filter(group => group.provider === source)), needle);
+    if (!provider) return [];
+
+    const visible: PickerGroup[] = groups.filter(group => group.provider === provider && group.scope === this.scope);
+    const recent = availableRecentEmotes(this.options.recentEmotes(), provider, byCode);
+    if (recent.length) visible.unshift({ id: `${provider}-recent`, scope: 'recent', title: RECENT_TITLE, emotes: recent });
+    return visible;
   }
 
   private searchGroups(groups: readonly PickerGroup[], needle: string): PickerGroup[] {
@@ -194,7 +204,7 @@ export class EmotePalette {
     const label = emote.locked ? `${emote.code} · Недоступен в Twitch` : emote.code;
     return html`
       <button class="emote" type="button" title=${label} aria-label=${label} ?disabled=${Boolean(emote.locked)}
-        @click=${(event: MouseEvent) => { if (event.isTrusted) this.options.insert(emote.code); }}>
+        @click=${(event: MouseEvent) => { if (event.isTrusted) this.options.insert(emote); }}>
         <img src=${emoteSource(emote, animated)} alt="" width=${emote.width} height=${emote.height}
           decoding="async" loading="lazy" referrerpolicy="no-referrer" data-tcl-code=${emote.code}>
         ${emote.locked ? pickerIcon('lock') : nothing}
