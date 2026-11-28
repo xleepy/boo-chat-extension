@@ -1,3 +1,4 @@
+import { message } from '../shared/i18n';
 import { emoteProviderNames, emoteProviders, emoteScopes } from './emotes';
 import type { Emote, EmoteProvider, EmoteScope, EmoteSets } from './emotes';
 import type { Settings } from '../settings/settings';
@@ -32,7 +33,7 @@ export function createEmoteCatalog(
       if (!settings[provider]) continue;
 
       const providerName = emoteProviderNames[provider];
-      const title = providerName + ' · ' + (scope === 'channel' ? channelLogin ?? 'Канал' : 'Глобальные');
+      const title = providerName + ' · ' + (scope === 'channel' ? channelLogin ?? message('emoteChannel') : message('emoteGlobal'));
       const available: Emote[] = [];
       for (const emote of sets[provider][scope].emotes) {
         if ((!emote.listed && !settings.unlistedEmotes) || byCode.has(emote.code)) continue;

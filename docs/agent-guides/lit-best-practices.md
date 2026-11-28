@@ -1,6 +1,6 @@
 # Lit Best Practices
 
-Панель смайлов рендерит шаблоны `html` через `render()` в Shadow DOM, который изолирует её разметку и стили. Настройки и интеграция с чатом используют браузерные DOM API. Применяй рекомендации для того способа рендеринга, который использует изменяемый интерфейс. [Standalone lit-html](https://lit.dev/docs/libraries/standalone-templates/) · [Shadow DOM](https://lit.dev/docs/components/shadow-dom/)
+Меню смайлов и диалог настроек используют `html` и `render()` в Shadow DOM, который изолирует их разметку и стили. Страница настроек использует тот же шаблон панели. Превью и подсказки рендерятся в DOM чата, где доступны стили Twitch. Чат загружает Lit через `src/chat/lit-views.ts`. Если политика страницы запрещает Lit, контроллеры превью и подсказок используют DOM, а кнопка настроек открывает страницу расширения. [Standalone lit-html](https://lit.dev/docs/libraries/standalone-templates/) · [Shadow DOM](https://lit.dev/docs/components/shadow-dom/)
 
 ## Шаблоны
 
@@ -8,6 +8,7 @@
 - Для свойств DOM используй привязки вроде `.value`, для булевых HTML-атрибутов — `?disabled`, для обработчиков — `@click`. Используй `nothing`, чтобы убрать содержимое или атрибут целиком. [Expressions](https://lit.dev/docs/templates/expressions/)
 - Для списков, где элементы переупорядочиваются или должны сохранять свои DOM-узлы, используй `repeat()` со стабильным уникальным ключом. Для простых списков подходит `map()`. [Lists](https://lit.dev/docs/templates/lists/)
 - Подставляй текст из чата и API через обычные выражения `html`. `unsafeHTML` допустим только для разметки под контролем разработчика. [Built-in directives](https://lit.dev/docs/templates/directives/#unsafehtml)
+- Подписи, подсказки, статусы и доступные имена бери через `message()` из `src/shared/i18n.ts`. Словари Chrome находятся в `extension/_locales`, белорусский словарь интерфейса — в `src/shared/locales/be.json`. [Chrome i18n](https://developer.chrome.com/docs/extensions/reference/api/i18n)
 
 ## События и оформление
 

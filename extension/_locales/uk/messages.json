@@ -1,0 +1,386 @@
+{
+  "interfaceLanguage": {
+    "message": "uk"
+  },
+  "extensionDescription": {
+    "message": "Смайли 7TV, попередній перегляд посилань і налаштування чату Twitch."
+  },
+  "settings": {
+    "message": "Налаштування"
+  },
+  "settingsTabLinks": {
+    "message": "Посилання"
+  },
+  "settingsTabChat": {
+    "message": "Чат"
+  },
+  "settingsTabFilters": {
+    "message": "Фільтри"
+  },
+  "settingsTabAbout": {
+    "message": "Про проєкт"
+  },
+  "settingsClose": {
+    "message": "Закрити налаштування"
+  },
+  "settingsOpenFailed": {
+    "message": "Не вдалося відкрити налаштування"
+  },
+  "settingsVersion": {
+    "message": "Версія $VERSION$",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  },
+  "settingsGitHub": {
+    "message": "Зворотний зв’язок на GitHub"
+  },
+  "settingsSevenTV": {
+    "message": "Смайли 7TV"
+  },
+  "settingsBetterTTV": {
+    "message": "Смайли BetterTTV"
+  },
+  "settingsAnimatedEmotes": {
+    "message": "Анімація смайлів"
+  },
+  "settingsZeroWidth": {
+    "message": "Накладання смайлів"
+  },
+  "settingsUnlistedEmotes": {
+    "message": "Смайли поза каталогом"
+  },
+  "settingsEmoteScale": {
+    "message": "Розмір смайлів"
+  },
+  "settingsEmoteMargin": {
+    "message": "Вертикальний відступ, rem"
+  },
+  "settingsTooltipScale": {
+    "message": "Масштаб при наведенні"
+  },
+  "settingsEmoteMenu": {
+    "message": "Відкривати меню 7TV Lite кнопкою смайлів"
+  },
+  "settingsAutocomplete": {
+    "message": "Підказувати смайли після «:» з вибором через Enter або Tab"
+  },
+  "settingsPreferEmotes": {
+    "message": "Надавати перевагу 7TV і BetterTTV у підказках"
+  },
+  "settingsInsertOnRightClick": {
+    "message": "Вставляти правою кнопкою миші"
+  },
+  "settingsMediaMode": {
+    "message": "Посилання на зображення"
+  },
+  "settingsMediaBoth": {
+    "message": "Посилання й попередній перегляд"
+  },
+  "settingsMediaLinks": {
+    "message": "Лише посилання"
+  },
+  "settingsMediaPreview": {
+    "message": "Лише попередній перегляд"
+  },
+  "settingsMediaHide": {
+    "message": "Приховувати посилання на зображення"
+  },
+  "settingsBlurPreviews": {
+    "message": "Розмивати до наведення"
+  },
+  "settingsZoomPreviews": {
+    "message": "Збільшувати при наведенні"
+  },
+  "settingsImageWidth": {
+    "message": "Макс. ширина попереднього перегляду, px"
+  },
+  "settingsImageHeight": {
+    "message": "Макс. висота попереднього перегляду, px"
+  },
+  "settingsHideNativeGifs": {
+    "message": "Згортати вбудовані GIF Twitch"
+  },
+  "settingsPreviewSites": {
+    "message": "Сайти з дозволом на попередній перегляд"
+  },
+  "settingsNoPreviewSites": {
+    "message": "Немає збережених сайтів"
+  },
+  "settingsForgetSite": {
+    "message": "Забути"
+  },
+  "settingsForgetSiteName": {
+    "message": "Забути $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "settingsAppearance": {
+    "message": "Оформлення"
+  },
+  "settingsFontFamily": {
+    "message": "Шрифт"
+  },
+  "settingsTwitchDefault": {
+    "message": "Як у Twitch"
+  },
+  "settingsFontSize": {
+    "message": "Розмір шрифту, px (0 — як у Twitch)"
+  },
+  "settingsChatWidth": {
+    "message": "Ширина чату, px (0 — як у Twitch)"
+  },
+  "settingsChatSide": {
+    "message": "Розташування чату"
+  },
+  "settingsChatRight": {
+    "message": "Праворуч"
+  },
+  "settingsChatLeft": {
+    "message": "Ліворуч"
+  },
+  "settingsReverseChat": {
+    "message": "Нові повідомлення вгорі"
+  },
+  "settingsStripeChat": {
+    "message": "Чергувати тло рядків"
+  },
+  "settingsStripeColor": {
+    "message": "Колір смуг"
+  },
+  "settingsNameColors": {
+    "message": "Кольори імен"
+  },
+  "settingsLocalizedNames": {
+    "message": "Локалізовані імена"
+  },
+  "settingsBadges": {
+    "message": "Значки користувачів"
+  },
+  "settingsVodTimestamps": {
+    "message": "Позначки часу в записах"
+  },
+  "settingsMessages": {
+    "message": "Повідомлення"
+  },
+  "settingsReplies": {
+    "message": "Відповіді"
+  },
+  "settingsPinned": {
+    "message": "Закріплені повідомлення"
+  },
+  "settingsCommunity": {
+    "message": "Картки спільноти"
+  },
+  "settingsAutoClaimBonus": {
+    "message": "Автоматично отримувати бонусні бали"
+  },
+  "settingsCopyMessages": {
+    "message": "Кнопка копіювання"
+  },
+  "settingsDeletedMode": {
+    "message": "Видалені повідомлення"
+  },
+  "settingsDeletedShow": {
+    "message": "Показувати раніше видимий текст"
+  },
+  "settingsDeletedHighlight": {
+    "message": "Виділяти раніше видимий текст"
+  },
+  "settingsDeletedHide": {
+    "message": "Приховувати"
+  },
+  "settingsDimDeleted": {
+    "message": "Приглушувати видалені повідомлення"
+  },
+  "settingsFilterHelp": {
+    "message": "Одне правило на рядок. Введіть слово чи фразу, $USERNAME$, $BADGE$ або $EXACT_TEXT$. Префікс $CHANNEL$ обмежує дію правила одним каналом.",
+    "placeholders": {
+      "username": {
+        "content": "$1"
+      },
+      "badge": {
+        "content": "$2"
+      },
+      "exact_text": {
+        "content": "$3"
+      },
+      "channel": {
+        "content": "$4"
+      }
+    }
+  },
+  "settingsFilterUsername": {
+    "message": "@нік"
+  },
+  "settingsFilterBadge": {
+    "message": "#значок"
+  },
+  "settingsFilterExactText": {
+    "message": "!точний текст"
+  },
+  "settingsFilterChannel": {
+    "message": "[канал]"
+  },
+  "settingsHideRules": {
+    "message": "Приховувати повідомлення"
+  },
+  "settingsHighlightRules": {
+    "message": "Виділяти повідомлення"
+  },
+  "settingsHighlightColor": {
+    "message": "Колір виділення"
+  },
+  "settingsHighlightOpacity": {
+    "message": "Непрозорість виділення, %"
+  },
+  "settingsSaved": {
+    "message": "Збережено"
+  },
+  "settingsInvalidValue": {
+    "message": "Перевірте значення"
+  },
+  "settingsSaveFailed": {
+    "message": "Не вдалося зберегти"
+  },
+  "settingsForgetFailed": {
+    "message": "Не вдалося підтвердити видалення сайту"
+  },
+  "settingsUnavailable": {
+    "message": "Налаштування недоступні"
+  },
+  "chatCopy": {
+    "message": "Скопіювати повідомлення"
+  },
+  "chatCopied": {
+    "message": "Скопійовано"
+  },
+  "chatCopyFailed": {
+    "message": "Не вдалося скопіювати"
+  },
+  "chatShowGif": {
+    "message": "Показати GIF"
+  },
+  "previewShowOnce": {
+    "message": "Показати один раз"
+  },
+  "previewRememberSite": {
+    "message": "Запам’ятати сайт для автоматичного показу"
+  },
+  "previewShownOnce": {
+    "message": "Показано один раз"
+  },
+  "previewSiteRemembered": {
+    "message": "Сайт збережено"
+  },
+  "previewSaveUnconfirmed": {
+    "message": "Не вдалося підтвердити збереження сайту"
+  },
+  "previewSaving": {
+    "message": "Збереження сайту…"
+  },
+  "previewLoading": {
+    "message": "Завантаження попереднього перегляду…"
+  },
+  "previewUnavailable": {
+    "message": "Попередній перегляд недоступний"
+  },
+  "previewRememberedButUnavailable": {
+    "message": "Сайт збережено · Попередній перегляд недоступний"
+  },
+  "previewImageAlt": {
+    "message": "Попередній перегляд зображення"
+  },
+  "previewOpenSite": {
+    "message": "Відкрити $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "emoteSuggestions": {
+    "message": "Підказки смайлів"
+  },
+  "emoteMenu": {
+    "message": "Смайли"
+  },
+  "emoteSearch": {
+    "message": "Пошук смайлів"
+  },
+  "emoteSearchTwitch": {
+    "message": "Пошук смайлів Twitch"
+  },
+  "emoteClose": {
+    "message": "Закрити"
+  },
+  "emoteCloseMenu": {
+    "message": "Закрити меню смайлів"
+  },
+  "emoteSources": {
+    "message": "Джерела смайлів"
+  },
+  "emoteSetType": {
+    "message": "Тип набору смайлів"
+  },
+  "emoteSets": {
+    "message": "Набори смайлів"
+  },
+  "emoteChannel": {
+    "message": "Канал"
+  },
+  "emoteGlobal": {
+    "message": "Глобальні"
+  },
+  "emoteChannelTitle": {
+    "message": "Смайли каналу"
+  },
+  "emoteGlobalTitle": {
+    "message": "Глобальні смайли"
+  },
+  "emoteRecent": {
+    "message": "Нещодавні"
+  },
+  "emoteTwitch": {
+    "message": "Смайли Twitch"
+  },
+  "emoteTwitchLoadFailed": {
+    "message": "Не вдалося завантажити смайли Twitch"
+  },
+  "emoteRetry": {
+    "message": "Повторити"
+  },
+  "emoteNativeTwitchMenu": {
+    "message": "Відкрити меню смайлів Twitch"
+  },
+  "emoteTwitchLoading": {
+    "message": "Завантаження смайлів Twitch…"
+  },
+  "emoteNoMatches": {
+    "message": "Смайли не знайдено"
+  },
+  "emoteUnavailable": {
+    "message": "Смайли поки недоступні"
+  },
+  "emoteProviderDisabled": {
+    "message": "$PROVIDER$ вимкнено",
+    "placeholders": {
+      "provider": {
+        "content": "$1"
+      }
+    }
+  },
+  "emoteLocked": {
+    "message": "$EMOTE$ · Недоступний у Twitch",
+    "placeholders": {
+      "emote": {
+        "content": "$1"
+      }
+    }
+  }
+}

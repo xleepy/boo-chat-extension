@@ -1,122 +1,167 @@
-import { addEmotePreferences } from './emote-preferences';
-import { mountPreviewSiteList } from './preview-site-list';
-import { normalizeSettings, ranges, readSettings, saveSettings, watchSettings } from './settings';
+import { message } from '../shared/i18n';
+import { render } from 'lit';
+import { inputValue, settingsPanelTemplate, settingsTabs } from './settings-form';
+import type { SettingsTab } from './settings-form';
+import { changePreviewSite, watchPreviewSites } from './preview-sites';
+import { defaults, normalizeSettings, readSettings, saveSettings, watchSettings } from './settings';
 import type { SettingKey, Settings } from './settings';
 
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
-export function mountSettingsPanel(panel: HTMLElement, signal?: AbortSignal): void {
-  const form = panel.querySelector('form')!;
-  const status = panel.querySelector<HTMLOutputElement>('#status')!;
-  const tabs = [...panel.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
-  addEmotePreferences(panel.querySelector<HTMLElement>('#emotes')!);
-  const controls = [...form.elements].filter((element): element is Control =>
-    element instanceof HTMLInputElement || element instanceof HTMLSelectElement || element instanceof HTMLTextAreaElement);
+const notices = {
+  saved: message('settingsSaved'),
+  invalid: message('settingsInvalidValue'),
+  saveFailed: message('settingsSaveFailed'),
+  forgetFailed: message('settingsForgetFailed'),
+  unavailable: message('settingsUnavailable'),
+};
 
-  let settings: Settings;
+type Notice = keyof typeof notices;
+
+interface PanelOptions {
+  signal?: AbortSignal;
+  dismiss?: () => void;
+}
+
+function readControl(control: Control): Settings[SettingKey] {
+  if (control instanceof HTMLInputElement) {
+    if (control.type === 'checkbox') return control.checked;
+    if (control.type === 'number') return control.valueAsNumber;
+  }
+  return control.value;
+}
+
+function writeControl(control: Control, key: SettingKey, value: Settings[SettingKey]): void {
+  if (control instanceof HTMLInputElement && control.type === 'checkbox') {
+    control.checked = Boolean(value);
+  } else {
+    control.value = inputValue(key, value);
+  }
+}
+
+export function mountSettingsPanel(container: HTMLElement, { signal, dismiss }: PanelOptions = {}): void {
+  if (signal?.aborted) return;
+
+  let settings = defaults;
+  let ready = false;
+  const initialChanges: Partial<Settings> = {};
+  let tab: SettingsTab = 'emotes';
+  let previewSites: readonly string[] = [];
+  let notice: Notice | undefined;
   let noticeTimeout = 0;
   let writeId = 0;
+  const controlWrites = new WeakMap<Control, number>();
 
-  function selectTab(tab: HTMLButtonElement): void {
-    for (const item of tabs) {
-      const selected = tab === item;
-      item.tabIndex = selected ? 0 : -1;
-      item.setAttribute('aria-selected', String(selected));
-      const section = panel.querySelector<HTMLElement>('#' + item.getAttribute('aria-controls'));
-      if (section) section.hidden = !selected;
-    }
-    form.scrollTop = 0;
+  function refresh(): void {
+    render(settingsPanelTemplate({
+      settings, tab, disabled: !ready, status: notice ? notices[notice] : '', previewSites,
+      selectTab, onTabKey, onChange, forgetSite, dismiss,
+    }), container);
   }
 
-  function renderControls(values: Partial<Settings>): void {
-    for (const control of controls) {
-      const value = values[control.name as SettingKey];
-      if (value === undefined) continue;
-      if (control instanceof HTMLInputElement && control.type === 'checkbox') {
-        control.checked = Boolean(value);
-      } else {
-        control.value = control.name === 'stripeColor' && value === '' ? '#352b44' : String(value);
-      }
-    }
+  function selectTab(selected: SettingsTab): void {
+    tab = selected;
+    refresh();
+    const form = container.querySelector('form');
+    if (form) form.scrollTop = 0;
   }
 
-  function showStatus(message: string): void {
+  function onTabKey(current: SettingsTab, event: KeyboardEvent): void {
+    const index = settingsTabs.indexOf(current);
+    const { length } = settingsTabs;
+    const targets: Record<string, number> = {
+      ArrowLeft: (index - 1 + length) % length,
+      ArrowRight: (index + 1) % length,
+      Home: 0,
+      End: length - 1,
+    };
+    const target = settingsTabs[targets[event.key]];
+    if (!target) return;
+    event.preventDefault();
+    selectTab(target);
+    container.querySelector<HTMLButtonElement>('#tab-' + target)?.focus();
+  }
+
+  function showStatus(next: Notice): void {
     if (signal?.aborted) return;
     window.clearTimeout(noticeTimeout);
-    status.textContent = message;
-    if (message === 'Сохранено') noticeTimeout = window.setTimeout(() => status.textContent = '', 1600);
+    notice = next;
+    refresh();
+    if (next === 'saved') {
+      noticeTimeout = window.setTimeout(() => {
+        notice = undefined;
+        refresh();
+      }, 1600);
+    }
   }
 
-  async function saveControl(control: Control): Promise<void> {
-    const input = control instanceof HTMLInputElement
-      ? control.type === 'checkbox' ? control.checked : control.type === 'number' ? control.valueAsNumber : control.value
-      : control.value;
-    const patch = normalizeSettings({ [control.name]: input });
-    if (!(control.name in patch)) {
-      renderControls({ [control.name]: settings[control.name as SettingKey] });
-      showStatus('Проверь значение');
+  async function onChange(event: Event): Promise<void> {
+    if (!event.isTrusted || !ready || signal?.aborted) return;
+    const control = event.target;
+    if (!(control instanceof HTMLInputElement || control instanceof HTMLSelectElement || control instanceof HTMLTextAreaElement)) return;
+    if (!Object.hasOwn(defaults, control.name)) return;
+
+    const key = control.name as SettingKey;
+    const input = readControl(control);
+    const patch = normalizeSettings({ [key]: input });
+    const value = patch[key];
+    if (value === undefined) {
+      writeControl(control, key, settings[key]);
+      showStatus('invalid');
       return;
     }
+    if (value !== input) writeControl(control, key, value);
 
     const operation = ++writeId;
+    controlWrites.set(control, operation);
     try {
       await saveSettings(patch);
-      if (writeId === operation) showStatus('Сохранено');
+      if (writeId === operation) showStatus('saved');
     } catch {
-      if (writeId !== operation || signal?.aborted) return;
-      renderControls(settings);
-      showStatus('Не удалось сохранить');
+      if (signal?.aborted) return;
+      if (controlWrites.get(control) === operation && readControl(control) === value) {
+        writeControl(control, key, settings[key]);
+      }
+      if (writeId === operation) showStatus('saveFailed');
     }
   }
 
-  for (const control of controls) {
-    control.disabled = true;
-    if (control instanceof HTMLInputElement && control.name in ranges) {
-      const [min, max] = ranges[control.name as keyof typeof ranges];
-      control.min = String(min);
-      control.max = String(max);
+  function forgetSite(site: string): void {
+    void changePreviewSite('forget', site).then(
+      () => showStatus('saved'),
+      () => showStatus('forgetFailed'),
+    );
+  }
+
+  refresh();
+  const unwatchSettings = watchSettings(patch => {
+    if (!ready) {
+      Object.assign(initialChanges, patch);
+      return;
     }
-  }
+    settings = { ...settings, ...patch };
+    refresh();
+  });
+  const unwatchSites = watchPreviewSites(sites => {
+    const root = container.getRootNode();
+    const focused = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
+    const listHadFocus = focused?.closest('.tcl-preview-sites');
+    previewSites = [...sites].sort();
+    refresh();
+    if (listHadFocus && !focused?.isConnected) {
+      (container.querySelector<HTMLElement>('.tcl-preview-sites button') ?? container.querySelector<HTMLSelectElement>('#media select'))?.focus();
+    }
+  });
+  signal?.addEventListener('abort', () => {
+    unwatchSettings();
+    unwatchSites();
+    window.clearTimeout(noticeTimeout);
+  }, { once: true });
 
-  for (const [index, tab] of tabs.entries()) {
-    tab.addEventListener('click', () => selectTab(tab), { signal });
-    tab.addEventListener('keydown', event => {
-      const targets: Record<string, number> = {
-        ArrowLeft: (index - 1 + tabs.length) % tabs.length,
-        ArrowRight: (index + 1) % tabs.length,
-        Home: 0,
-        End: tabs.length - 1,
-      };
-      const target = tabs[targets[event.key]];
-      if (!target) return;
-      event.preventDefault();
-      selectTab(target);
-      target.focus();
-    }, { signal });
-  }
-
-  async function start(): Promise<void> {
-    settings = await readSettings();
+  void readSettings().then(saved => {
     if (signal?.aborted) return;
-    renderControls(settings);
-    const unwatch = watchSettings(patch => {
-      settings = { ...settings, ...patch };
-      renderControls(patch);
-    });
-    signal?.addEventListener('abort', unwatch, { once: true });
-    for (const control of controls) control.disabled = false;
-
-    form.addEventListener('change', event => {
-      const control = event.target as Control;
-      if (event.isTrusted && controls.includes(control)) void saveControl(control);
-    }, { signal });
-  }
-
-  form.addEventListener('submit', event => {
-    event.preventDefault();
-    form.querySelector<Control>(':focus')?.blur();
-  }, { signal });
-  mountPreviewSiteList(panel.querySelector<HTMLElement>('#media')!, showStatus, signal);
-  signal?.addEventListener('abort', () => window.clearTimeout(noticeTimeout), { once: true });
-  void start().catch(() => showStatus('Настройки недоступны'));
+    settings = { ...saved, ...initialChanges };
+    ready = true;
+    refresh();
+  }).catch(() => showStatus('unavailable'));
 }

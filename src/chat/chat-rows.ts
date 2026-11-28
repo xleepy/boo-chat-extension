@@ -1,9 +1,11 @@
+import { interfaceLanguage, message } from '../shared/i18n';
 import type { Emote } from '../emotes/emotes';
 import type { SettingKey, Settings } from '../settings/settings';
 import { BODY, NATIVE_EMOTE, NATIVE_GIF, NOTICE, ROW, TEXT } from '../twitch/twitch-dom';
 import { matchRule, readRules } from './filters';
 import type { MessageText } from './filters';
 import { MessagePreviews } from './link-previews';
+import type { CreatePreviewRenderer } from './link-previews';
 import { MessageChanges, MessageRenderer } from './message-content';
 
 export const OWNED = '.tcl-owned';
@@ -79,14 +81,13 @@ function messageInfo(row: HTMLElement, body: HTMLElement | null, parts: HTMLElem
 function addCopyButton(row: HTMLElement, text: string, changes: MessageChanges): void {
   const action = document.createElement('span');
   action.className = 'tcl-copy-action';
-
-  const label = 'Копировать сообщение';
+  action.lang = interfaceLanguage;
+  const label = message('chatCopy');
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'tcl-copy';
   button.title = label;
   button.setAttribute('aria-label', label);
-
   const icon = document.createElement('span');
   icon.className = 'tcl-copy-icon';
   icon.setAttribute('aria-hidden', 'true');
@@ -94,11 +95,12 @@ function addCopyButton(row: HTMLElement, text: string, changes: MessageChanges):
   status.className = 'tcl-copy-status';
   status.setAttribute('role', 'status');
 
-  const resetFeedback = () => {
+  function resetFeedback(): void {
     button.title = label;
     icon.textContent = '';
     status.textContent = '';
-  };
+  }
+
   button.addEventListener('pointerenter', resetFeedback);
   button.addEventListener('focus', resetFeedback);
   button.addEventListener('click', async event => {
@@ -106,16 +108,15 @@ function addCopyButton(row: HTMLElement, text: string, changes: MessageChanges):
     try {
       await navigator.clipboard.writeText(text);
       icon.textContent = '✓';
-      status.textContent = 'Скопировано';
+      status.textContent = message('chatCopied');
     } catch {
       icon.textContent = '!';
-      status.textContent = 'Не удалось скопировать';
+      status.textContent = message('chatCopyFailed');
     }
     button.title = status.textContent;
   });
   button.append(icon);
   action.append(button, status);
-
   const nativeActions = row.querySelector(':scope > * > .chat-line__message-container + .chat-line__icons');
   changes.mark(action);
   if (nativeActions) {
@@ -129,13 +130,16 @@ function addGifToggle(image: HTMLImageElement, changes: MessageChanges): void {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'tcl-native-gif-toggle';
-  button.textContent = image.alt || 'Показать GIF';
+  button.textContent = image.alt || message('chatShowGif');
+  if (!image.alt) button.lang = interfaceLanguage;
   button.setAttribute('aria-expanded', 'false');
+  let expanded = false;
   button.addEventListener('click', () => {
-    const hide = button.getAttribute('aria-expanded') === 'true';
-    button.setAttribute('aria-expanded', String(!hide));
-    changes.setHidden(image, hide);
+    expanded = !expanded;
+    button.setAttribute('aria-expanded', String(expanded));
+    changes.setHidden(image, !expanded);
   });
+
   changes.setHidden(image, true);
   changes.insertAfter(image.closest('a, button') ?? image, button);
 }
@@ -173,7 +177,10 @@ export class ChatRows {
   private hideRules = readRules('');
   private highlightRules = readRules('');
 
-  constructor(private readonly context: () => RowRenderContext) {}
+  constructor(
+    private readonly context: () => RowRenderContext,
+    private readonly createPreviewRenderer?: CreatePreviewRenderer,
+  ) {}
 
   mount(root: HTMLElement | undefined): void {
     cancelAnimationFrame(this.frame);
@@ -261,7 +268,7 @@ export class ChatRows {
     this.clearRow(row);
     const state = this.rowStates.get(row) ?? {
       changes: new MessageChanges(),
-      previews: new MessagePreviews(this.isPreviewSiteAllowed),
+      previews: new MessagePreviews(this.isPreviewSiteAllowed, this.createPreviewRenderer),
     };
     this.rowStates.set(row, state);
     try {

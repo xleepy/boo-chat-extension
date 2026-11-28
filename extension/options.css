@@ -89,8 +89,6 @@ label:has(> input), label:has(> select) {
   gap: 0 12px;
   align-items: center;
 }
-label:has(> code) { display: block; }
-label:has(> code) > input { float: inline-end; }
 label.stack { display: grid; grid-template-columns: 1fr; gap: 4px; }
 button, input, select, textarea { font: inherit; }
 input[type="number"], input[type="text"], select, textarea {

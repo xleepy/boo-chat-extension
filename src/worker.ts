@@ -50,6 +50,8 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, respond) => {
     result = queueWrite(() => saveRecentEmote(emote));
   } else if ((type === 'save-settings' && (isOptions || isTwitch)) || (type === 'import-settings' && isTwitch)) {
     result = writeSettings(type, raw.settings);
+  } else if (type === 'open-options' && isTwitch) {
+    result = chrome.runtime.openOptionsPage();
   } else if (type === 'change-preview-site' && (isOptions || isTwitch)) {
     const { action } = raw;
     const site = previewSite(raw.site);

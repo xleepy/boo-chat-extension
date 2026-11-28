@@ -11,10 +11,6 @@ export const EMOTE_PICKER_BUTTON = 'button[data-a-target="emote-picker-button"]'
 const MENU_WIDTH = 350;
 const VIEWPORT_MARGIN = 10;
 const ANCHOR_GAP = 7;
-let paletteClass: typeof EmotePalette | undefined;
-
-// A page can disallow the Trusted Types policy Lit needs for its templates.
-void import('./emote-palette').then(({ EmotePalette }) => { paletteClass = EmotePalette; }, () => {});
 
 interface OpenMenu {
   opener: HTMLButtonElement;
@@ -48,7 +44,9 @@ export class EmoteMenu {
     private readonly settings: () => Settings,
     private readonly catalog: () => EmoteCatalog,
     private readonly insert: (emote: EmoteSelection) => void,
+    private readonly Palette?: typeof EmotePalette,
   ) {
+    if (!Palette) return;
     watchRecentEmotes(history => {
       this.recentEmotes = history;
       this.refresh();
@@ -56,15 +54,17 @@ export class EmoteMenu {
   }
 
   connect(root: HTMLElement, signal: AbortSignal): void {
+    const Palette = this.Palette;
+    if (!Palette) return;
     root.addEventListener('click', event => {
-      if (!paletteClass || !event.isTrusted || !this.settings().emoteMenu || !(event.target instanceof Element)) {
+      if (!event.isTrusted || !this.settings().emoteMenu || !(event.target instanceof Element)) {
         return;
       }
       const opener = event.target.closest<HTMLButtonElement>(EMOTE_PICKER_BUTTON);
       if (!opener || opener.disabled || visibleTwitchPicker(root)) {
         return;
       }
-      if (!this.toggle(root, opener, paletteClass)) {
+      if (!this.toggle(root, opener, Palette)) {
         return;
       }
 

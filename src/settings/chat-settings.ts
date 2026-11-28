@@ -1,7 +1,13 @@
-import { openSettingsDialog } from './settings-dialog';
+import { interfaceLanguage, message } from '../shared/i18n';
+import { isRecord } from '../shared/validation';
 import { onTwitchPopover } from '../twitch/twitch-popover';
 
-export function installChatSettingsEntry(): void {
+async function openSettingsPage(): Promise<void> {
+  const reply: unknown = await chrome.runtime.sendMessage({ type: 'open-options' });
+  if (!isRecord(reply) || reply.ok !== true) throw new Error('Options page unavailable');
+}
+
+export function installChatSettingsEntry(openDialog?: (opener: HTMLElement) => void): void {
   onTwitchPopover(document, {
     trigger: 'button[data-a-target="chat-settings"]',
     popup: '[data-a-target="chat-settings-balloon"] .chat-settings__content',
@@ -11,14 +17,16 @@ export function installChatSettingsEntry(): void {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'tcl-chat-options tcl-owned';
-      button.textContent = 'Twitch 7TV Lite';
-      button.setAttribute('aria-haspopup', 'dialog');
-      button.addEventListener('click', event => {
+      button.lang = interfaceLanguage;
+      button.textContent = chrome.runtime.getManifest().name;
+      if (openDialog) button.setAttribute('aria-haspopup', 'dialog');
+
+      button.addEventListener('click', async event => {
         if (!event.isTrusted) return;
         try {
-          openSettingsDialog(opener);
+          await (openDialog ?? openSettingsPage)(opener);
         } catch {
-          button.textContent = 'Не удалось открыть настройки';
+          button.textContent = message('settingsOpenFailed');
         }
       });
       content.append(button);

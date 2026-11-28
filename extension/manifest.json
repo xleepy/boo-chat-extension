@@ -2,7 +2,8 @@
   "manifest_version": 3,
   "name": "Twitch 7TV Lite",
   "version": "0.2.1",
-  "description": "Смайлы 7TV, превью ссылок и настройки чата Twitch.",
+  "description": "__MSG_extensionDescription__",
+  "default_locale": "en",
   "minimum_chrome_version": "111",
   "icons": {
     "16": "icons/icon-16.png",
