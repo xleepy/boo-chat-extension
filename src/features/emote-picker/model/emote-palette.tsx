@@ -16,8 +16,7 @@ import type {
   PickerProvider,
   PickerState,
   PickerStore,
-  TwitchCatalogRequest,
-  TwitchCatalogResult,
+  TwitchCatalog,
 } from './palette-types';
 import styles from '../ui/emote-menu.css';
 
@@ -68,8 +67,7 @@ export class EmotePalette {
   private readonly root = createRoot(this.shadow);
   private readonly store: PickerStore;
   private pageObserver?: IntersectionObserver;
-  private twitch?: TwitchCatalogRequest;
-  private renderedTwitch?: TwitchCatalogRequest;
+  private disconnected = false;
   private viewMounted = false;
 
   constructor(private readonly options: PaletteOptions) {
@@ -91,8 +89,7 @@ export class EmotePalette {
     if (!provider || (provider !== 'twitch' && !settings[provider])) {
       provider = emoteProviders.find((source) => settings[source]) ?? 'twitch';
     }
-    this.ensureTwitchCatalog(provider);
-    this.updateView({
+    this.updateProvider({
       settings,
       provider,
       catalog: this.options.catalog(),
@@ -104,14 +101,12 @@ export class EmotePalette {
     // Native input, opener focus and scrolling require these DOM updates in the same event.
     flushSync(() => {
       this.store.setState(patch);
-      if (this.viewMounted && this.renderedTwitch === this.twitch) return;
+      if (this.viewMounted) return;
       this.viewMounted = true;
-      this.renderedTwitch = this.twitch;
       this.root.render(
         <I18nProvider store={this.options.locale} languageRoot={this.element}>
           <EmotePaletteView
             store={this.store}
-            twitchCatalog={this.twitch}
             onKey={this.onKey}
             onSearch={this.setQuery}
             onSelectProvider={this.selectProvider}
@@ -137,33 +132,40 @@ export class EmotePalette {
   }
 
   disconnect(): void {
+    this.disconnected = true;
     this.stopObservingPageEnds();
     this.root.unmount();
   }
 
-  private async loadTwitch(): Promise<TwitchCatalogResult> {
+  private updateProvider(patch: Partial<PickerState> & { provider: PickerProvider }): void {
+    if (patch.provider === 'twitch' && !this.store.getState().twitchCatalog) {
+      this.beginTwitchCatalog(patch);
+      return;
+    }
+    this.updateView(patch);
+  }
+
+  private beginTwitchCatalog(patch: Partial<PickerState>): void {
+    const loading: TwitchCatalog = { status: 'loading' };
+    this.updateView({ ...patch, twitchCatalog: loading });
+    void this.loadTwitch(loading);
+  }
+
+  private async loadTwitch(loading: TwitchCatalog): Promise<void> {
+    let result: TwitchCatalog;
     try {
       const sets = await this.options.loadTwitch();
-      return { status: 'ready', groups: twitchGroups(sets) };
+      result = { status: 'ready', groups: twitchGroups(sets) };
     } catch {
-      return { status: 'failed' };
+      result = { status: 'failed' };
     }
-  }
-
-  private ensureTwitchCatalog(provider: PickerProvider): void {
-    if (provider === 'twitch' && !this.twitch) this.beginTwitchCatalog();
-  }
-
-  private beginTwitchCatalog(): void {
-    this.twitch = {
-      attempt: (this.twitch?.attempt ?? 0) + 1,
-      result: this.loadTwitch(),
-    };
+    if (this.disconnected || this.store.getState().twitchCatalog !== loading) return;
+    // Suspending on a synchronous store update can hold the loading UI for 300 ms.
+    this.store.setState({ twitchCatalog: result });
   }
 
   private readonly selectProvider = (provider: PickerProvider): void => {
-    this.ensureTwitchCatalog(provider);
-    this.updateView({ provider, query: '', limits: new Map() });
+    this.updateProvider({ provider, query: '', limits: new Map() });
     this.scrollCatalogToStart();
   };
 
@@ -230,10 +232,10 @@ export class EmotePalette {
     }
   };
 
-  private readonly retryTwitch = (previous: TwitchCatalogRequest): void => {
-    if (this.store.getState().provider !== 'twitch' || this.twitch !== previous) return;
-    this.beginTwitchCatalog();
-    this.updateView({});
+  private readonly retryTwitch = (previous: TwitchCatalog): void => {
+    const { provider, twitchCatalog } = this.store.getState();
+    if (provider !== 'twitch' || twitchCatalog !== previous) return;
+    this.beginTwitchCatalog({});
     this.focusSearch();
   };
 }

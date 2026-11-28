@@ -29,12 +29,10 @@ export interface PickerPage extends PickerGroup {
   nextOffset?: number;
 }
 
-export type TwitchCatalogResult = { status: 'ready'; groups: PickerGroup[] } | { status: 'failed' };
-
-export interface TwitchCatalogRequest {
-  readonly attempt: number;
-  readonly result: Promise<TwitchCatalogResult>;
-}
+export type TwitchCatalog =
+  | { status: 'loading' }
+  | { status: 'ready'; groups: readonly PickerGroup[] }
+  | { status: 'failed' };
 
 export interface PickerState {
   provider?: PickerProvider;
@@ -45,6 +43,7 @@ export interface PickerState {
   settings: Settings;
   catalog: EmoteCatalog;
   recentEmotes: RecentEmotes;
+  twitchCatalog?: TwitchCatalog;
 }
 
 export type PickerStore = StoreApi<PickerState>;

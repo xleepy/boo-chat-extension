@@ -1,10 +1,12 @@
 import type { Emote } from '@/entities/emote';
 import type { SettingKey, Settings } from '@/entities/settings';
+import type { LocaleStore } from '@/shared/i18n';
 import { BODY, NATIVE_EMOTE, NATIVE_GIF, NOTICE, ROW, TEXT } from '@/shared/lib/twitch';
 import { matchRule, readRules } from '../lib/filters';
 import type { MessageText } from '../lib/filters';
 import { MessagePreviews } from '@/features/link-previews';
-import { addCopyButton, addGifToggle } from './message-actions';
+import { CopyActions } from './copy-actions';
+import { addGifToggle } from './message-actions';
 import { MessageChanges, MessageRenderer } from './message-content';
 
 export const OWNED = '.tcl-owned';
@@ -121,6 +123,7 @@ export function isOwnMutation(record: MutationRecord): boolean {
 
 export class ChatRows {
   private root?: HTMLElement;
+  private copyActions?: CopyActions;
   private readonly rowStates = new Map<HTMLElement, RowState>();
   private readonly queue = new Set<HTMLElement>();
   private previewSites: ReadonlySet<string> = new Set();
@@ -142,6 +145,7 @@ export class ChatRows {
     }
     this.queue.clear();
     this.root = root;
+    this.copyActions = root ? new CopyActions(root, this.locale) : undefined;
   }
 
   updatePreviewSites(sites: ReadonlySet<string>): void {
@@ -209,6 +213,7 @@ export class ChatRows {
   private releaseRow(row: HTMLElement): void {
     const state = this.rowStates.get(row);
     if (state) {
+      this.copyActions?.remove(row);
       this.clearRow(row);
       state.previews.clear();
       this.rowStates.delete(row);
@@ -224,7 +229,8 @@ export class ChatRows {
     };
     this.rowStates.set(row, state);
     try {
-      this.renderMessage(row, state, context);
+      const textToCopy = this.renderMessage(row, state, context);
+      this.copyActions?.update(row, textToCopy);
     } finally {
       state.previews.finish();
     }
@@ -234,7 +240,7 @@ export class ChatRows {
     row: HTMLElement,
     state: RowState,
     { settings, emotes, channelLogin }: RowRenderContext,
-  ): void {
+  ): string | undefined {
     const { changes, previews } = state;
     const body = row.querySelector<HTMLElement>(BODY);
     const notice = row.querySelector<HTMLElement>(NOTICE);
@@ -287,8 +293,6 @@ export class ChatRows {
       }
     }
     if (!settings.showLocalizedNames) showLogin(row, changes);
-    if (settings.copyMessages && display.text)
-      addCopyButton(row, display.text, changes, this.locale);
+    if (settings.copyMessages) return display.text;
   }
 }
-import type { LocaleStore } from '@/shared/i18n';

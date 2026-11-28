@@ -50,12 +50,15 @@ function exerciseSuggestions(): void {
   });
 
   try {
+    const dock = root.querySelector<HTMLElement>('.tcl-composer');
+    expect(dock && !dock.hasAttribute('lang'), 'Keep the React suggestion list idle on startup');
     editor.focus();
     editor.value = ':fi';
     suggestions.refresh();
     const external = root.querySelector('#tcl-emote-suggestions');
     expect(external, 'Expected the external list');
     expect(external.querySelector('[aria-label="FixtureWave"]'), 'Expected an external result');
+    expect(dock.lang === 'en', 'Mount the localized list when matching suggestions first appear');
 
     const tray = document.createElement('div');
     tray.className = 'chat-input-tray__open--web-nonpersistent';

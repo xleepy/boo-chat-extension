@@ -1,5 +1,6 @@
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { createStore } from 'zustand/vanilla';
 import type { LocaleStore } from '@/shared/i18n';
 import { I18nProvider } from '@/shared/ui/i18n';
@@ -48,7 +49,7 @@ function consume(event: KeyboardEvent): void {
 
 export class EmoteSuggestions {
   private readonly dock = document.createElement('div');
-  private readonly listRoot = createRoot(this.dock);
+  private listRoot?: Root;
   private readonly store = createStore<SuggestionState>()(() => ({}));
   private readonly scope: HTMLElement;
   private dismissedToken?: string;
@@ -58,18 +59,11 @@ export class EmoteSuggestions {
   private frame = 0;
 
   constructor(private readonly options: SuggestionOptions) {
-    const { root, editor, signal, locale } = options;
+    const { root, editor, signal } = options;
     this.scope = editor.closest<HTMLElement>('.chat-input') ?? root;
     this.dock.className = 'tcl-composer tcl-owned';
     this.dock.hidden = true;
     (editor.closest('.chat-wysiwyg-input-box') ?? editor).before(this.dock);
-    flushSync(() =>
-      this.listRoot.render(
-        <I18nProvider store={locale} languageRoot={this.dock}>
-          <SuggestionListView store={this.store} listId={LIST_ID} onAccept={this.accept} />
-        </I18nProvider>,
-      ),
-    );
 
     editor.addEventListener(
       'input',
@@ -166,7 +160,7 @@ export class EmoteSuggestions {
         observer.disconnect();
         cancelAnimationFrame(this.frame);
         this.close();
-        this.listRoot.unmount();
+        this.listRoot?.unmount();
         this.dock.remove();
       },
       { once: true },
@@ -245,7 +239,16 @@ export class EmoteSuggestions {
 
   private commitSelection(shown: SuggestionList): void {
     // Twitch's editor must reference an option that already exists.
-    flushSync(() => this.store.setState({ shown }));
+    flushSync(() => {
+      this.store.setState({ shown });
+      if (this.listRoot) return;
+      this.listRoot = createRoot(this.dock);
+      this.listRoot.render(
+        <I18nProvider store={this.options.locale} languageRoot={this.dock}>
+          <SuggestionListView store={this.store} listId={LIST_ID} onAccept={this.accept} />
+        </I18nProvider>,
+      );
+    });
     this.updateEditorAria(shown.selected);
   }
 
