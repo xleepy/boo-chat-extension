@@ -77,20 +77,52 @@ function messageInfo(row: HTMLElement, body: HTMLElement | null, parts: HTMLElem
 }
 
 function addCopyButton(row: HTMLElement, text: string, changes: MessageChanges): void {
+  const action = document.createElement('span');
+  action.className = 'tcl-copy-action';
+
+  const label = 'Копировать сообщение';
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'tcl-copy';
-  button.textContent = 'Копировать';
-  button.setAttribute('aria-label', 'Копировать сообщение');
-  button.addEventListener('click', async () => {
+  button.title = label;
+  button.setAttribute('aria-label', label);
+
+  const icon = document.createElement('span');
+  icon.className = 'tcl-copy-icon';
+  icon.setAttribute('aria-hidden', 'true');
+  const status = document.createElement('span');
+  status.className = 'tcl-copy-status';
+  status.setAttribute('role', 'status');
+
+  const resetFeedback = () => {
+    button.title = label;
+    icon.textContent = '';
+    status.textContent = '';
+  };
+  button.addEventListener('pointerenter', resetFeedback);
+  button.addEventListener('focus', resetFeedback);
+  button.addEventListener('click', async event => {
+    event.stopPropagation();
     try {
       await navigator.clipboard.writeText(text);
-      button.textContent = 'Скопировано';
+      icon.textContent = '✓';
+      status.textContent = 'Скопировано';
     } catch {
-      button.textContent = 'Не удалось скопировать';
+      icon.textContent = '!';
+      status.textContent = 'Не удалось скопировать';
     }
+    button.title = status.textContent;
   });
-  row.append(changes.mark(button));
+  button.append(icon);
+  action.append(button, status);
+
+  const nativeActions = row.querySelector(':scope > * > .chat-line__message-container + .chat-line__icons');
+  changes.mark(action);
+  if (nativeActions) {
+    nativeActions.prepend(action);
+    return;
+  }
+  row.append(action);
 }
 
 function addGifToggle(image: HTMLImageElement, changes: MessageChanges): void {
