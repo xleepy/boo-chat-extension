@@ -84,8 +84,12 @@ testInBrowser(
   'emote-palette.fixture.ts',
 );
 testInBrowser(
-  'external emote suggestions hide the complete Twitch tray while it has no other controls',
+  'emote suggestions honor native priority and preserve independent Twitch tray controls',
   'emote-suggestions.fixture.ts',
+);
+testInBrowser(
+  'the Boo settings button remounts when Twitch reuses its popover',
+  'chat-settings.fixture.ts',
 );
 testInBrowser(
   'locale updates reach separate React roots and keep the options page independent',

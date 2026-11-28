@@ -34,6 +34,7 @@ function exerciseSuggestions(): void {
   const catalog = { groups: [], byCode: new Map([[emote.code, emote]]) };
   let settings = { ...defaults, preferEmotes: true };
   const lifetime = new AbortController();
+  const inserted: string[] = [];
   const suggestions = new EmoteSuggestions({
     locale: createLocaleStore('en'),
     root,
@@ -42,7 +43,10 @@ function exerciseSuggestions(): void {
     settings: () => settings,
     catalog: () => catalog,
     readToken: () => editor.value,
-    insert: () => false,
+    insert: (selection) => {
+      inserted.push(selection.code);
+      return true;
+    },
   });
 
   try {
@@ -87,6 +91,40 @@ function exerciseSuggestions(): void {
     suggestions.refresh();
     expect(getComputedStyle(tray).visibility === 'visible', 'Restore the tray at native priority');
     expect(editor.getAttribute('aria-controls') === native.id, 'Restore the native ARIA reference');
+
+    option.removeAttribute('role');
+    suggestions.refresh();
+    expect(getComputedStyle(option).visibility === 'visible', 'Respect a plain Twitch button');
+    expect(editor.getAttribute('aria-controls') === native.id, 'Keep the plain Twitch list active');
+
+    editor.value = 'fi';
+    editor.dispatchEvent(new Event('input', { bubbles: true }));
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    editor.dispatchEvent(tab);
+    expect(!tab.defaultPrevented && !inserted.length, 'Leave Tab to the plain Twitch button');
+
+    option.setAttribute('role', 'option');
+    tray.style.visibility = 'hidden';
+    editor.value = ':fi';
+    editor.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(option.getClientRects().length > 0, 'The hidden Twitch option must retain its geometry');
+    const fallback = root.querySelector('#tcl-emote-suggestions');
+    expect(
+      fallback &&
+        fallback.getClientRects().length > 0 &&
+        getComputedStyle(fallback).visibility === 'visible' &&
+        editor.getAttribute('aria-controls') === fallback.id,
+      'Show external matches when Twitch hides its list',
+    );
+    tray.style.removeProperty('visibility');
+    const nextTab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    editor.dispatchEvent(nextTab);
+    expect(!nextTab.defaultPrevented && !inserted.length, 'Respect Twitch before the next refresh');
+    expect(
+      getComputedStyle(option).visibility === 'visible' &&
+        editor.getAttribute('aria-controls') === native.id,
+      'Give priority back to Twitch when its option becomes visible',
+    );
 
     settings = { ...settings, preferEmotes: true };
     for (const token of ['@fixture', '/help']) {

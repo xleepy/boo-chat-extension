@@ -24,8 +24,9 @@ export function installChatSettingsEntry(locale: LocaleStore): void {
 
       const observer = new MutationObserver(() => {
         if (host.isConnected) return;
-        root.unmount();
         observer.disconnect();
+        root.unmount();
+        host.remove();
       });
       observer.observe(document.body, { childList: true, subtree: true });
     },

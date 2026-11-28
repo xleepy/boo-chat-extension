@@ -462,9 +462,9 @@
 }
 .tcl-palette-emote[aria-selected="true"] { box-shadow: inset 0 -2px currentColor; }
 /* Hide the native tray frame while its only interactive content is the suggestion list. */
-.tcl-emote-suggestions-active :is(.autocomplete-match-list, [data-a-target="chat-input-autocomplete"], .chat-autocomplete-list, .chat-autocomplete),
-.tcl-emote-suggestions-active :is(.autocomplete-match-list, [data-a-target="chat-input-autocomplete"], .chat-autocomplete-list, .chat-autocomplete) *,
-.tcl-emote-suggestions-active .chat-input-tray__open--web-nonpersistent:has(
+[data-tcl-hide-native-suggestions] :is(.autocomplete-match-list, [data-a-target="chat-input-autocomplete"], .chat-autocomplete-list, .chat-autocomplete),
+[data-tcl-hide-native-suggestions] :is(.autocomplete-match-list, [data-a-target="chat-input-autocomplete"], .chat-autocomplete-list, .chat-autocomplete) *,
+[data-tcl-hide-native-suggestions] .chat-input-tray__open--web-nonpersistent:has(
   :is(.autocomplete-match-list, [data-a-target="chat-input-autocomplete"], .chat-autocomplete-list, .chat-autocomplete)
 ):not(:has(
   .tcl-composer,

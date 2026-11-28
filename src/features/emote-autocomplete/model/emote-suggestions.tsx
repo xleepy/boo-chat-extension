@@ -6,12 +6,15 @@ import { I18nProvider } from '@/shared/ui/i18n';
 import type { EmoteCatalog } from '@/entities/emote';
 import type { Emote, EmoteSelection } from '@/entities/emote';
 import type { Settings } from '@/entities/settings';
-import { hasNativeCompletion, nativeCompletionChanged } from '../lib/native-completion';
+import {
+  hasNativeCompletion,
+  nativeCompletionChanged,
+  setNativeCompletionSuppressed,
+} from '../lib/native-completion';
 import { SuggestionListView } from '../ui/suggestion-list';
 import type { Suggestion, SuggestionList, SuggestionState } from './suggestion';
 
 const LIMIT = 8;
-const ACTIVE = 'tcl-emote-suggestions-active';
 const LIST_ID = 'tcl-emote-suggestions';
 const OPTION_ID_PREFIX = LIST_ID + '-';
 
@@ -236,7 +239,7 @@ export class EmoteSuggestions {
       items.findIndex((item) => item.code === previousCode),
     );
     this.dock.hidden = false;
-    this.scope.classList.add(ACTIVE);
+    setNativeCompletionSuppressed(this.scope, true);
     this.commitSelection({ token, items, selected, animated });
   }
 
@@ -262,7 +265,7 @@ export class EmoteSuggestions {
 
   private close(): void {
     this.dock.hidden = true;
-    this.scope.classList.remove(ACTIVE);
+    setNativeCompletionSuppressed(this.scope, false);
     if (this.store.getState().shown) this.store.setState({ shown: undefined });
     const { editor } = this.options;
     if (this.previousAria) {

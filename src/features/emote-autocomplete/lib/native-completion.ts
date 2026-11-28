@@ -1,14 +1,30 @@
 const NATIVE_LIST =
   '.autocomplete-match-list, [data-a-target="chat-input-autocomplete"], .chat-autocomplete-list, .chat-autocomplete';
-const NATIVE_OPTION =
-  ':is(button[data-click-index], [role="option"]):not(:disabled, [aria-disabled="true"])';
+const NATIVE_OPTION = ':is(button, [role="option"]):not(:disabled, [aria-disabled="true"])';
+const SUPPRESSION_ATTRIBUTE = 'data-tcl-hide-native-suggestions';
+
+export function setNativeCompletionSuppressed(scope: HTMLElement, suppressed: boolean): void {
+  scope.toggleAttribute(SUPPRESSION_ATTRIBUTE, suppressed);
+}
 
 export function hasNativeCompletion(scope: HTMLElement): boolean {
-  return [...scope.querySelectorAll(NATIVE_LIST)].some((list) =>
-    [...list.querySelectorAll(NATIVE_OPTION)].some(
-      (option) => !option.closest('[hidden]') && option.getClientRects().length > 0,
-    ),
-  );
+  const options = scope.querySelectorAll(`:scope :is(${NATIVE_LIST}) ${NATIVE_OPTION}`);
+  if (!options.length) return false;
+
+  // Read Twitch's own visibility by briefly removing Boo's CSS suppression.
+  // The suppression attribute is outside the suggestion observer's filter.
+  const suppressed = scope.hasAttribute(SUPPRESSION_ATTRIBUTE);
+  if (suppressed) setNativeCompletionSuppressed(scope, false);
+  try {
+    return [...options].some(
+      (option) =>
+        !option.closest('[hidden]') &&
+        getComputedStyle(option).visibility === 'visible' &&
+        option.getClientRects().length > 0,
+    );
+  } finally {
+    if (suppressed) setNativeCompletionSuppressed(scope, true);
+  }
 }
 
 export function nativeCompletionChanged(record: MutationRecord): boolean {
