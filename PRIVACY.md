@@ -1,8 +1,8 @@
-# Twitch 7TV Lite Privacy Policy
+# Boo Chat Extension Privacy Policy
 
 ## Scope
 
-This policy describes how Twitch 7TV Lite handles data to provide emotes, image previews, and chat controls on Twitch.
+This policy describes how Boo Chat Extension handles data to provide emotes, image previews, and chat controls on Twitch.
 
 ## Chat and settings
 
