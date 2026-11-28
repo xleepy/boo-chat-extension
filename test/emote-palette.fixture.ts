@@ -1,5 +1,5 @@
-import english from '../extension/_locales/en/messages.json';
-import ukrainian from '../extension/_locales/uk/messages.json';
+import english from '../src/shared/locales/en.json';
+import ukrainian from '../src/shared/locales/uk.json';
 import { defaults } from '../src/settings/settings';
 import type { EmoteCatalog } from '../src/emotes/emote-catalog';
 import type { Emote } from '../src/emotes/emotes';

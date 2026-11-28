@@ -1,8 +1,8 @@
-import english from '../../extension/_locales/en/messages.json';
-import russian from '../../extension/_locales/ru/messages.json';
-import ukrainian from '../../extension/_locales/uk/messages.json';
 import type { InterfaceLanguage, LanguagePreference } from '../settings/settings';
 import belarusian from './locales/be.json';
+import english from './locales/en.json';
+import russian from './locales/ru.json';
+import ukrainian from './locales/uk.json';
 
 export type MessageKey = Exclude<keyof typeof english, 'interfaceLanguage'>;
 export type Translate = (key: MessageKey, substitutions?: string | string[]) => string;
