@@ -10,8 +10,7 @@
     "service_worker": "generated/worker.js"
   },
   "action": {
-    "default_title": "Twitch 7TV Lite",
-    "default_popup": "options.html"
+    "default_title": "Twitch 7TV Lite"
   },
   "options_ui": {
     "page": "options.html",
