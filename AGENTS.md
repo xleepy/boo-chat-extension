@@ -1,4 +1,4 @@
-# Twitch 7TV Lite
+# Boo Chat Extension
 
 Расширение Chrome (Manifest V3) для чата Twitch. Добавляет смайлы 7TV и BetterTTV, панель выбора смайлов, превью ссылок и настройки чата. Код написан на TypeScript, панель смайлов использует Lit.
 

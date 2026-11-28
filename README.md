@@ -1,8 +1,8 @@
-# Twitch 7TV Lite
+# Boo Chat Extension
 
 Расширение для Chrome с глобальными и канальными смайлами 7TV, кликабельными ссылками и превью изображений в чате Twitch. Написано на TypeScript. Работает без токена Twitch и отдельного сервера.
 
-Цель Twitch 7TV Lite — сделать чат Twitch удобнее для повседневного общения с минимумом дополнительных функций. Если нужен более широкий набор возможностей, стоит обратить внимание на [ReYohoho Twitch Extension (RTE)](https://ext.rte.net.ru/), [FrankerFaceZ](https://www.frankerfacez.com/) или [BetterTTV](https://betterttv.com/).
+Цель Boo Chat Extension — сделать чат Twitch удобнее для повседневного общения с минимумом дополнительных функций. Если нужен более широкий набор возможностей, стоит обратить внимание на [ReYohoho Twitch Extension (RTE)](https://ext.rte.net.ru/), [FrankerFaceZ](https://www.frankerfacez.com/) или [BetterTTV](https://betterttv.com/).
 
 [Политика конфиденциальности](PRIVACY.md)
 
@@ -47,7 +47,7 @@ npm run build
 
 1. Открой `chrome://extensions/` и включи «Режим разработчика».
 2. Нажми «Загрузить распакованное расширение» и выбери папку `extension`.
-3. Перезагрузи вкладку Twitch. Пункт «Twitch 7TV Lite» в меню «Настройки чата» открывает настройки поверх Twitch.
+3. Перезагрузи вкладку Twitch. Пункт «Boo Chat Extension» в меню «Настройки чата» открывает настройки поверх Twitch.
 
 После пересборки нажми кнопку перезагрузки на карточке расширения в `chrome://extensions/` и обнови Twitch.
 

@@ -156,10 +156,10 @@ async function startChat(): Promise<void> {
   const views = await import('./chat/lit-views').catch((error: unknown) => {
     const policyDenied = error instanceof TypeError && error.message.includes('TrustedTypePolicyFactory')
       && error.message.includes('lit-html');
-    if (!policyDenied) console.warn('Twitch 7TV Lite: Could not load chat templates', error);
+    if (!policyDenied) console.warn('Boo Chat Extension: Could not load chat templates', error);
     return undefined;
   });
   await new Chat(views).start();
 }
 
-void startChat().catch(error => console.warn('Twitch 7TV Lite:', error));
+void startChat().catch(error => console.warn('Boo Chat Extension:', error));
