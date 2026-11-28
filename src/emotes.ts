@@ -22,7 +22,7 @@ export interface Emote {
   overlay: boolean;
 }
 
-export function emoteSource(emote: Emote, animated: boolean): string {
+export function emoteSource(emote: Pick<Emote, 'image' | 'stillImage'>, animated: boolean): string {
   return animated ? emote.image : emote.stillImage ?? emote.image;
 }
 

@@ -78,6 +78,10 @@ export const menuStyles = css`
     flex: 1;
     min-height: 0;
   }
+  .body[data-twitch] {
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: 'catalog sources';
+  }
   .sources {
     grid-area: sources;
     display: flex;
@@ -92,7 +96,7 @@ export const menuStyles = css`
   }
   .source { position: relative; width: 40px; height: 40px; flex: 0 0 auto; }
   .source[data-provider="sevenTV"] svg { width: 24px; height: 24px; }
-  .source[aria-pressed="true"] {
+  .source[aria-pressed="true"], .source[aria-pressed="true"]:hover {
     border-radius: 9px;
     background: var(--active);
     color: var(--color-text-button-brand, #fff);
@@ -106,8 +110,8 @@ export const menuStyles = css`
     background: currentColor;
     content: '';
   }
-  .source.twitch { margin-top: 5px; }
-  .source.twitch::before {
+  .source[data-provider="twitch"] { margin-top: 5px; }
+  .source[data-provider="twitch"]::after {
     position: absolute;
     inset: -5px 5px auto;
     border-top: 1px solid var(--line);
@@ -145,6 +149,14 @@ export const menuStyles = css`
     min-width: 0;
     padding: 8px;
   }
+  .body[data-twitch] .catalog { scrollbar-color: auto; }
+  .body[data-twitch] .catalog::-webkit-scrollbar { width: 7px; }
+  .body[data-twitch] .catalog::-webkit-scrollbar-thumb {
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: color-mix(in srgb, currentColor 35%, transparent);
+    background-clip: padding-box;
+  }
   section + section { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
   h3 {
     display: flex;
@@ -157,8 +169,22 @@ export const menuStyles = css`
   }
   h3 svg { width: 13px; height: 13px; color: var(--secondary); }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(33px, 1fr)); gap: 3px; }
-  .emote { display: grid; min-width: 0; min-height: 34px; place-items: center; padding: 2px; }
+  .emote { position: relative; display: grid; min-width: 0; min-height: 34px; place-items: center; padding: 2px; }
   .emote img { display: block; width: auto; height: auto; max-width: 30px; max-height: 28px; object-fit: contain; }
+  .emote:disabled { cursor: default; }
+  .emote:disabled img { opacity: 0.56; }
+  .emote svg {
+    position: absolute;
+    inset-inline-end: 2px;
+    inset-block-end: 2px;
+    width: 12px;
+    height: 12px;
+    padding: 1px;
+    border-radius: 3px;
+    background: var(--surface);
+  }
   .page-end { block-size: 1px; }
   .empty { margin: 8px 4px; font-size: 13px; color: var(--secondary); }
+  .catalog-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-inline: 4px; }
+  .catalog-actions button { padding: 5px 8px; background: var(--rail); }
 `;

@@ -246,6 +246,8 @@ class Chat {
     }
     this.queue.clear();
     this.rowStates = new WeakMap();
+    // Twitch may reuse the editor between channels. Dismiss the previous channel's picker.
+    if (next === this.root) this.composer.mount(undefined);
     this.root = next ?? undefined;
     this.route = route;
     this.channel = undefined;

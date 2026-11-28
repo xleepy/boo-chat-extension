@@ -1,0 +1,60 @@
+import { requestTwitchEmoteSets, TWITCH_PICKER } from './twitch-emote-data';
+import type { TwitchEmoteSets } from './twitch-emote-data';
+
+const CLOSE_PICKER = 'button:is([data-a-target="emote-picker-close"], [data-test-selector="emote-picker-close"])';
+const READING_CLASS = 'tcl-reading-twitch-emotes';
+const LOAD_TIMEOUT_MS = 2000;
+const CHECK_INTERVAL_MS = 50;
+const pendingReads = new WeakMap<HTMLElement, Promise<TwitchEmoteSets>>();
+
+function delay(ms: number): Promise<void> {
+  return new Promise(resolve => window.setTimeout(resolve, ms));
+}
+
+export function visibleTwitchPicker(root: HTMLElement): Element | undefined {
+  return [...root.querySelectorAll(TWITCH_PICKER)].find(picker =>
+    picker.getClientRects().length && getComputedStyle(picker).visibility === 'visible');
+}
+
+export function loadTwitchEmoteSets(root: HTMLElement, opener: HTMLButtonElement): Promise<TwitchEmoteSets> {
+  const pending = pendingReads.get(root);
+  if (pending) return pending;
+
+  const request = readFromChat(root, opener).finally(() => pendingReads.delete(root));
+  pendingReads.set(root, request);
+  return request;
+}
+
+async function readFromChat(root: HTMLElement, opener: HTMLButtonElement): Promise<TwitchEmoteSets> {
+  if (!opener.isConnected || visibleTwitchPicker(root)) throw new Error('Twitch picker unavailable');
+
+  // Twitch can keep the catalog mounted after dismissing its dialog.
+  const mounted = root.querySelector(TWITCH_PICKER);
+  const cached = mounted && requestTwitchEmoteSets(mounted);
+  if (cached) return cached;
+
+  // Mount Twitch's own catalog briefly. The hidden dialog never owns the keyboard focus.
+  root.classList.add(READING_CLASS);
+  let picker: Element | undefined;
+  try {
+    opener.click();
+    const deadline = performance.now() + LOAD_TIMEOUT_MS;
+    while (root.isConnected && opener.isConnected && performance.now() < deadline) {
+      picker ??= [...root.querySelectorAll(TWITCH_PICKER)].find(element => element.getClientRects().length);
+      if (picker && !root.contains(picker)) break;
+      const sets = picker && requestTwitchEmoteSets(picker);
+      if (sets) return sets;
+      await delay(CHECK_INTERVAL_MS);
+    }
+    throw new Error('Twitch emote catalog unavailable');
+  } finally {
+    if (picker && root.contains(picker)) {
+      const close = picker.querySelector<HTMLButtonElement>(CLOSE_PICKER) ?? opener;
+      close.click();
+      // Let React commit the dismissal before making the native dialog visible again.
+      const deadline = performance.now() + 250;
+      while (picker.getClientRects().length && performance.now() < deadline) await delay(16);
+    }
+    root.classList.remove(READING_CLASS);
+  }
+}

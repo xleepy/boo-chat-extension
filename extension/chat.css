@@ -185,3 +185,9 @@
 .tcl-chat-options:is(:hover, :focus-visible) {
   background: var(--color-background-interactable-hover, #332e3d);
 }
+.tcl-reading-twitch-emotes [role="dialog"]:has(> [data-a-target="emote-picker"]),
+.tcl-reading-twitch-emotes [data-a-target="chat-emote-picker"],
+.tcl-reading-twitch-emotes [data-a-target="chat-emote-picker"] * {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}

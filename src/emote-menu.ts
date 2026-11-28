@@ -1,9 +1,9 @@
 import type { EmotePalette } from './emote-palette';
 import type { EmoteCatalog } from './emote-catalog';
 import type { Settings } from './settings';
+import { loadTwitchEmoteSets, visibleTwitchPicker } from './twitch-emote-source';
 
 export const EMOTE_PICKER_BUTTON = 'button[data-a-target="emote-picker-button"]';
-const TWITCH_PICKER = '[data-a-target="chat-emote-picker"]';
 const MENU_WIDTH = 350;
 const VIEWPORT_MARGIN = 10;
 const ANCHOR_GAP = 7;
@@ -50,12 +50,12 @@ export class EmoteMenu {
       if (!paletteClass || !event.isTrusted || !this.settings().emoteMenu || !(event.target instanceof Element)) return;
       const opener = event.target.closest<HTMLButtonElement>(EMOTE_PICKER_BUTTON);
       if (!opener || opener.disabled) return;
-      if ([...document.querySelectorAll<HTMLElement>(TWITCH_PICKER)].some(picker => picker.getClientRects().length)) return;
+      if (visibleTwitchPicker(root)) return;
 
       if (this.menu?.opener === opener) this.close(true);
       else {
         try {
-          this.open(opener, paletteClass);
+          this.open(root, opener, paletteClass);
         } catch {
           this.close();
           return;
@@ -73,7 +73,7 @@ export class EmoteMenu {
     else this.menu.palette.refresh();
   }
 
-  private open(opener: HTMLButtonElement, Palette: typeof EmotePalette): void {
+  private open(root: HTMLElement, opener: HTMLButtonElement, Palette: typeof EmotePalette): void {
     this.close();
     const palette = new Palette({
       settings: this.settings,
@@ -83,10 +83,16 @@ export class EmoteMenu {
         this.insert(code);
       },
       dismiss: () => this.close(true),
-      openTwitch: () => {
+      loadTwitch: async () => {
+        try {
+          return await loadTwitchEmoteSets(root, opener);
+        } finally {
+          if (this.menu?.opener === opener) opener.setAttribute('aria-expanded', 'true');
+        }
+      },
+      openNativeTwitch: () => {
         this.close(true);
-        // A programmatic click reaches Twitch's handler without reopening our picker.
-        if (opener.isConnected) opener.click();
+        if (opener.isConnected && !visibleTwitchPicker(root)) opener.click();
       },
     });
     const menu: OpenMenu = {
