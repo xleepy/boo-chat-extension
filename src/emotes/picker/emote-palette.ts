@@ -8,12 +8,12 @@ import { pickerIcon } from './picker-icons';
 import { availableRecentEmotes } from '../recent-emotes';
 import type { RecentEmotes } from '../recent-emotes';
 import type { Settings } from '../../settings/settings';
+import { twitchEmoteSections } from '../../twitch/twitch-emote-data';
 import type { TwitchEmoteSection, TwitchEmoteSets } from '../../twitch/twitch-emote-data';
 
 const GROUP_PAGE_SIZE = 24;
 const SCOPE_LABELS = { channel: 'Смайлы канала', global: 'Глобальные смайлы' } satisfies Record<EmoteScope, string>;
 const RECENT_TITLE = 'Недавние';
-const TWITCH_SECTIONS = ['recent', 'global', 'channel'] as const;
 const TWITCH_LABELS = { recent: RECENT_TITLE, ...SCOPE_LABELS };
 const PICKER_PROVIDERS = [...emoteProviders, 'twitch'] as const;
 
@@ -27,7 +27,7 @@ interface PickerGroup {
 }
 
 function twitchGroups(sets: TwitchEmoteSets): PickerGroup[] {
-  return TWITCH_SECTIONS.filter(section => sets[section].length).map(section => ({
+  return twitchEmoteSections.filter(section => sets[section].length).map(section => ({
     id: `twitch-${section}`,
     scope: section,
     title: TWITCH_LABELS[section],

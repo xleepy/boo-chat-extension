@@ -1,6 +1,6 @@
 import type { EmoteCatalog } from '../emote-catalog';
 import type { Emote, EmoteSelection, EmoteThumbnail } from '../emotes';
-import { emoteImage } from '../../chat/message-content';
+import { emoteImage } from '../image';
 import type { Settings } from '../../settings/settings';
 import {
   findTwitchSuggestions, hasTwitchCompletion, twitchEmoteSuggestions, twitchSuggestionsChanged, twitchSuggestionSurface,
@@ -136,7 +136,7 @@ export class EmoteSuggestions {
     const items = [...unique.values()];
     if (!items.length) return this.close();
 
-    this.show(token, items, settings);
+    this.show(token, items, settings.animatedEmotes);
     this.replaceNative(surface);
   }
 
@@ -162,11 +162,10 @@ export class EmoteSuggestions {
     return items;
   }
 
-  private show(token: string, items: readonly Suggestion[], settings: Settings): void {
+  private show(token: string, items: readonly Suggestion[], animated: boolean): void {
     const previous = this.shown;
     const previousCode = previous?.token === token ? previous.items[previous.selected].code : undefined;
     const selected = Math.max(0, items.findIndex(item => item.code === previousCode));
-    const animated = settings.animatedEmotes;
     this.shown = { token, items, selected, animated };
     this.dock.hidden = false;
     if (previous?.token === token && previous.animated === animated && previous.items.length === items.length
@@ -181,7 +180,7 @@ export class EmoteSuggestions {
       option.title = item.code;
       option.setAttribute('role', 'option');
       option.setAttribute('aria-label', item.code);
-      option.append(emoteImage(item, settings));
+      option.append(emoteImage(item, animated));
       option.addEventListener('pointerdown', event => event.preventDefault());
       option.addEventListener('click', () => this.accept(item));
       return option;

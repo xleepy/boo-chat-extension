@@ -1,3 +1,6 @@
+import { isRecord } from '../shared/validation';
+import { requestPageData } from './page-events';
+
 export const CHAT_ROOT = [
   '[data-test-selector="chat-room-component-layout"]', '.chat-room', '.video-chat', '.qa-vod-chat', '.va-vod-chat',
 ].join(', ');
@@ -45,16 +48,10 @@ export function chatRoute(pathname: string): ChatRoute {
 export function getChatChannel(root: Element, route: ChatRoute): ChatChannel | undefined {
   if (!route.key) return;
 
-  let response: ChatChannel | undefined;
-  const onResponse = (event: Event) => {
-    const value = (event as CustomEvent<Partial<ChatChannel>>).detail;
-    if (!value || typeof value.id !== 'string' || !/^\d{1,20}$/.test(value.id)) return;
+  return requestPageData(root, { request: CHANNEL_REQUEST, response: CHANNEL_RESPONSE }, value => {
+    if (!isRecord(value) || typeof value.id !== 'string' || !/^\d{1,20}$/.test(value.id)) return;
     if (typeof value.login !== 'string' || !/^[a-z0-9_]{1,25}$/.test(value.login)) return;
     if (route.login && route.login !== value.login) return;
-    response = { id: value.id, login: value.login };
-  };
-  root.addEventListener(CHANNEL_RESPONSE, onResponse, { once: true });
-  root.dispatchEvent(new Event(CHANNEL_REQUEST, { bubbles: true }));
-  root.removeEventListener(CHANNEL_RESPONSE, onResponse);
-  return response;
+    return { id: value.id, login: value.login };
+  });
 }

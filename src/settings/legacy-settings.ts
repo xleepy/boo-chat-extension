@@ -1,4 +1,5 @@
-import { isRecord, normalizeSettings } from './settings';
+import { isRecord } from '../shared/validation';
+import { normalizeSettings } from './settings';
 import type { Settings } from './settings';
 
 function flag(value: unknown, bit: number): boolean | undefined {

@@ -1,3 +1,5 @@
+import { isRecord } from '../shared/validation';
+
 export const defaults = {
   sevenTV: true,
   betterTTV: false,
@@ -61,10 +63,6 @@ const choices = {
   chatSide: ['left', 'right'],
   deletedMode: ['twitch', 'show', 'highlight', 'hide'],
 };
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 export function normalizeSettings(value: unknown): Partial<Settings> {
   if (!isRecord(value)) return {};

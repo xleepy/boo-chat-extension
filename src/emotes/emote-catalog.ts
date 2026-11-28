@@ -11,6 +11,7 @@ export interface EmoteGroup {
 }
 
 type EmoteProviderAndScope = `${EmoteProvider}-${EmoteScope}`;
+export type EmoteCatalogSettings = Pick<Settings, EmoteProvider | 'unlistedEmotes'>;
 
 export interface EmoteCatalog {
   byCode: ReadonlyMap<string, Emote>;
@@ -20,7 +21,7 @@ export interface EmoteCatalog {
 export function createEmoteCatalog(
   channelLogin: string | undefined,
   sets: EmoteSets<{ emotes: readonly Emote[] }>,
-  settings: Pick<Settings, EmoteProvider | 'unlistedEmotes'>,
+  settings: EmoteCatalogSettings,
 ): EmoteCatalog {
   const byCode = new Map<string, Emote>();
   const groups: EmoteGroup[] = [];

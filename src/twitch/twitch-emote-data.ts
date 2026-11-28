@@ -1,3 +1,5 @@
+import { isRecord } from '../shared/validation';
+import { requestPageData } from './page-events';
 import { chatRoute } from './twitch-dom';
 import { reactProps } from './twitch-react';
 
@@ -5,8 +7,8 @@ export const TWITCH_PICKER = '[data-a-target="chat-emote-picker"]';
 const REQUEST = 'twitch-7tv-lite:twitch-emotes';
 const RESPONSE = 'twitch-7tv-lite:twitch-emote-data';
 
-const sections = ['recent', 'global', 'channel'] as const;
-export type TwitchEmoteSection = (typeof sections)[number];
+export const twitchEmoteSections = ['recent', 'global', 'channel'] as const;
+export type TwitchEmoteSection = (typeof twitchEmoteSections)[number];
 
 export interface TwitchEmote {
   id: string;
@@ -79,20 +81,14 @@ export function installTwitchEmoteReader(): void {
 }
 
 export function requestTwitchEmoteSets(picker: Element): TwitchEmoteSets | undefined {
-  let result: TwitchEmoteSets | undefined;
-  const onResponse = (event: Event) => {
-    const value: unknown = (event as CustomEvent).detail;
-    if (!value || typeof value !== 'object') return;
-    const sets = value as TwitchEmoteSets;
-    if (!sections.every(section => Array.isArray(sets[section]))) return;
-    result = {
-      recent: emoteList(sets.recent, snapshotFields),
-      global: emoteList(sets.global, snapshotFields),
-      channel: emoteList(sets.channel, snapshotFields),
+  return requestPageData(picker, { request: REQUEST, response: RESPONSE }, value => {
+    if (!isRecord(value)) return;
+    const { recent, global, channel } = value;
+    if (!Array.isArray(recent) || !Array.isArray(global) || !Array.isArray(channel)) return;
+    return {
+      recent: emoteList(recent, snapshotFields),
+      global: emoteList(global, snapshotFields),
+      channel: emoteList(channel, snapshotFields),
     };
-  };
-  picker.addEventListener(RESPONSE, onResponse, { once: true });
-  picker.dispatchEvent(new Event(REQUEST, { bubbles: true }));
-  picker.removeEventListener(RESPONSE, onResponse);
-  return result;
+  });
 }

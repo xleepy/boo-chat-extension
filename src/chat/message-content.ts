@@ -1,6 +1,6 @@
-import { emoteSource } from '../emotes/emotes';
-import type { Emote, EmoteThumbnail } from '../emotes/emotes';
-import { isSetId } from '../emotes/providers/seventv';
+import type { Emote } from '../emotes/emotes';
+import { emoteImage } from '../emotes/image';
+import { isSevenTVId, sevenTVImageUrl } from '../emotes/providers/seventv-format';
 import type { Settings } from '../settings/settings';
 
 export function webUrl(text: string): URL | undefined {
@@ -21,8 +21,8 @@ export function previewUrl(url: URL): string | undefined {
   const name = pathname.split('/').filter(Boolean).at(-1) ?? '';
 
   if (hostname === '7tv.app' || hostname === 'www.7tv.app') {
-    if (/^\/emotes\/[^/]+\/?$/.test(pathname) && isSetId(name)) {
-      return 'https://cdn.7tv.app/emote/' + name + '/2x.webp';
+    if (/^\/emotes\/[^/]+\/?$/.test(pathname) && isSevenTVId(name)) {
+      return sevenTVImageUrl(name);
     }
   }
 
@@ -125,21 +125,6 @@ export function addPreview(
   image.src = imageUrl;
 }
 
-export function emoteImage(emote: EmoteThumbnail, settings: Settings): HTMLImageElement {
-  const image = document.createElement('img');
-  image.className = 'tcl-emote-image';
-  image.alt = emote.code;
-  image.dataset.tclCode = emote.code;
-  image.width = emote.width;
-  image.height = emote.height;
-  image.style.setProperty('--tcl-asset-width', String(emote.width));
-  image.style.setProperty('--tcl-asset-height', String(emote.height));
-  image.decoding = 'async';
-  image.referrerPolicy = 'no-referrer';
-  image.src = emoteSource(emote, settings.animatedEmotes);
-  return image;
-}
-
 interface Word {
   prefix: string;
   content: string;
@@ -206,7 +191,7 @@ export class MessageRenderer {
         plainText = '';
         const overlay = this.settings.zeroWidth && !word.prefix && emote?.overlay ? this.overlayHost : undefined;
         if (overlay && emote) {
-          const image = emoteImage(emote, this.settings);
+          const image = emoteImage(emote, this.settings.animatedEmotes);
           image.classList.add('tcl-emote-layer');
           image.addEventListener('error', () => image.remove(), { once: true });
           this.changes.overlay(overlay, image);
@@ -216,7 +201,7 @@ export class MessageRenderer {
             const anchor = link('', emote.page);
             anchor.className = 'tcl-emote';
             anchor.title = emote.code;
-            const image = emoteImage(emote, this.settings);
+            const image = emoteImage(emote, this.settings.animatedEmotes);
             image.addEventListener('error', () => {
               anchor.classList.remove('tcl-emote');
               image.replaceWith(document.createTextNode(emote.code));

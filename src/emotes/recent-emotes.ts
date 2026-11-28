@@ -1,5 +1,6 @@
 import type { Emote, EmoteIdentity, EmoteProvider } from './emotes';
-import { isRecord } from '../settings/settings';
+import { isRecord } from '../shared/validation';
+import { isSevenTVId } from './providers/seventv-format';
 
 const STORAGE_KEY = 'recentEmotes';
 const LIMIT = 12;
@@ -11,7 +12,7 @@ export const emptyRecentEmotes: RecentEmotes = { sevenTV: [], betterTTV: [] };
 function parseEntry(raw: unknown): RecentEmote | undefined {
   if (!isRecord(raw)) return;
   const { id, code } = raw;
-  if (typeof id !== 'string' || !/^(?:[\da-f]{24}|[0-9a-hjkmnp-tv-z]{26})$/i.test(id)) return;
+  if (!isSevenTVId(id)) return;
   if (typeof code !== 'string' || !/^[^\s\u0000-\u001f\u007f]{1,100}$/u.test(code)) return;
   return { id, code };
 }
