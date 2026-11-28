@@ -71,7 +71,7 @@ class Chat {
         subtree: true,
         characterData: true,
         attributes: true,
-        attributeFilter: ['data-a-target', 'data-a-user', 'href', 'aria-label'],
+        attributeFilter: ['data-a-target', 'data-a-user', 'href', 'aria-label', 'alt', 'src'],
       });
       this.rows.invalidate();
     }

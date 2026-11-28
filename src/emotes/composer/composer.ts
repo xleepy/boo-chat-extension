@@ -150,6 +150,7 @@ export class EmoteComposer {
     const editor = root?.querySelector<HTMLElement>(EDITOR);
     const rootChanged = this.root !== root;
     if (rootChanged) this.connectRoot(root);
+    else if (root) this.menu.closeIfOpenerRemoved(root);
     if (!rootChanged && this.editor === editor && (!editor || this.suggestions?.isConnected)) return;
 
     this.events?.abort();

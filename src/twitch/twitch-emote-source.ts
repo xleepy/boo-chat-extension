@@ -16,9 +16,18 @@ export function visibleTwitchPicker(root: HTMLElement): Element | undefined {
     picker.getClientRects().length && getComputedStyle(picker).visibility === 'visible');
 }
 
-export function loadTwitchEmoteSets(root: HTMLElement, opener: HTMLButtonElement): Promise<TwitchEmoteSets> {
-  const pending = pendingReads.get(root);
-  if (pending) return pending;
+export async function loadTwitchEmoteSets(
+  root: HTMLElement,
+  opener: HTMLButtonElement,
+  signal: AbortSignal,
+): Promise<TwitchEmoteSets> {
+  // A previous menu can still be closing Twitch's picker on this root.
+  for (;;) {
+    signal.throwIfAborted();
+    const pending = pendingReads.get(root);
+    if (!pending) break;
+    await pending.catch(() => {});
+  }
 
   const request = readFromChat(root, opener).finally(() => pendingReads.delete(root));
   pendingReads.set(root, request);

@@ -75,6 +75,10 @@ export class EmoteMenu {
     signal.addEventListener('abort', () => this.close(), { once: true });
   }
 
+  closeIfOpenerRemoved(root: HTMLElement): void {
+    if (this.menu && !root.contains(this.menu.opener)) this.close();
+  }
+
   refresh(): void {
     if (!this.menu) return;
     if (!this.settings().emoteMenu || !this.menu.opener.isConnected) this.close();
@@ -83,6 +87,7 @@ export class EmoteMenu {
 
   private open(root: HTMLElement, opener: HTMLButtonElement, Palette: typeof EmotePalette): void {
     this.close();
+    const events = new AbortController();
     const palette = new Palette({
       settings: this.settings,
       catalog: this.catalog,
@@ -94,9 +99,9 @@ export class EmoteMenu {
       dismiss: () => this.close(true),
       loadTwitch: async () => {
         try {
-          return await loadTwitchEmoteSets(root, opener);
+          return await loadTwitchEmoteSets(root, opener, events.signal);
         } finally {
-          if (this.menu?.opener === opener) opener.setAttribute('aria-expanded', 'true');
+          if (!events.signal.aborted) opener.setAttribute('aria-expanded', 'true');
         }
       },
       openNativeTwitch: () => {
@@ -108,7 +113,7 @@ export class EmoteMenu {
       opener,
       attributes: { 'aria-controls': opener.getAttribute('aria-controls'), 'aria-expanded': opener.getAttribute('aria-expanded') },
       palette,
-      events: new AbortController(),
+      events,
       placementFrame: 0,
     };
     this.menu = menu;

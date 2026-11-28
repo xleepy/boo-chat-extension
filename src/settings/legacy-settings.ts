@@ -7,6 +7,11 @@ function flag(value: unknown, bit: number): boolean | undefined {
   return typeof bits === 'number' ? Boolean(bits & (1 << bit)) : undefined;
 }
 
+function legacyNumber(value: unknown): number {
+  if (typeof value === 'number') return value;
+  return typeof value === 'string' && value.trim() !== '' ? Number(value) : NaN;
+}
+
 function filterLines(value: unknown): string | undefined {
   if (!isRecord(value)) return undefined;
   const lines: string[] = [];
@@ -14,7 +19,7 @@ function filterLines(value: unknown): string | undefined {
     if (!isRecord(row) || typeof row.keyword !== 'string') continue;
     const keyword = row.keyword.replace(/[\r\n]+/g, ' ').trim();
     if (!keyword) continue;
-    const type = Number(row.type ?? 0);
+    const type = legacyNumber(row.type ?? 0);
     if (![0, 2, 3, 4].includes(type)) continue;
     if (type !== 2 && (keyword.includes('*') || /^~\/.*\/[a-z]*$/i.test(keyword))) continue;
     const channels = Array.isArray(row.channels)
@@ -41,8 +46,8 @@ function readJson(storage: Storage, key: string): unknown {
 }
 
 export function readLegacySettings(storage: Storage): Partial<Settings> {
-  const data = readJson(storage, 'rte_settings');
-  if (!isRecord(data)) return {};
+  const rawSettings = readJson(storage, 'rte_settings');
+  const data = isRecord(rawSettings) ? rawSettings : {};
 
   return normalizeSettings({
     sevenTV: flag(data.emotes, 4),
@@ -66,7 +71,7 @@ export function readLegacySettings(storage: Storage): Partial<Settings> {
     imageHeight: data.linkPreviewMaxHeight,
     hideNativeGifs: data.hideNativeGifs,
     fontFamily: readJson(storage, 'rte_chatFontFamily'),
-    fontSize: Number(readJson(storage, 'rte_chatFontSize')),
+    fontSize: legacyNumber(readJson(storage, 'rte_chatFontSize')),
     chatWidth: data.chatWidthResize === true && data.chatWidth !== 340 ? data.chatWidth : undefined,
     chatSide: data.chatLayout === 1 ? 'left' : data.chatLayout === 2 ? 'right' : undefined,
     reverseChat: data.reverseChatDirection,
@@ -80,7 +85,7 @@ export function readLegacySettings(storage: Storage): Partial<Settings> {
     showPinned: data.pinnedMessages === 1 ? false : undefined,
     showVodTimestamps: typeof data.vodChatHideTimestamps === 'boolean' ? !data.vodChatHideTimestamps : undefined,
     copyMessages: flag(data.chat, 8),
-    deletedMode: ['twitch', 'show', 'hide', 'highlight'][Number(data.deletedMessages)],
+    deletedMode: ['twitch', 'show', 'hide', 'highlight'][legacyNumber(data.deletedMessages)],
     dimDeleted: typeof data.deletedMessagesNoDim === 'boolean' ? !data.deletedMessagesNoDim : undefined,
     hideRules: filterLines(data.blacklistKeywords),
     highlightRules: filterLines(data.highlightKeywords),
