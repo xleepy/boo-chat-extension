@@ -3,7 +3,8 @@ import { SettingCheckbox } from './setting-checkbox';
 import { SettingNumber } from './setting-number';
 import { SettingSelect } from './setting-select';
 
-export function MediaFields({ message, ...fields }: SettingsFields) {
+export function MediaFields(fields: SettingsFields) {
+  const { message } = useI18n();
   return (
     <>
       <SettingSelect
@@ -30,3 +31,4 @@ export function MediaFields({ message, ...fields }: SettingsFields) {
     </>
   );
 }
+import { useI18n } from '@/shared/ui/i18n';

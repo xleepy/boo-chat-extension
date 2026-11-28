@@ -7,10 +7,14 @@ import { createSettingsPanelStore } from './settings-panel-store';
 import { changePreviewSite, watchPreviewSites } from '@/entities/preview-site';
 import { defaults, normalizeSettings, saveSettings, watchSettings } from '@/entities/settings';
 import type { SettingKey, Settings } from '@/entities/settings';
+import { createLocaleStore } from '@/shared/i18n';
+import type { LocaleStore } from '@/shared/i18n';
+import { I18nProvider } from '@/shared/ui/i18n';
 
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
 interface PanelOptions {
+  locale?: LocaleStore;
   signal?: AbortSignal;
   dismiss?: () => void;
   languageRoot?: HTMLElement;
@@ -34,17 +38,31 @@ function writeControl(control: Control, key: SettingKey, value: Settings[Setting
 
 export function mountSettingsPanel(
   container: HTMLElement,
-  { signal, dismiss, languageRoot = container }: PanelOptions = {},
+  { locale: chatLocale, signal, dismiss, languageRoot = container }: PanelOptions = {},
 ): void {
   if (signal?.aborted) return;
 
   const root = createRoot(container);
   const store = createSettingsPanelStore(signal);
-  const { setSettings, loadSettings, locale } = store.getState();
-  languageRoot.lang = locale.language;
-  const unsubscribeLocale = store.subscribe(({ locale: next }, previous) => {
-    if (next.language !== previous.locale.language) languageRoot.lang = next.language;
-  });
+  const locale = chatLocale ?? createLocaleStore(defaults.language);
+  let unsubscribeLanguage: (() => void) | undefined;
+  if (!chatLocale) {
+    const { setLanguage } = locale.getState();
+    unsubscribeLanguage = store.subscribe(({ settings }, previous) => {
+      if (settings && settings.language !== previous.settings?.language) {
+        setLanguage(settings.language);
+      }
+    });
+    window.addEventListener(
+      'languagechange',
+      () => {
+        if ((store.getState().settings?.language ?? defaults.language) === 'auto') {
+          setLanguage('auto');
+        }
+      },
+      { signal },
+    );
+  }
   let noticeTimeout = 0;
   let writeId = 0;
   const controlWrites = new WeakMap<Control, number>();
@@ -111,9 +129,9 @@ export function mountSettingsPanel(
   }
 
   const { initial, stop } = watchSettings((patch) => {
-    setSettings({ ...(store.getState().settings ?? defaults), ...patch });
+    store.setState(({ settings }) => ({ settings: { ...(settings ?? defaults), ...patch } }));
   });
-  const initialSettings = loadSettings(initial);
+  const initialSettings = store.getState().loadSettings(initial);
   const unwatchSites = watchPreviewSites((sites) => {
     const tree = container.getRootNode();
     let focused = document.activeElement;
@@ -130,20 +148,13 @@ export function mountSettingsPanel(
       )?.focus();
     }
   });
-  window.addEventListener(
-    'languagechange',
-    () => {
-      if ((store.getState().settings?.language ?? defaults.language) === 'auto') setSettings();
-    },
-    { signal },
-  );
   container.addEventListener('change', onChange, { signal });
   signal?.addEventListener(
     'abort',
     () => {
       stop();
       unwatchSites();
-      unsubscribeLocale();
+      unsubscribeLanguage?.();
       window.clearTimeout(noticeTimeout);
       root.unmount();
     },
@@ -152,13 +163,15 @@ export function mountSettingsPanel(
 
   flushSync(() =>
     root.render(
-      <SettingsForm
-        store={store}
-        initialSettings={initialSettings}
-        selectTab={selectTab}
-        forgetSite={forgetSite}
-        dismiss={dismiss}
-      />,
+      <I18nProvider store={locale} languageRoot={languageRoot}>
+        <SettingsForm
+          store={store}
+          initialSettings={initialSettings}
+          selectTab={selectTab}
+          forgetSite={forgetSite}
+          dismiss={dismiss}
+        />
+      </I18nProvider>,
     ),
   );
 }

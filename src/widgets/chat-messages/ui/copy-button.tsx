@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import type { MouseEvent } from 'react';
-import type { Translate } from '@/shared/i18n';
+import { useI18n } from '@/shared/ui/i18n';
 
 const feedbackIcons = { chatCopied: '✓', chatCopyFailed: '!' };
 
-export function CopyButton({ text, message }: { text: string; message: Translate }) {
+export function CopyButton({ text }: { text: string }) {
+  const { message } = useI18n();
   const [feedback, setFeedback] = useState<'chatCopied' | 'chatCopyFailed'>();
   const label = message('chatCopy');
   let status = '';

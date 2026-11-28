@@ -9,7 +9,6 @@ import type {
   RecentEmotes,
 } from '@/entities/emote';
 import type { Settings } from '@/entities/settings';
-import type { Translate } from '@/shared/i18n';
 import type { TwitchEmoteSection } from '@/shared/lib/twitch';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -46,7 +45,6 @@ export interface PickerState {
   settings: Settings;
   catalog: EmoteCatalog;
   recentEmotes: RecentEmotes;
-  message: Translate;
 }
 
 export type PickerStore = StoreApi<PickerState>;

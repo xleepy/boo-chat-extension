@@ -1,6 +1,7 @@
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { getCurrentLocale } from '@/shared/i18n';
+import type { LocaleStore, MessageKey } from '@/shared/i18n';
+import { I18nProvider } from '@/shared/ui/i18n';
 import { changePreviewSite } from '@/entities/preview-site';
 import { LinkPreviewView } from '../ui/link-preview-view';
 import type { PreviewAction, PreviewPhase } from '../ui/link-preview-view';
@@ -57,6 +58,7 @@ class LinkPreview {
   constructor(
     readonly source: PreviewSource,
     private readonly isAllowed: (site: string) => boolean,
+    private readonly locale: LocaleStore,
   ) {
     this.element.className = 'tcl-preview';
   }
@@ -125,23 +127,19 @@ class LinkPreview {
     return 'waiting';
   }
 
-  private status(phase: PreviewPhase): string {
-    const { message } = getCurrentLocale();
+  private statusKey(phase: PreviewPhase): MessageKey | undefined {
     if (phase === 'loading') {
-      if (this.saving && !this.canLoad()) return message('previewSaving');
-      return message('previewLoading');
+      if (this.saving && !this.canLoad()) return 'previewSaving';
+      return 'previewLoading';
     }
     if (phase === 'failed') {
-      if (this.notice === 'remembered') return message('previewRememberedButUnavailable');
-      return message('previewUnavailable');
+      if (this.notice === 'remembered') return 'previewRememberedButUnavailable';
+      return 'previewUnavailable';
     }
-    if (this.notice) return message(notices[this.notice]);
-    return '';
+    if (this.notice) return notices[this.notice];
   }
 
   private refresh(): void {
-    const { language, message } = getCurrentLocale();
-    if (this.element.lang !== language) this.element.lang = language;
     const phase = this.phase;
     const { state, placement } = this;
     const replacesSource = placement?.mode === 'preview' && state.kind === 'ready';
@@ -149,18 +147,19 @@ class LinkPreview {
     if (state.kind === 'ready') imageUrl = state.objectUrl;
     this.element.dataset.tclPhase = phase;
     const view = (
-      <LinkPreviewView
-        phase={phase}
-        status={this.status(phase)}
-        href={this.source.target.href}
-        targetHost={this.source.target.host}
-        imageHost={this.source.image.host}
-        imageUrl={imageUrl}
-        showDestination={replacesSource}
-        message={message}
-        onChoose={this.choose}
-        onClearTouch={this.clearTouchHint}
-      />
+      <I18nProvider store={this.locale} languageRoot={this.element}>
+        <LinkPreviewView
+          phase={phase}
+          statusKey={this.statusKey(phase)}
+          href={this.source.target.href}
+          targetHost={this.source.target.host}
+          imageHost={this.source.image.host}
+          imageUrl={imageUrl}
+          showDestination={replacesSource}
+          onChoose={this.choose}
+          onClearTouch={this.clearTouchHint}
+        />
+      </I18nProvider>
     );
 
     if (replacesSource && document.activeElement === placement.anchor) {
@@ -289,13 +288,16 @@ export class MessagePreviews {
   private previous: LinkPreview[] = [];
   private readonly current = new Set<LinkPreview>();
 
-  constructor(private readonly isAllowed: (site: string) => boolean) {}
+  constructor(
+    private readonly isAllowed: (site: string) => boolean,
+    private readonly locale: LocaleStore,
+  ) {}
 
   add(source: PreviewSource, placement: PreviewPlacement): void {
     const existing = this.previous.find(
       (preview) => !this.current.has(preview) && preview.matches(source),
     );
-    const preview = existing ?? new LinkPreview(source, this.isAllowed);
+    const preview = existing ?? new LinkPreview(source, this.isAllowed, this.locale);
     this.current.add(preview);
     preview.mount(placement);
   }

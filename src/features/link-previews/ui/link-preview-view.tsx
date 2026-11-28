@@ -1,5 +1,6 @@
 import type { FocusEvent, KeyboardEvent, MouseEvent, PointerEvent } from 'react';
-import type { Translate } from '@/shared/i18n';
+import type { MessageKey } from '@/shared/i18n';
+import { useI18n } from '@/shared/ui/i18n';
 
 const actions = [
   {
@@ -78,25 +79,24 @@ function PreviewActionButton({
 
 export function LinkPreviewView({
   phase,
-  status,
+  statusKey,
   href,
   targetHost,
   imageHost,
   imageUrl,
   showDestination,
-  message,
   onChoose,
   onClearTouch,
 }: PreviewActions & {
   phase: PreviewPhase;
-  status: string;
+  statusKey?: MessageKey;
   href: string;
   targetHost: string;
   imageHost: string;
   imageUrl?: string;
   showDestination: boolean;
-  message: Translate;
 }) {
+  const { message } = useI18n();
   return (
     <>
       <span className="tcl-preview-skeleton" hidden={phase === 'ready' || phase === 'failed'}>
@@ -125,7 +125,7 @@ export function LinkPreviewView({
         />
       </span>
       <span className="tcl-preview-status" role="status">
-        {status}
+        {statusKey && message(statusKey)}
       </span>
       <a
         className="tcl-chat-link tcl-preview-destination"

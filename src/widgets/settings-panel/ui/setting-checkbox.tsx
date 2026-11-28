@@ -11,6 +11,6 @@ export function SettingCheckbox({
   disabled,
   label,
   name,
-}: Omit<SettingsFields, 'message'> & { label: string; name: CheckboxSetting }) {
+}: SettingsFields & { label: string; name: CheckboxSetting }) {
   return <CheckboxField label={label} name={name} disabled={disabled} checked={settings[name]} />;
 }

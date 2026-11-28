@@ -4,6 +4,7 @@ import { hasEmoteProvider } from '@/entities/emote';
 import type { EmoteSelection } from '@/entities/emote';
 import { emptyRecentEmotes, watchRecentEmotes } from '@/entities/emote';
 import type { Settings } from '@/entities/settings';
+import type { LocaleStore } from '@/shared/i18n';
 import { loadChannelAvatar } from '@/shared/lib/twitch';
 import { loadTwitchEmoteSets, visibleTwitchPicker } from '@/shared/lib/twitch';
 
@@ -18,6 +19,13 @@ interface OpenMenu {
   palette: EmotePalette;
   events: AbortController;
   placementFrame: number;
+}
+
+interface EmoteMenuOptions {
+  settings: () => Settings;
+  catalog: () => EmoteCatalog;
+  locale: LocaleStore;
+  insert: (emote: EmoteSelection) => void;
 }
 
 function placeMenu(menu: OpenMenu): void {
@@ -48,11 +56,7 @@ export class EmoteMenu {
   private menu?: OpenMenu;
   private recentEmotes = emptyRecentEmotes;
 
-  constructor(
-    private readonly settings: () => Settings,
-    private readonly catalog: () => EmoteCatalog,
-    private readonly insert: (emote: EmoteSelection) => void,
-  ) {
+  constructor(private readonly options: EmoteMenuOptions) {
     watchRecentEmotes((history) => {
       this.recentEmotes = history;
       this.refresh();
@@ -63,7 +67,11 @@ export class EmoteMenu {
     root.addEventListener(
       'click',
       (event) => {
-        if (!event.isTrusted || !this.settings().emoteMenu || !(event.target instanceof Element)) {
+        if (
+          !event.isTrusted ||
+          !this.options.settings().emoteMenu ||
+          !(event.target instanceof Element)
+        ) {
           return;
         }
         const opener = event.target.closest<HTMLButtonElement>(EMOTE_PICKER_BUTTON);
@@ -93,7 +101,7 @@ export class EmoteMenu {
     if (!menu) {
       return;
     }
-    if (!this.settings().emoteMenu || !menu.opener.isConnected) {
+    if (!this.options.settings().emoteMenu || !menu.opener.isConnected) {
       this.close();
       return;
     }
@@ -119,12 +127,11 @@ export class EmoteMenu {
     this.close();
     const events = new AbortController();
     const palette = new EmotePalette({
-      settings: this.settings,
-      catalog: this.catalog,
+      ...this.options,
       recentEmotes: () => this.recentEmotes,
       insert: (emote) => {
         this.close();
-        this.insert(emote);
+        this.options.insert(emote);
       },
       dismiss: () => this.close(true),
       loadTwitch: async () => {
@@ -166,7 +173,7 @@ export class EmoteMenu {
     palette.focusSearch();
 
     const { signal } = menu.events;
-    if (hasEmoteProvider(this.settings())) {
+    if (hasEmoteProvider(this.options.settings())) {
       void loadChannelAvatar(root, signal).then((avatar) => {
         if (avatar && !signal.aborted) {
           palette.showChannelAvatar(avatar);

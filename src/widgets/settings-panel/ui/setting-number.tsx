@@ -8,7 +8,7 @@ export function SettingNumber({
   label,
   name,
   step = 1,
-}: Omit<SettingsFields, 'message'> & { label: string; name: keyof typeof ranges; step?: number }) {
+}: SettingsFields & { label: string; name: keyof typeof ranges; step?: number }) {
   const [min, max] = ranges[name];
   return (
     <InputField

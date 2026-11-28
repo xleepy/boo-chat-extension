@@ -1,6 +1,7 @@
 import type { CSSProperties, PointerEvent } from 'react';
 import { useStore } from 'zustand';
 import { emoteSource } from '@/entities/emote';
+import { useI18n } from '@/shared/ui/i18n';
 import type { Suggestion, SuggestionStore } from '../model/suggestion';
 
 function preserveEditorFocus(event: PointerEvent<HTMLButtonElement>): void {
@@ -16,12 +17,18 @@ export function SuggestionListView({
   store: SuggestionStore;
   onAccept: (item: Suggestion) => void;
 }) {
-  const { shown, label } = useStore(store);
+  const shown = useStore(store, (state) => state.shown);
+  const { message } = useI18n();
   if (!shown) return null;
   const { items, selected, animated } = shown;
 
   return (
-    <div className="tcl-palette tcl-palette-list" id={listId} role="listbox" aria-label={label}>
+    <div
+      className="tcl-palette tcl-palette-list"
+      id={listId}
+      role="listbox"
+      aria-label={message('emoteSuggestions')}
+    >
       {items.map((item, index) => (
         <button
           key={item.code}

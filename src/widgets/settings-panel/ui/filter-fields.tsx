@@ -1,10 +1,11 @@
 import { TextareaField } from '@/shared/ui/form-fields';
-import type { Translate } from '@/shared/i18n';
+import { useI18n } from '@/shared/ui/i18n';
 import type { SettingsFields } from '../model/form';
 import { SettingColor } from './setting-color';
 import { SettingNumber } from './setting-number';
 
-function FilterHelp({ message }: { message: Translate }) {
+function FilterHelp() {
+  const { message } = useI18n();
   const examples = new Map([
     ['{username}', message('settingsFilterUsername')],
     ['{badge}', message('settingsFilterBadge')],
@@ -24,10 +25,11 @@ function FilterHelp({ message }: { message: Translate }) {
   );
 }
 
-export function FilterFields({ message, ...fields }: SettingsFields) {
+export function FilterFields(fields: SettingsFields) {
+  const { message } = useI18n();
   return (
     <>
-      <FilterHelp message={message} />
+      <FilterHelp />
       <TextareaField
         label={message('settingsHideRules')}
         name="hideRules"

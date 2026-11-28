@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import type { MouseEvent } from 'react';
-import { getCurrentLocale } from '@/shared/i18n';
 import { isRecord } from '@/shared/lib/validation';
-import { openSettingsDialog } from '../lib/settings-dialog';
+import { useI18n } from '@/shared/ui/i18n';
 
 const settingsName = chrome.runtime.getManifest().name;
 
@@ -11,27 +10,21 @@ async function openSettingsPage(): Promise<void> {
   if (!isRecord(reply) || reply.ok !== true) throw new Error('Options page unavailable');
 }
 
-export function ChatSettingsButton({
-  opener,
-  language,
-}: {
-  opener: HTMLElement;
-  language: string;
-}) {
-  const [failure, setFailure] = useState<{ language: string; label: string }>();
+export function ChatSettingsButton({ openDialog }: { openDialog: () => void }) {
+  const { language, message } = useI18n();
+  const [failed, setFailed] = useState(false);
+  let label = settingsName;
+  if (failed) label = message('settingsOpenFailed');
+
   async function openSettings(event: MouseEvent<HTMLButtonElement>): Promise<void> {
     if (!event.isTrusted) return;
     try {
-      openSettingsDialog(opener);
+      openDialog();
     } catch {
       try {
         await openSettingsPage();
       } catch {
-        const { language, message } = getCurrentLocale();
-        setFailure({
-          language,
-          label: message('settingsOpenFailed'),
-        });
+        setFailed(true);
       }
     }
   }
@@ -40,11 +33,11 @@ export function ChatSettingsButton({
     <button
       type="button"
       className="tcl-chat-options"
-      lang={failure?.language ?? language}
+      lang={language}
       aria-haspopup="dialog"
       onClick={openSettings}
     >
-      {failure?.label ?? settingsName}
+      {label}
     </button>
   );
 }

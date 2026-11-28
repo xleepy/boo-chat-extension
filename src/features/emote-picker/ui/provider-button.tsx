@@ -1,5 +1,5 @@
 import type { MouseEvent, SyntheticEvent } from 'react';
-import type { Translate } from '@/shared/i18n';
+import { useI18n } from '@/shared/ui/i18n';
 import { emoteProviderNames } from '@/entities/emote';
 import type { PickerProvider } from '../model/palette-types';
 import { PickerIcon } from './picker-icons';
@@ -9,7 +9,6 @@ export function ProviderButton({
   selected,
   enabled,
   avatar,
-  message,
   onSelect,
   onAvatarError,
 }: {
@@ -17,10 +16,10 @@ export function ProviderButton({
   selected: boolean;
   enabled: boolean;
   avatar?: string;
-  message: Translate;
   onSelect: (provider: PickerProvider) => void;
   onAvatarError: (url: string) => void;
 }) {
+  const { message } = useI18n();
   let name: string;
   if (provider === 'twitch') name = message('emoteTwitch');
   else name = emoteProviderNames[provider];

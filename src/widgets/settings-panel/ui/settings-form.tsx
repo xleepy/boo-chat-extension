@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { useStore } from 'zustand';
 import type { Settings } from '@/entities/settings';
 import { CloseButton } from '@/shared/ui/close-button';
+import { useI18n } from '@/shared/ui/i18n';
 import { TabList, TabPanels } from '@/shared/ui/tabs';
 import { settingsNotices, settingsTabs } from '../model/form';
 import type { SettingsTab } from '../model/form';
@@ -33,8 +34,8 @@ export function SettingsForm({
   forgetSite,
   dismiss,
 }: SettingsFormProps) {
-  const { settings, locale, tab, notice, previewSites } = useStore(store);
-  const { message } = locale;
+  const { settings, tab, notice, previewSites } = useStore(store);
+  const { message } = useI18n();
   const loading = <p role="status">{message('settingsLoading')}</p>;
   let status = '';
   if (notice) status = message(settingsNotices[notice]);
@@ -43,7 +44,7 @@ export function SettingsForm({
     let title = '7TV';
     if (label) title = message(label);
     if (id === 'about') {
-      return { id, label: title, content: <AboutProject message={message} />, focusable: true };
+      return { id, label: title, content: <AboutProject />, focusable: true };
     }
     return {
       id,
@@ -51,16 +52,9 @@ export function SettingsForm({
       content: (
         <>
           <Suspense fallback={loading}>
-            <SettingsTabFields
-              tab={id}
-              initialSettings={initialSettings}
-              settings={settings}
-              message={message}
-            />
+            <SettingsTabFields tab={id} initialSettings={initialSettings} settings={settings} />
           </Suspense>
-          {id === 'media' && (
-            <PreviewSiteList sites={previewSites} forgetSite={forgetSite} message={message} />
-          )}
+          {id === 'media' && <PreviewSiteList sites={previewSites} forgetSite={forgetSite} />}
         </>
       ),
     };

@@ -1,4 +1,3 @@
-import type { Translate } from '@/shared/i18n';
 import type { SettingKey, Settings } from '@/entities/settings';
 
 export const settingsTabs = [
@@ -25,7 +24,6 @@ export type SettingsNotice = keyof typeof settingsNotices;
 export interface SettingsFields {
   settings: Settings;
   disabled: boolean;
-  message: Translate;
 }
 
 export function inputValue(name: SettingKey, value: Settings[SettingKey]): string {

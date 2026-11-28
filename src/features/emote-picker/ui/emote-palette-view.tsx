@@ -2,6 +2,7 @@ import { Suspense } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
 import { useStore } from 'zustand';
 import { CloseButton } from '@/shared/ui/close-button';
+import { useI18n } from '@/shared/ui/i18n';
 import { emoteScopes } from '@/entities/emote';
 import type { EmoteScope, EmoteSelection } from '@/entities/emote';
 import { pickerProviders } from '../model/palette-types';
@@ -43,7 +44,8 @@ export function EmotePaletteView({
   openNativeTwitch,
 }: EmotePaletteViewProps) {
   const state = useStore(store);
-  const { settings, message, provider, query, avatar } = state;
+  const { settings, provider, query, avatar } = state;
+  const { message } = useI18n();
   const twitch = provider === 'twitch';
   let defaultScope: EmoteScope = 'channel';
   if (provider === 'betterTTV') defaultScope = 'global';
@@ -97,7 +99,6 @@ export function EmotePaletteView({
                 enabled={enabled}
                 selected={(twitch || !searching) && source === provider}
                 avatar={avatar}
-                message={message}
                 onSelect={onSelectProvider}
                 onAvatarError={onAvatarError}
               />

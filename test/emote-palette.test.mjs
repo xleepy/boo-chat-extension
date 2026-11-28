@@ -87,3 +87,7 @@ testInBrowser(
   'external emote suggestions hide the complete Twitch tray while it has no other controls',
   'emote-suggestions.fixture.ts',
 );
+testInBrowser(
+  'locale updates reach separate React roots and keep the options page independent',
+  'i18n.fixture.ts',
+);

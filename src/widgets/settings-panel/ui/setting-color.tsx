@@ -7,7 +7,7 @@ export function SettingColor({
   disabled,
   label,
   name,
-}: Omit<SettingsFields, 'message'> & { label: string; name: 'stripeColor' | 'highlightColor' }) {
+}: SettingsFields & { label: string; name: 'stripeColor' | 'highlightColor' }) {
   return (
     <InputField
       type="color"

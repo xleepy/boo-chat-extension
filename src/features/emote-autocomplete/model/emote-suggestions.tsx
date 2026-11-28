@@ -1,7 +1,8 @@
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { createStore } from 'zustand/vanilla';
-import { getCurrentLocale } from '@/shared/i18n';
+import type { LocaleStore } from '@/shared/i18n';
+import { I18nProvider } from '@/shared/ui/i18n';
 import type { EmoteCatalog } from '@/entities/emote';
 import type { Emote, EmoteSelection } from '@/entities/emote';
 import type { Settings } from '@/entities/settings';
@@ -15,6 +16,7 @@ const LIST_ID = 'tcl-emote-suggestions';
 const OPTION_ID_PREFIX = LIST_ID + '-';
 
 interface SuggestionOptions {
+  locale: LocaleStore;
   root: HTMLElement;
   editor: HTMLElement;
   signal: AbortSignal;
@@ -44,7 +46,7 @@ function consume(event: KeyboardEvent): void {
 export class EmoteSuggestions {
   private readonly dock = document.createElement('div');
   private readonly listRoot = createRoot(this.dock);
-  private readonly store = createStore<SuggestionState>()(() => ({ label: '' }));
+  private readonly store = createStore<SuggestionState>()(() => ({}));
   private readonly scope: HTMLElement;
   private dismissedToken?: string;
   private previousAria?: { controls: string | null; active: string | null };
@@ -53,14 +55,16 @@ export class EmoteSuggestions {
   private frame = 0;
 
   constructor(private readonly options: SuggestionOptions) {
-    const { root, editor, signal } = options;
+    const { root, editor, signal, locale } = options;
     this.scope = editor.closest<HTMLElement>('.chat-input') ?? root;
     this.dock.className = 'tcl-composer tcl-owned';
     this.dock.hidden = true;
     (editor.closest('.chat-wysiwyg-input-box') ?? editor).before(this.dock);
     flushSync(() =>
       this.listRoot.render(
-        <SuggestionListView store={this.store} listId={LIST_ID} onAccept={this.accept} />,
+        <I18nProvider store={locale} languageRoot={this.dock}>
+          <SuggestionListView store={this.store} listId={LIST_ID} onAccept={this.accept} />
+        </I18nProvider>,
       ),
     );
 
@@ -171,11 +175,6 @@ export class EmoteSuggestions {
   }
 
   refresh(): void {
-    const { language, message } = getCurrentLocale();
-    if (this.dock.lang !== language) {
-      this.dock.lang = language;
-      this.store.setState({ label: message('emoteSuggestions') });
-    }
     const { editor } = this.options;
     const settings = this.options.settings();
     if (

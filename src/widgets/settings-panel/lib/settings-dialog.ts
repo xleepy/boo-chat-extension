@@ -1,5 +1,6 @@
 import panelStyles from '../../../../extension/options.css';
 import uiStyles from '../../../../extension/ui.css';
+import type { LocaleStore } from '@/shared/i18n';
 import { mountSettingsPanel } from '../model/settings-panel';
 
 let activeDialog: HTMLDialogElement | undefined;
@@ -13,7 +14,7 @@ function settingsStyles(): CSSStyleSheet {
   return sheet;
 }
 
-export function openSettingsDialog(opener: HTMLElement): void {
+export function openSettingsDialog(opener: HTMLElement, locale: LocaleStore): void {
   if (activeDialog?.open && activeDialog.isConnected) return;
 
   const lifetime = new AbortController();
@@ -67,7 +68,7 @@ export function openSettingsDialog(opener: HTMLElement): void {
   }
 
   try {
-    mountSettingsPanel(dialog, { signal: lifetime.signal, dismiss });
+    mountSettingsPanel(dialog, { locale, signal: lifetime.signal, dismiss });
     document.body.append(host);
     dialog.showModal();
     dialog.querySelector<HTMLElement>('.settings-close')?.focus();

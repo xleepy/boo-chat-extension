@@ -11,7 +11,6 @@ export interface SuggestionList {
 }
 
 export interface SuggestionState {
-  label: string;
   shown?: SuggestionList;
 }
 

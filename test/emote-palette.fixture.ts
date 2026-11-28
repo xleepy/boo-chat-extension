@@ -1,5 +1,6 @@
 import english from '@/shared/i18n/locales/en.json';
 import ukrainian from '@/shared/i18n/locales/uk.json';
+import { createLocaleStore } from '@/shared/i18n';
 import { defaults } from '@/entities/settings';
 import type { EmoteCatalog } from '@/entities/emote';
 import type { Emote } from '@/entities/emote';
@@ -67,7 +68,7 @@ async function exercisePicker(): Promise<void> {
     IntersectionObserver: PageObserver,
   });
   const { EmotePalette } = await import('@/features/emote-picker/model/emote-palette');
-  const { setInterfaceLanguage } = await import('@/shared/i18n');
+  const locale = createLocaleStore('en');
 
   let settings = defaults;
   const requests: {
@@ -98,6 +99,7 @@ async function exercisePicker(): Promise<void> {
     ],
   };
   const palette = new EmotePalette({
+    locale,
     settings: () => settings,
     catalog: () => catalog,
     recentEmotes: () => ({ sevenTV: [], betterTTV: [] }),
@@ -145,14 +147,18 @@ async function exercisePicker(): Promise<void> {
       'Falling back to Twitch should show loading immediately',
     );
     type('Target');
-    setInterfaceLanguage('uk');
-    palette.refresh();
-    equal(palette.element.lang, 'uk', 'The open picker should adopt the selected language');
+    palette.focusSearch();
+    locale.getState().setLanguage('uk');
+    await waitForCommit(
+      () => palette.element.lang === 'uk',
+      'The open picker should adopt the selected language',
+    );
     equal(
       status(),
       ukrainian.emoteTwitchLoading.message,
       'Changing languages should translate the active loading message',
     );
+    equal(root.activeElement, search, 'Changing the language should preserve search focus');
     palette.showChannelAvatar(image);
     equal(search.value, 'Target', 'Redrawing during a pending request should preserve the query');
     equal(

@@ -129,7 +129,10 @@ export class ChatRows {
   private hideRules = readRules('');
   private highlightRules = readRules('');
 
-  constructor(private readonly context: () => RowRenderContext) {}
+  constructor(
+    private readonly locale: LocaleStore,
+    private readonly context: () => RowRenderContext,
+  ) {}
 
   mount(root: HTMLElement | undefined): void {
     cancelAnimationFrame(this.frame);
@@ -144,13 +147,6 @@ export class ChatRows {
   updatePreviewSites(sites: ReadonlySet<string>): void {
     this.previewSites = sites;
     for (const { previews } of this.rowStates.values()) {
-      previews.sync();
-    }
-  }
-
-  refreshLabels(): void {
-    for (const { changes, previews } of this.rowStates.values()) {
-      changes.refreshLabels();
       previews.sync();
     }
   }
@@ -224,7 +220,7 @@ export class ChatRows {
     this.clearRow(row);
     const state = this.rowStates.get(row) ?? {
       changes: new MessageChanges(),
-      previews: new MessagePreviews(this.isPreviewSiteAllowed),
+      previews: new MessagePreviews(this.isPreviewSiteAllowed, this.locale),
     };
     this.rowStates.set(row, state);
     try {
@@ -287,10 +283,12 @@ export class ChatRows {
     }
     if (body && settings.hideNativeGifs) {
       for (const image of body.querySelectorAll<HTMLImageElement>(NATIVE_GIF)) {
-        if (!image.closest(OWNED)) addGifToggle(image, changes);
+        if (!image.closest(OWNED)) addGifToggle(image, changes, this.locale);
       }
     }
     if (!settings.showLocalizedNames) showLogin(row, changes);
-    if (settings.copyMessages && display.text) addCopyButton(row, display.text, changes);
+    if (settings.copyMessages && display.text)
+      addCopyButton(row, display.text, changes, this.locale);
   }
 }
+import type { LocaleStore } from '@/shared/i18n';

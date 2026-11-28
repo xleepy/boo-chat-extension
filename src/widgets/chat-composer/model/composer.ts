@@ -5,6 +5,7 @@ import { EmoteSuggestions } from '@/features/emote-autocomplete';
 import type { EmoteSelection } from '@/entities/emote';
 import { recordRecentEmote } from '@/entities/emote';
 import type { Settings } from '@/entities/settings';
+import type { LocaleStore } from '@/shared/i18n';
 
 const SLATE_TEXT = '[data-slate-string], [data-slate-zero-width]';
 
@@ -134,6 +135,12 @@ function insertEmoteCode(editor: HTMLElement, code: string, replaceLength: numbe
   return document.execCommand('insertText', false, text);
 }
 
+interface ComposerOptions {
+  settings: () => Settings;
+  catalog: () => EmoteCatalog;
+  locale: LocaleStore;
+}
+
 export class EmoteComposer {
   private editor?: HTMLElement;
   private root?: HTMLElement;
@@ -143,14 +150,14 @@ export class EmoteComposer {
   private menuCaret?: Caret;
   private readonly menu: EmoteMenu;
 
-  constructor(
-    private readonly settings: () => Settings,
-    private readonly catalog: () => EmoteCatalog,
-  ) {
-    this.menu = new EmoteMenu(settings, catalog, (emote) => {
-      const caret = this.menuCaret;
-      this.menuCaret = undefined;
-      this.insert(emote, 0, caret);
+  constructor(private readonly options: ComposerOptions) {
+    this.menu = new EmoteMenu({
+      ...options,
+      insert: (emote) => {
+        const caret = this.menuCaret;
+        this.menuCaret = undefined;
+        this.insert(emote, 0, caret);
+      },
     });
   }
 
@@ -185,11 +192,10 @@ export class EmoteComposer {
       { signal },
     );
     this.suggestions = new EmoteSuggestions({
+      ...this.options,
       root,
       editor,
       signal,
-      settings: this.settings,
-      catalog: this.catalog,
       readToken: () => activeToken(editor),
       insert: (emote, replaceLength) => this.insert(emote, replaceLength),
     });
@@ -241,7 +247,7 @@ export class EmoteComposer {
 
   private handleRightClick(event: MouseEvent): void {
     if (
-      !this.settings().insertOnRightClick ||
+      !this.options.settings().insertOnRightClick ||
       !(event.target instanceof Element) ||
       !event.target.closest(ROW)
     )
@@ -250,7 +256,7 @@ export class EmoteComposer {
     const code =
       external?.dataset.tclCode ?? event.target.closest<HTMLImageElement>(NATIVE_EMOTE)?.alt;
     if (!code) return;
-    const emote = external && this.catalog().byCode.get(code);
+    const emote = external && this.options.catalog().byCode.get(code);
     const selection =
       emote && (external.src === emote.image || external.src === emote.stillImage)
         ? emote

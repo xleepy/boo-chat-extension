@@ -9,7 +9,7 @@ Boo Chat монтирует React в контейнеры расширения. 
 - Называй компоненты в PascalCase и рендери их через JSX. Храни по одному публичному компоненту в файле и добавляй до трёх приватных, когда они нужны только этому компоненту. [Вызов компонентов React](https://react.dev/reference/rules/react-calls-components-and-hooks)
 - В рендере используй ранний возврат, именованные условия и `&&` для необязательных элементов. Избегай тернарников и вне рендера, когда условие можно выразить так же ясно через `if` или таблицу значений. [Условный рендеринг](https://react.dev/learn/conditional-rendering)
 - Если открывающий JSX-тег переносится, ставь каждый пропс на отдельную строку. Длинную логику событий выноси в именованные обработчики. Прогоняй `npm run format` и `npm run lint`. [Prettier](https://prettier.io/docs/options) · [Правила React](https://react.dev/reference/rules)
-- Локализуй подписи, подсказки и доступные имена через `message()` из `@/shared/i18n`. Храни исходные словари в `src/shared/i18n/locales/`. [Chrome i18n](https://developer.chrome.com/docs/extensions/reference/api/i18n)
+- Получай `message()` и текущий язык в компоненте через `useI18n()`. Передавай хранилище локали в `I18nProvider` при монтировании каждого React-корня. Чат разделяет экземпляр между своими корнями, а страница расширения создаёт свой. Храни исходные словари в `src/shared/i18n/locales/`. [Контекст React](https://react.dev/reference/react/useContext) · [Chrome i18n](https://developer.chrome.com/docs/extensions/reference/api/i18n)
 
 ## Интеграция с браузером
 

@@ -1,15 +1,14 @@
-import type { Translate } from '@/shared/i18n';
 import { FieldGroup } from '@/shared/ui/form-fields';
+import { useI18n } from '@/shared/ui/i18n';
 
 export function PreviewSiteList({
   sites,
   forgetSite,
-  message,
 }: {
   sites: readonly string[];
   forgetSite: (site: string) => void;
-  message: Translate;
 }) {
+  const { message } = useI18n();
   return (
     <FieldGroup label={message('settingsPreviewSites')}>
       <p hidden={sites.length !== 0}>{message('settingsNoPreviewSites')}</p>

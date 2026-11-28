@@ -2,7 +2,7 @@ import { SelectField } from '@/shared/ui/form-fields';
 import type { FieldLayout } from '@/shared/ui/form-fields';
 import type { SettingsFields } from '../model/form';
 
-interface SettingSelectProps extends Omit<SettingsFields, 'message'> {
+interface SettingSelectProps extends SettingsFields {
   label: string;
   name: 'language' | 'mediaMode' | 'chatSide' | 'deletedMode';
   labels: Record<string, string>;

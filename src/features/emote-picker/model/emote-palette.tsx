@@ -2,7 +2,8 @@ import type { KeyboardEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { createStore } from 'zustand/vanilla';
-import { getCurrentLocale } from '@/shared/i18n';
+import type { LocaleStore } from '@/shared/i18n';
+import { I18nProvider } from '@/shared/ui/i18n';
 import type { Settings } from '@/entities/settings';
 import { twitchEmoteSections } from '@/shared/lib/twitch';
 import type { TwitchEmoteSets } from '@/shared/lib/twitch';
@@ -51,6 +52,7 @@ function twitchGroups(sets: TwitchEmoteSets): PickerGroup[] {
 }
 
 interface PaletteOptions {
+  locale: LocaleStore;
   settings: () => Settings;
   catalog: () => EmoteCatalog;
   recentEmotes: () => RecentEmotes;
@@ -74,10 +76,7 @@ export class EmotePalette {
     this.element.className = 'tcl-emote-menu tcl-owned';
     this.element.id = 'tcl-emote-menu';
     this.shadow.adoptedStyleSheets = [menuStyles()];
-    const { message, language } = getCurrentLocale();
-    this.element.lang = language;
     this.store = createStore<PickerState>()(() => ({
-      message,
       query: '',
       limits: new Map(),
       settings: options.settings(),
@@ -92,13 +91,10 @@ export class EmotePalette {
     if (!provider || (provider !== 'twitch' && !settings[provider])) {
       provider = emoteProviders.find((source) => settings[source]) ?? 'twitch';
     }
-    const { language, message } = getCurrentLocale();
-    if (this.element.lang !== language) this.element.lang = language;
     this.ensureTwitchCatalog(provider);
     this.updateView({
       settings,
       provider,
-      message,
       catalog: this.options.catalog(),
       recentEmotes: this.options.recentEmotes(),
     });
@@ -112,20 +108,22 @@ export class EmotePalette {
       this.viewMounted = true;
       this.renderedTwitch = this.twitch;
       this.root.render(
-        <EmotePaletteView
-          store={this.store}
-          twitchCatalog={this.twitch}
-          onKey={this.onKey}
-          onSearch={this.setQuery}
-          onSelectProvider={this.selectProvider}
-          onSelectScope={this.selectScope}
-          onAvatarError={this.onAvatarError}
-          onInsert={this.options.insert}
-          onRetry={this.retryTwitch}
-          observePageEnds={this.observePageEnds}
-          dismiss={this.options.dismiss}
-          openNativeTwitch={this.options.openNativeTwitch}
-        />,
+        <I18nProvider store={this.options.locale} languageRoot={this.element}>
+          <EmotePaletteView
+            store={this.store}
+            twitchCatalog={this.twitch}
+            onKey={this.onKey}
+            onSearch={this.setQuery}
+            onSelectProvider={this.selectProvider}
+            onSelectScope={this.selectScope}
+            onAvatarError={this.onAvatarError}
+            onInsert={this.options.insert}
+            onRetry={this.retryTwitch}
+            observePageEnds={this.observePageEnds}
+            dismiss={this.options.dismiss}
+            openNativeTwitch={this.options.openNativeTwitch}
+          />
+        </I18nProvider>,
       );
     });
   }

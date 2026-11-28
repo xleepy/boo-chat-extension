@@ -5,7 +5,8 @@ import { SettingColor } from './setting-color';
 import { SettingNumber } from './setting-number';
 import { SettingSelect } from './setting-select';
 
-export function ChatFields({ message, ...fields }: SettingsFields) {
+export function ChatFields(fields: SettingsFields) {
+  const { message } = useI18n();
   return (
     <>
       <FieldGroup label={message('settingsAppearance')}>
@@ -73,3 +74,4 @@ export function ChatFields({ message, ...fields }: SettingsFields) {
     </>
   );
 }
+import { useI18n } from '@/shared/ui/i18n';

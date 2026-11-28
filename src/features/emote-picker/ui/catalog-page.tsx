@@ -1,5 +1,6 @@
 import type { MouseEvent } from 'react';
 import type { Translate } from '@/shared/i18n';
+import { useI18n } from '@/shared/ui/i18n';
 import type { EmoteSelection } from '@/entities/emote';
 import { emoteProviderNames, emoteSource } from '@/entities/emote';
 import type { PickerEmote, PickerGroup, PickerPage } from '../model/palette-types';
@@ -17,14 +18,13 @@ function groupTitle(group: PickerGroup, message: Translate): string {
 function EmoteTile({
   emote,
   animated,
-  message,
   onInsert,
 }: {
   emote: PickerEmote;
   animated: boolean;
-  message: Translate;
   onInsert: (emote: EmoteSelection) => void;
 }) {
+  const { message } = useI18n();
   let label = emote.code;
   if (emote.locked) label = message('emoteLocked', emote.code);
 
@@ -59,14 +59,13 @@ function EmoteTile({
 export function CatalogPage({
   page,
   animated,
-  message,
   onInsert,
 }: {
   page: PickerPage;
   animated: boolean;
-  message: Translate;
   onInsert: (emote: EmoteSelection) => void;
 }) {
+  const { message } = useI18n();
   const title = groupTitle(page, message);
   const hasEmotes = page.emotes.length > 0;
   return (
@@ -78,13 +77,7 @@ export function CatalogPage({
       {hasEmotes && (
         <div className="grid">
           {page.emotes.map((emote) => (
-            <EmoteTile
-              key={emote.code}
-              emote={emote}
-              animated={animated}
-              message={message}
-              onInsert={onInsert}
-            />
+            <EmoteTile key={emote.code} emote={emote} animated={animated} onInsert={onInsert} />
           ))}
         </div>
       )}

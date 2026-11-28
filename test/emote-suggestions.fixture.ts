@@ -2,15 +2,13 @@ import chatStyles from '../extension/chat.css';
 import type { Emote } from '@/entities/emote';
 import { defaults } from '@/entities/settings';
 import { EmoteSuggestions } from '@/features/emote-autocomplete';
+import { createLocaleStore } from '@/shared/i18n';
 
 function expect(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }
 
 function exerciseSuggestions(): void {
-  Object.assign(globalThis, {
-    chrome: { i18n: { getMessage: () => 'en' } },
-  });
   const stylesheet = new CSSStyleSheet();
   stylesheet.replaceSync(chatStyles);
   document.adoptedStyleSheets = [stylesheet];
@@ -37,6 +35,7 @@ function exerciseSuggestions(): void {
   let settings = { ...defaults, preferEmotes: true };
   const lifetime = new AbortController();
   const suggestions = new EmoteSuggestions({
+    locale: createLocaleStore('en'),
     root,
     editor,
     signal: lifetime.signal,

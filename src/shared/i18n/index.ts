@@ -1,3 +1,4 @@
+import { createStore } from 'zustand/vanilla';
 import type { InterfaceLanguage, LanguagePreference } from './languages';
 import belarusian from './locales/be.json';
 import english from './locales/en.json';
@@ -9,6 +10,16 @@ export type { LanguagePreference } from './languages';
 
 export type MessageKey = Exclude<keyof typeof english, 'interfaceLanguage'>;
 export type Translate = (key: MessageKey, substitutions?: string | string[]) => string;
+
+export interface Locale {
+  readonly language: InterfaceLanguage;
+  readonly message: Translate;
+}
+
+interface LocaleState {
+  locale: Locale;
+  setLanguage: (preference: LanguagePreference) => void;
+}
 
 interface CatalogMessage {
   message: string;
@@ -43,24 +54,23 @@ function format(
   });
 }
 
-export function getLocale(preference: LanguagePreference): {
-  language: InterfaceLanguage;
-  message: Translate;
-} {
+function getLocale(preference: LanguagePreference): Locale {
   const language = preference === 'auto' ? getBrowserLanguage() : preference;
   const catalog = catalogs[language];
   return { language, message: (key, substitutions) => format(catalog[key], substitutions) };
 }
 
-let currentLocale: ReturnType<typeof getLocale> | undefined;
-
-export function getCurrentLocale(): ReturnType<typeof getLocale> {
-  return (currentLocale ??= getLocale('auto'));
+export function createLocaleStore(preference: LanguagePreference = 'auto') {
+  return createStore<LocaleState>()((set) => ({
+    locale: getLocale(preference),
+    setLanguage(preference) {
+      const locale = getLocale(preference);
+      set((state) => {
+        if (locale.language === state.locale.language) return state;
+        return { locale };
+      });
+    },
+  }));
 }
 
-export function setInterfaceLanguage(preference: LanguagePreference): boolean {
-  const next = getLocale(preference);
-  if (next.language === getCurrentLocale().language) return false;
-  currentLocale = next;
-  return true;
-}
+export type LocaleStore = ReturnType<typeof createLocaleStore>;

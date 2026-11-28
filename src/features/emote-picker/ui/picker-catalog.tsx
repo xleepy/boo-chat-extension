@@ -1,5 +1,5 @@
 import { use, useLayoutEffect } from 'react';
-import type { Translate } from '@/shared/i18n';
+import { useI18n } from '@/shared/ui/i18n';
 import { availableRecentEmotes, emoteProviders } from '@/entities/emote';
 import type { EmoteScope, EmoteSelection } from '@/entities/emote';
 import { GROUP_PAGE_SIZE } from '../model/palette-types';
@@ -50,13 +50,11 @@ function catalogPages(
 function CatalogPages({
   pages,
   animated,
-  message,
   onInsert,
   observePageEnds,
 }: {
   pages: readonly PickerPage[];
   animated: boolean;
-  message: Translate;
   onInsert: (emote: EmoteSelection) => void;
   observePageEnds: () => (() => void) | undefined;
 }) {
@@ -65,13 +63,7 @@ function CatalogPages({
   }, [pages, observePageEnds]);
 
   return pages.map((page) => (
-    <CatalogPage
-      key={page.id}
-      page={page}
-      animated={animated}
-      message={message}
-      onInsert={onInsert}
-    />
+    <CatalogPage key={page.id} page={page} animated={animated} onInsert={onInsert} />
   ));
 }
 
@@ -94,7 +86,7 @@ export function PickerCatalog({
   observePageEnds: () => (() => void) | undefined;
   openNativeTwitch: () => void;
 }) {
-  const { message } = state;
+  const { message } = useI18n();
   let groups: readonly PickerGroup[];
   if (state.provider === 'twitch' && twitchCatalog) {
     const result = use(twitchCatalog.result);
@@ -134,7 +126,6 @@ export function PickerCatalog({
     <CatalogPages
       pages={pages}
       animated={state.settings.animatedEmotes}
-      message={message}
       onInsert={onInsert}
       observePageEnds={observePageEnds}
     />
