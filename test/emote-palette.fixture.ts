@@ -1,3 +1,5 @@
+import english from '../extension/_locales/en/messages.json';
+import ukrainian from '../extension/_locales/uk/messages.json';
 import { defaults } from '../src/settings/settings';
 import type { EmoteCatalog } from '../src/emotes/emote-catalog';
 import type { Emote } from '../src/emotes/emotes';
@@ -54,6 +56,7 @@ async function exercisePicker(): Promise<void> {
     IntersectionObserver: PageObserver,
   });
   const { EmotePalette } = await import('../src/emotes/picker/emote-palette');
+  const { setInterfaceLanguage } = await import('../src/shared/i18n');
 
   let settings = defaults;
   const requests: {
@@ -66,7 +69,7 @@ async function exercisePicker(): Promise<void> {
   }));
   const catalog: EmoteCatalog = {
     byCode: new Map(emotes.map(emote => [emote.code, emote])),
-    groups: [{ id: 'sevenTV-channel', provider: 'sevenTV', scope: 'channel', title: 'Fixture channel', emotes }],
+    groups: [{ id: 'sevenTV-channel', provider: 'sevenTV', scope: 'channel', channelLogin: 'fixture_channel', emotes }],
   };
   const palette = new EmotePalette({
     settings: () => settings,
@@ -106,21 +109,25 @@ async function exercisePicker(): Promise<void> {
 
     settings = { ...settings, sevenTV: false };
     palette.refresh();
-    equal(status(), 'emoteTwitchLoading', 'Falling back to Twitch should show loading immediately');
+    equal(status(), english.emoteTwitchLoading.message, 'Falling back to Twitch should show loading immediately');
     type('Target');
+    setInterfaceLanguage('uk');
+    palette.refresh();
+    equal(palette.element.lang, 'uk', 'The open picker should adopt the selected language');
+    equal(status(), ukrainian.emoteTwitchLoading.message, 'Changing languages should translate the active loading message');
     palette.showChannelAvatar(image);
     equal(search.value, 'Target', 'Redrawing during a pending request should preserve the query');
-    equal(requests.length, 1, 'Search and avatar changes should share the pending Twitch request');
+    equal(requests.length, 1, 'Search, language, and avatar changes should share the pending Twitch request');
 
     requests[0].reject(new Error('Fixture request failed'));
     await Promise.resolve();
-    equal(status(), 'emoteTwitchLoadFailed', 'A failed request should expose retry');
+    equal(status(), ukrainian.emoteTwitchLoadFailed.message, 'A failed request should expose retry');
     const retry = find<HTMLButtonElement>(root, '.catalog-actions button');
     retry.click();
     retry.click();
     equal(requests.length, 2, 'Only one retry request should start even if the old button fires again');
     equal(root.activeElement, search, 'Retry should return focus to the search input');
-    equal(status(), 'emoteTwitchLoading', 'Retry should reenter the loading state');
+    equal(status(), ukrainian.emoteTwitchLoading.message, 'Retry should reenter the loading state');
 
     requests[1].resolve({
       recent: [], global: [], channel: [
@@ -132,7 +139,8 @@ async function exercisePicker(): Promise<void> {
     equal(buttons().length, 1, 'The loaded list should respect the current query');
     equal(buttons()[0].getAttribute('aria-label'), 'TargetEmote', 'The matching Twitch emote should be rendered');
     type('');
-    equal(find<HTMLButtonElement>(root, 'button[aria-label="emoteLocked"]').disabled, true, 'Locked Twitch emotes should be disabled');
+    const lockedEmote = find<HTMLButtonElement>(root, 'button:has([data-tcl-code="OtherEmote"])');
+    equal(lockedEmote.disabled, true, 'Locked Twitch emotes should be disabled');
   } finally {
     palette.disconnect();
     palette.element.remove();

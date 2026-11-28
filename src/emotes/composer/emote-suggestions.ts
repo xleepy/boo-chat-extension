@@ -1,4 +1,4 @@
-import { interfaceLanguage, message } from '../../shared/i18n';
+import { currentLocale } from '../../shared/i18n';
 import type { EmoteCatalog } from '../emote-catalog';
 import type { Emote, EmoteSelection, EmoteThumbnail } from '../emotes';
 import { emoteImage } from '../image';
@@ -79,6 +79,7 @@ function consume(event: KeyboardEvent): void {
 
 export class EmoteSuggestions {
   private readonly dock = document.createElement('div');
+  private readonly list = document.createElement('div');
   private readonly scope: HTMLElement;
   private readonly renderList: RenderSuggestions;
   private shown?: Suggestions;
@@ -96,13 +97,11 @@ export class EmoteSuggestions {
     const { root, editor, signal } = options;
     this.scope = editor.closest<HTMLElement>('.chat-input') ?? root;
     this.dock.className = 'tcl-composer tcl-owned';
-    this.dock.lang = interfaceLanguage;
     this.dock.hidden = true;
-    const list = document.createElement('div');
+    const { list } = this;
     list.className = 'tcl-palette tcl-palette-list tcl-owned';
     list.id = LIST_ID;
     list.setAttribute('role', 'listbox');
-    list.setAttribute('aria-label', message('emoteSuggestions'));
     this.dock.append(list);
     this.renderList = createRenderer(list, item => this.accept(item));
     (editor.closest('.chat-wysiwyg-input-box') ?? editor).before(this.dock);
@@ -154,6 +153,11 @@ export class EmoteSuggestions {
   }
 
   refresh(): void {
+    const { language, message } = currentLocale;
+    if (this.dock.lang !== language) {
+      this.dock.lang = language;
+      this.list.setAttribute('aria-label', message('emoteSuggestions'));
+    }
     const { editor } = this.options;
     const settings = this.options.settings();
     if (!settings.autocomplete || this.composing || editor !== document.activeElement) return this.close();

@@ -1,4 +1,4 @@
-import { interfaceLanguage, message } from '../shared/i18n';
+import { currentLocale } from '../shared/i18n';
 import { changePreviewSite } from '../settings/preview-sites';
 import type { MessageChanges } from './message-content';
 import { fetchPreviewImage } from './preview-image';
@@ -6,24 +6,26 @@ import { fetchPreviewImage } from './preview-image';
 const maxPixels = 16_000_000;
 const timeoutMs = 8_000;
 
-const actions = {
-  once: {
-    label: message('previewShowOnce'),
+const actions = [
+  {
+    id: 'once',
+    label: 'previewShowOnce',
     path: 'M2.5 12c2.1-4 5.5-6 9.5-6s7.4 2 9.5 6c-2.1 4-5.5 6-9.5 6s-7.4-2-9.5-6Z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
   },
-  remember: {
-    label: message('previewRememberSite'),
+  {
+    id: 'remember',
+    label: 'previewRememberSite',
     path: 'M12 3 20 6v5c0 4.6-2.8 7.8-8 10-5.2-2.2-8-5.4-8-10V6Z M9 12l2 2 4-4',
   },
-};
+] as const;
 
 const notices = {
-  shownOnce: message('previewShownOnce'),
-  remembered: message('previewSiteRemembered'),
-  saveUnconfirmed: message('previewSaveUnconfirmed'),
-};
+  shownOnce: 'previewShownOnce',
+  remembered: 'previewSiteRemembered',
+  saveUnconfirmed: 'previewSaveUnconfirmed',
+} as const;
 
-type PreviewAction = keyof typeof actions;
+type PreviewAction = (typeof actions)[number];
 type PreviewNotice = keyof typeof notices;
 type PreviewPhase = 'waiting' | 'loading' | 'ready' | 'failed';
 
@@ -95,7 +97,7 @@ class LinkPreview {
   private readonly element = span('tcl-preview');
   private readonly image = document.createElement('img');
   private readonly destination = document.createElement('a');
-  private readonly actionButtons = [this.actionButton('once'), this.actionButton('remember')];
+  private readonly actionControls = actions.map(action => ({ action, button: this.actionButton(action) }));
   private readonly renderPreview: RenderPreview;
   private placement?: PreviewPlacement;
   private observer?: IntersectionObserver;
@@ -110,18 +112,15 @@ class LinkPreview {
     private readonly isAllowed: (site: string) => boolean,
     createRenderer: CreatePreviewRenderer,
   ) {
-    this.element.lang = interfaceLanguage;
-    this.image.alt = message('previewImageAlt');
     this.image.decoding = 'async';
     this.image.referrerPolicy = 'no-referrer';
     this.destination.className = 'tcl-chat-link tcl-preview-destination';
     this.destination.href = source.target.href;
     this.destination.target = '_blank';
     this.destination.rel = 'noopener noreferrer';
-    this.destination.textContent = message('previewOpenSite', source.target.host);
     this.renderPreview = createRenderer({
       container: this.element, image: this.image, destination: this.destination,
-      actionButtons: this.actionButtons, imageHost: source.image.host,
+      actionButtons: this.actionControls.map(({ button }) => button), imageHost: source.image.host,
     });
   }
 
@@ -179,18 +178,34 @@ class LinkPreview {
   }
 
   private status(phase: PreviewPhase): string {
+    const { message } = currentLocale;
     if (phase === 'loading') return this.saving && !this.canLoad() ? message('previewSaving') : message('previewLoading');
     if (phase === 'failed') return this.notice === 'remembered' ? message('previewRememberedButUnavailable') : message('previewUnavailable');
-    return this.notice ? notices[this.notice] : '';
+    return this.notice ? message(notices[this.notice]) : '';
+  }
+
+  private refreshLabels(): void {
+    const { language, message } = currentLocale;
+    if (this.element.lang === language) return;
+
+    this.element.lang = language;
+    this.image.alt = message('previewImageAlt');
+    this.destination.textContent = message('previewOpenSite', this.source.target.host);
+    for (const { action, button } of this.actionControls) {
+      const label = message(action.label);
+      button.dataset.tclTooltip = label;
+      button.setAttribute('aria-label', label);
+    }
   }
 
   private refresh(): void {
+    this.refreshLabels();
     const phase = this.phase;
     const { state, placement } = this;
     const replacesSource = placement?.mode === 'preview' && state.kind === 'ready';
     this.element.dataset.tclPhase = phase;
     this.destination.hidden = !replacesSource;
-    for (const button of this.actionButtons) button.disabled = phase !== 'waiting';
+    for (const { button } of this.actionControls) button.disabled = phase !== 'waiting';
     this.renderPreview({ phase, status: this.status(phase) });
 
     if (placement) {
@@ -200,14 +215,11 @@ class LinkPreview {
     }
   }
 
-  private actionButton(action: PreviewAction): HTMLButtonElement {
-    const { label, path } = actions[action];
+  private actionButton({ id, path }: PreviewAction): HTMLButtonElement {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'tcl-preview-action';
-    button.dataset.tclAction = action;
-    button.dataset.tclTooltip = label;
-    button.setAttribute('aria-label', label);
+    button.dataset.tclAction = id;
 
     const namespace = 'http://www.w3.org/2000/svg';
     const icon = document.createElementNS(namespace, 'svg');
@@ -219,7 +231,7 @@ class LinkPreview {
     button.append(icon);
 
     const resetTooltip = () => button.removeAttribute('data-tcl-tooltip-dismissed');
-    button.addEventListener('click', event => this.choose(action, button, event));
+    button.addEventListener('click', event => this.choose(id, button, event));
     button.addEventListener('pointerenter', resetTooltip);
     button.addEventListener('blur', () => {
       resetTooltip();
@@ -238,7 +250,7 @@ class LinkPreview {
     this.touchHint = undefined;
   }
 
-  private choose(action: PreviewAction, button: HTMLButtonElement, event: MouseEvent): void {
+  private choose(action: PreviewAction['id'], button: HTMLButtonElement, event: MouseEvent): void {
     if (!event.isTrusted || !this.placement || !this.element.isConnected || this.saving || this.canLoad()) return;
 
     const touch = event instanceof PointerEvent && event.pointerType === 'touch';

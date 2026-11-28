@@ -1,12 +1,18 @@
 {
-  "interfaceLanguage": {
-    "message": "be"
-  },
   "extensionDescription": {
     "message": "Смайлікі 7TV, перадпрагляд спасылак і налады чата Twitch."
   },
   "settings": {
     "message": "Налады"
+  },
+  "settingsTabGeneral": {
+    "message": "Агульныя"
+  },
+  "settingsLanguage": {
+    "message": "Мова інтэрфейсу"
+  },
+  "settingsBrowserLanguage": {
+    "message": "Як у браўзеры"
   },
   "settingsTabLinks": {
     "message": "Спасылкі"

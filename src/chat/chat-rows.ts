@@ -1,4 +1,4 @@
-import { interfaceLanguage, message } from '../shared/i18n';
+import { currentLocale } from '../shared/i18n';
 import type { Emote } from '../emotes/emotes';
 import type { SettingKey, Settings } from '../settings/settings';
 import { BODY, NATIVE_EMOTE, NATIVE_GIF, NOTICE, ROW, TEXT } from '../twitch/twitch-dom';
@@ -81,24 +81,33 @@ function messageInfo(row: HTMLElement, body: HTMLElement | null, parts: HTMLElem
 function addCopyButton(row: HTMLElement, text: string, changes: MessageChanges): void {
   const action = document.createElement('span');
   action.className = 'tcl-copy-action';
-  action.lang = interfaceLanguage;
-  const label = message('chatCopy');
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'tcl-copy';
-  button.title = label;
-  button.setAttribute('aria-label', label);
   const icon = document.createElement('span');
   icon.className = 'tcl-copy-icon';
   icon.setAttribute('aria-hidden', 'true');
   const status = document.createElement('span');
   status.className = 'tcl-copy-status';
   status.setAttribute('role', 'status');
+  let feedback: 'chatCopied' | 'chatCopyFailed' | undefined;
+
+  function refreshFeedback(): void {
+    const { message } = currentLocale;
+    status.textContent = feedback ? message(feedback) : '';
+    button.title = status.textContent || message('chatCopy');
+  }
+
+  changes.localize(() => {
+    action.lang = currentLocale.language;
+    button.setAttribute('aria-label', currentLocale.message('chatCopy'));
+    refreshFeedback();
+  });
 
   function resetFeedback(): void {
-    button.title = label;
+    feedback = undefined;
     icon.textContent = '';
-    status.textContent = '';
+    refreshFeedback();
   }
 
   button.addEventListener('pointerenter', resetFeedback);
@@ -108,12 +117,12 @@ function addCopyButton(row: HTMLElement, text: string, changes: MessageChanges):
     try {
       await navigator.clipboard.writeText(text);
       icon.textContent = '✓';
-      status.textContent = message('chatCopied');
+      feedback = 'chatCopied';
     } catch {
       icon.textContent = '!';
-      status.textContent = message('chatCopyFailed');
+      feedback = 'chatCopyFailed';
     }
-    button.title = status.textContent;
+    refreshFeedback();
   });
   button.append(icon);
   action.append(button, status);
@@ -130,8 +139,14 @@ function addGifToggle(image: HTMLImageElement, changes: MessageChanges): void {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'tcl-native-gif-toggle';
-  button.textContent = image.alt || message('chatShowGif');
-  if (!image.alt) button.lang = interfaceLanguage;
+  if (image.alt) {
+    button.textContent = image.alt;
+  } else {
+    changes.localize(() => {
+      button.textContent = currentLocale.message('chatShowGif');
+      button.lang = currentLocale.language;
+    });
+  }
   button.setAttribute('aria-expanded', 'false');
   let expanded = false;
   button.addEventListener('click', () => {
@@ -195,6 +210,13 @@ export class ChatRows {
   updatePreviewSites(sites: ReadonlySet<string>): void {
     this.previewSites = sites;
     for (const { previews } of this.rowStates.values()) {
+      previews.sync();
+    }
+  }
+
+  refreshLabels(): void {
+    for (const { changes, previews } of this.rowStates.values()) {
+      changes.refreshLabels();
       previews.sync();
     }
   }

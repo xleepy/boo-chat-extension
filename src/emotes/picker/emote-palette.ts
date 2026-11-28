@@ -1,10 +1,10 @@
-import { interfaceLanguage, message } from '../../shared/i18n';
+import { currentLocale } from '../../shared/i18n';
 import { adoptStyles, html, nothing, render } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import type { EmoteCatalog, EmoteGroup } from '../emote-catalog';
 import { menuStyles } from './emote-menu-styles';
 import { emoteProviderNames, emoteProviders, emoteScopes, emoteSource } from '../emotes';
-import type { EmoteScope, EmoteSelection, EmoteThumbnail } from '../emotes';
+import type { EmoteProvider, EmoteScope, EmoteSelection, EmoteThumbnail } from '../emotes';
 import { pickerIcon } from './picker-icons';
 import { availableRecentEmotes } from '../recent-emotes';
 import type { RecentEmotes } from '../recent-emotes';
@@ -13,9 +13,7 @@ import { twitchEmoteSections } from '../../twitch/twitch-emote-data';
 import type { TwitchEmoteSection, TwitchEmoteSets } from '../../twitch/twitch-emote-data';
 
 const GROUP_PAGE_SIZE = 24;
-const SCOPE_LABELS = { channel: message('emoteChannelTitle'), global: message('emoteGlobalTitle') } satisfies Record<EmoteScope, string>;
-const RECENT_TITLE = message('emoteRecent');
-const TWITCH_LABELS = { recent: RECENT_TITLE, ...SCOPE_LABELS };
+const groupTitleKeys = { channel: 'emoteChannelTitle', global: 'emoteGlobalTitle', recent: 'emoteRecent' } as const;
 const PICKER_PROVIDERS = [...emoteProviders, 'twitch'] as const;
 
 type PickerProvider = (typeof PICKER_PROVIDERS)[number];
@@ -23,15 +21,23 @@ type PickerEmote = EmoteThumbnail & EmoteSelection & { locked?: boolean };
 interface PickerGroup {
   id: EmoteGroup['id'] | `twitch-${TwitchEmoteSection}` | `${PickerProvider}-recent`;
   scope: TwitchEmoteSection;
-  title: string;
+  provider?: EmoteProvider;
+  channelLogin?: string;
   emotes: readonly PickerEmote[];
+}
+
+function groupTitle(group: PickerGroup): string {
+  const { message } = currentLocale;
+  if (!group.provider) return message(groupTitleKeys[group.scope]);
+
+  const scope = group.scope === 'channel' ? group.channelLogin ?? message('emoteChannel') : message('emoteGlobal');
+  return `${emoteProviderNames[group.provider]} · ${scope}`;
 }
 
 function twitchGroups(sets: TwitchEmoteSets): PickerGroup[] {
   return twitchEmoteSections.filter(section => sets[section].length).map(section => ({
     id: `twitch-${section}`,
     scope: section,
-    title: TWITCH_LABELS[section],
     emotes: sets[section].map(({ id, code, locked }) => {
       const base = `https://static-cdn.jtvnw.net/emoticons/v2/${id}`;
       return { code, locked, image: `${base}/default/dark/2.0`, stillImage: `${base}/static/dark/2.0`, width: 28, height: 28 };
@@ -63,7 +69,6 @@ export class EmotePalette {
   constructor(private readonly options: PaletteOptions) {
     this.element.className = 'tcl-emote-menu tcl-owned';
     this.element.id = 'tcl-emote-menu';
-    this.element.lang = interfaceLanguage;
     adoptStyles(this.shadow, [menuStyles]);
   }
 
@@ -76,11 +81,14 @@ export class EmotePalette {
   }
 
   private renderMenu(settings = this.options.settings()): void {
+    const { language } = currentLocale;
+    if (this.element.lang !== language) this.element.lang = language;
     render(this.menuTemplate(settings), this.shadow);
     this.observePageEnds();
   }
 
   private menuTemplate(settings: Settings) {
+    const { message } = currentLocale;
     const twitch = this.provider === 'twitch';
     const scope = this.scope ?? (this.provider === 'betterTTV' ? 'global' : 'channel');
     const needle = this.query.trim().toLowerCase();
@@ -143,7 +151,7 @@ export class EmotePalette {
 
     const visible: PickerGroup[] = groups.filter(group => group.provider === provider && group.scope === scope);
     const recent = availableRecentEmotes(this.options.recentEmotes(), provider, byCode);
-    if (recent.length) visible.unshift({ id: `${provider}-recent`, scope: 'recent', title: RECENT_TITLE, emotes: recent });
+    if (recent.length) visible.unshift({ id: `${provider}-recent`, scope: 'recent', emotes: recent });
     return visible;
   }
 
@@ -155,6 +163,7 @@ export class EmotePalette {
   }
 
   private emptyCatalog(twitch: boolean, needle: string) {
+    const { message } = currentLocale;
     if (twitch && this.twitch?.status === 'failed') {
       return html`
         <p class="empty" role="status">${message('emoteTwitchLoadFailed')}</p>
@@ -179,8 +188,9 @@ export class EmotePalette {
   }
 
   private scopeButton(scope: EmoteScope, selected: boolean) {
+    const { message } = currentLocale;
     return html`
-      <button class="scope" type="button" title=${SCOPE_LABELS[scope]}
+      <button class="scope" type="button" title=${message(groupTitleKeys[scope])}
         aria-controls="tcl-menu-catalog" aria-pressed=${String(selected)} @click=${() => this.selectScope(scope)}>
         ${pickerIcon(scope)} ${scope === 'channel' ? message('emoteChannel') : message('emoteGlobal')}
       </button>
@@ -188,6 +198,7 @@ export class EmotePalette {
   }
 
   private sourceButton(provider: PickerProvider, settings: Settings, selected: boolean) {
+    const { message } = currentLocale;
     const enabled = provider === 'twitch' || settings[provider];
     const name = provider === 'twitch' ? message('emoteTwitch') : emoteProviderNames[provider];
     const label = enabled ? name : message('emoteProviderDisabled', name);
@@ -208,22 +219,23 @@ export class EmotePalette {
 
   private group(group: PickerGroup, animated: boolean) {
     const limit = this.limits.get(group.id) ?? GROUP_PAGE_SIZE;
+    const title = groupTitle(group);
     return html`
-      <section aria-label=${group.title} data-group=${group.id}>
-        <h3>${pickerIcon(group.scope)}${group.title}</h3>
+      <section aria-label=${title} data-group=${group.id}>
+        <h3>${pickerIcon(group.scope)}${title}</h3>
         ${group.emotes.length ? html`
           <div class="grid">
             ${repeat(group.emotes.slice(0, limit), emote => emote.code, emote => this.emote(emote, animated))}
           </div>
           ${group.emotes.length > limit ? html`
             <div class="page-end" data-next-group=${group.id} data-next-offset=${limit} aria-hidden="true"></div>` : nothing}
-        ` : html`<p class="empty">${message('emoteUnavailable')}</p>`}
+        ` : html`<p class="empty">${currentLocale.message('emoteUnavailable')}</p>`}
       </section>
     `;
   }
 
   private emote(emote: PickerEmote, animated: boolean) {
-    const label = emote.locked ? message('emoteLocked', emote.code) : emote.code;
+    const label = emote.locked ? currentLocale.message('emoteLocked', emote.code) : emote.code;
     return html`
       <button class="emote" type="button" title=${label} aria-label=${label} ?disabled=${Boolean(emote.locked)}
         @click=${(event: MouseEvent) => { if (event.isTrusted) this.options.insert(emote); }}>

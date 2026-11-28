@@ -56,6 +56,7 @@ export class MessageChanges {
   private readonly added = new Set<Element>();
   private readonly hidden = new Set<Element>();
   private readonly overlayHosts = new Set<Element>();
+  private readonly labelUpdates = new Set<() => void>();
 
   insertAfter(source: Node, element: HTMLElement): void {
     this.mark(element);
@@ -66,6 +67,15 @@ export class MessageChanges {
     element.classList.add('tcl-owned');
     this.added.add(element);
     return element;
+  }
+
+  localize(updateLabel: () => void): void {
+    updateLabel();
+    this.labelUpdates.add(updateLabel);
+  }
+
+  refreshLabels(): void {
+    for (const updateLabel of this.labelUpdates) updateLabel();
   }
 
   setHidden(element: Element, hidden: boolean): void {
@@ -87,6 +97,7 @@ export class MessageChanges {
     this.added.clear();
     this.hidden.clear();
     this.overlayHosts.clear();
+    this.labelUpdates.clear();
   }
 }
 

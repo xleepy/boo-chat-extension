@@ -8,6 +8,15 @@
   "settings": {
     "message": "Настройки"
   },
+  "settingsTabGeneral": {
+    "message": "Общие"
+  },
+  "settingsLanguage": {
+    "message": "Язык интерфейса"
+  },
+  "settingsBrowserLanguage": {
+    "message": "Как в браузере"
+  },
   "settingsTabLinks": {
     "message": "Ссылки"
   },

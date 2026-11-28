@@ -1,4 +1,4 @@
-import { interfaceLanguage, message } from '../shared/i18n';
+import { currentLocale } from '../shared/i18n';
 import { isRecord } from '../shared/validation';
 import { onTwitchPopover } from '../twitch/twitch-popover';
 
@@ -17,7 +17,7 @@ export function installChatSettingsEntry(openDialog?: (opener: HTMLElement) => v
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'tcl-chat-options tcl-owned';
-      button.lang = interfaceLanguage;
+      button.lang = currentLocale.language;
       button.textContent = chrome.runtime.getManifest().name;
       if (openDialog) button.setAttribute('aria-haspopup', 'dialog');
 
@@ -26,7 +26,8 @@ export function installChatSettingsEntry(openDialog?: (opener: HTMLElement) => v
         try {
           await (openDialog ?? openSettingsPage)(opener);
         } catch {
-          button.textContent = message('settingsOpenFailed');
+          button.lang = currentLocale.language;
+          button.textContent = currentLocale.message('settingsOpenFailed');
         }
       });
       content.append(button);

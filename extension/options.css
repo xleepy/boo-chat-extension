@@ -41,6 +41,7 @@ nav {
   z-index: 1;
   background: var(--surface);
   display: flex;
+  flex-wrap: wrap;
   border-bottom: 1px solid var(--line);
   margin-bottom: 9px;
 }

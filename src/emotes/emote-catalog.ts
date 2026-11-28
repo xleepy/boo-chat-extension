@@ -1,5 +1,4 @@
-import { message } from '../shared/i18n';
-import { emoteProviderNames, emoteProviders, emoteScopes } from './emotes';
+import { emoteProviders, emoteScopes } from './emotes';
 import type { Emote, EmoteProvider, EmoteScope, EmoteSets } from './emotes';
 import type { Settings } from '../settings/settings';
 
@@ -7,7 +6,7 @@ export interface EmoteGroup {
   id: EmoteProviderAndScope;
   provider: EmoteProvider;
   scope: EmoteScope;
-  title: string;
+  channelLogin?: string;
   emotes: readonly Emote[];
 }
 
@@ -32,15 +31,17 @@ export function createEmoteCatalog(
     for (const provider of emoteProviders) {
       if (!settings[provider]) continue;
 
-      const providerName = emoteProviderNames[provider];
-      const title = providerName + ' · ' + (scope === 'channel' ? channelLogin ?? message('emoteChannel') : message('emoteGlobal'));
       const available: Emote[] = [];
       for (const emote of sets[provider][scope].emotes) {
         if ((!emote.listed && !settings.unlistedEmotes) || byCode.has(emote.code)) continue;
         byCode.set(emote.code, emote);
         available.push(emote);
       }
-      groups.push({ id: `${provider}-${scope}`, provider, scope, title, emotes: available });
+      groups.push({
+        id: `${provider}-${scope}`, provider, scope,
+        channelLogin: scope === 'channel' ? channelLogin : undefined,
+        emotes: available,
+      });
     }
   }
   return { byCode, groups };
@@ -56,7 +57,7 @@ export function sameEmoteCatalog(previous: EmoteCatalog, next: EmoteCatalog): bo
   if (previous.groups.length !== next.groups.length) return false;
   return previous.groups.every((group, index) => {
     const other = next.groups[index];
-    return group.id === other.id && group.title === other.title && group.emotes.length === other.emotes.length
+    return group.id === other.id && group.channelLogin === other.channelLogin && group.emotes.length === other.emotes.length
       && group.emotes.every((emote, emoteIndex) => sameEmote(emote, other.emotes[emoteIndex]));
   });
 }
