@@ -70,17 +70,24 @@ export class EmotePalette {
   refresh(): void {
     const settings = this.options.settings();
     if (!this.provider || (this.provider !== 'twitch' && !settings[this.provider])) {
-      this.provider = emoteProviders.find(provider => settings[provider]) ?? 'twitch';
+      this.setProvider(emoteProviders.find(provider => settings[provider]) ?? 'twitch');
     }
+    this.renderMenu(settings);
+  }
 
+  private renderMenu(settings = this.options.settings()): void {
+    render(this.menuTemplate(settings), this.shadow);
+    this.observePageEnds();
+  }
+
+  private menuTemplate(settings: Settings) {
     const twitch = this.provider === 'twitch';
-    if (twitch && !this.twitch) void this.loadTwitch();
     const scope = this.scope ?? (this.provider === 'betterTTV' ? 'global' : 'channel');
     const needle = this.query.trim().toLowerCase();
     const groups = this.visibleGroups(needle, scope);
     const searchLabel = twitch ? message('emoteSearchTwitch') : message('emoteSearch');
 
-    render(html`
+    return html`
       <div class="menu" role="dialog" aria-label=${message('emoteMenu')} @keydown=${this.onKey}>
         <header>
           <label class="search">
@@ -106,13 +113,12 @@ export class EmotePalette {
           </div>
         </div>
       </div>
-    `, this.shadow);
-    this.observePageEnds();
+    `;
   }
 
   showChannelAvatar(url: string): void {
     this.channelAvatar = url;
-    this.refresh();
+    this.renderMenu();
   }
 
   focusSearch(): void {
@@ -169,7 +175,7 @@ export class EmotePalette {
     } catch {
       this.twitch = { status: 'failed' };
     }
-    if (this.element.isConnected && this.provider === 'twitch') this.refresh();
+    if (this.element.isConnected && this.provider === 'twitch') this.renderMenu();
   }
 
   private scopeButton(scope: EmoteScope, selected: boolean) {
@@ -228,8 +234,13 @@ export class EmotePalette {
     `;
   }
 
-  private selectProvider(provider: PickerProvider): void {
+  private setProvider(provider: PickerProvider): void {
     this.provider = provider;
+    if (provider === 'twitch' && !this.twitch) void this.loadTwitch();
+  }
+
+  private selectProvider(provider: PickerProvider): void {
+    this.setProvider(provider);
     this.setQuery('');
   }
 
@@ -242,7 +253,7 @@ export class EmotePalette {
   private setQuery(query: string): void {
     this.query = query;
     this.limits.clear();
-    this.refresh();
+    this.renderMenu();
     this.shadow.querySelector('.catalog')?.scrollTo(0, 0);
   }
 
@@ -263,7 +274,7 @@ export class EmotePalette {
         this.limits.set(group, limit + GROUP_PAGE_SIZE);
         didAppend = true;
       }
-      if (didAppend) this.refresh();
+      if (didAppend) this.renderMenu();
     }, { root: catalog, rootMargin: '0px 0px 72px' });
 
     // Re-observing also fills a viewport in which the next page end is already visible.
@@ -276,7 +287,7 @@ export class EmotePalette {
     const image = event.currentTarget;
     if (image instanceof HTMLImageElement && image.src === this.channelAvatar) {
       this.channelAvatar = undefined;
-      this.refresh();
+      this.renderMenu();
     }
   };
 
@@ -293,8 +304,9 @@ export class EmotePalette {
   };
 
   private readonly retryTwitch = () => {
-    this.twitch = undefined;
-    this.refresh();
+    if (this.provider !== 'twitch' || this.twitch?.status !== 'failed') return;
+    void this.loadTwitch();
+    this.renderMenu();
     this.focusSearch();
   };
 }
