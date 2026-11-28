@@ -1,0 +1,4 @@
+node_modules/
+extension/generated/
+.extension-check.*/
+/.review-artifacts/

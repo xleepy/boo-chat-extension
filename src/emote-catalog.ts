@@ -1,0 +1,60 @@
+import { emoteProviders, emoteScopes } from './emotes';
+import type { Emote, EmoteProvider, EmoteScope, EmoteSets } from './emotes';
+import type { Settings } from './settings';
+
+export interface EmoteGroup {
+  id: EmoteProviderAndScope;
+  provider: EmoteProvider;
+  scope: EmoteScope;
+  title: string;
+  emotes: readonly Emote[];
+}
+
+type EmoteProviderAndScope = `${EmoteProvider}-${EmoteScope}`;
+
+export interface EmoteCatalog {
+  byCode: ReadonlyMap<string, Emote>;
+  groups: readonly EmoteGroup[];
+}
+
+export function createEmoteCatalog(
+  channelLogin: string | undefined,
+  sets: EmoteSets<{ emotes: readonly Emote[] }>,
+  settings: Pick<Settings, EmoteProvider | 'unlistedEmotes'>,
+): EmoteCatalog {
+  const byCode = new Map<string, Emote>();
+  const groups: EmoteGroup[] = [];
+
+  // Channel aliases take priority over globals, with 7TV first within each scope.
+  for (const scope of emoteScopes) {
+    for (const provider of emoteProviders) {
+      if (!settings[provider]) continue;
+
+      const providerName = provider === 'sevenTV' ? '7TV' : 'BetterTTV';
+      const title = providerName + ' · ' + (scope === 'channel' ? channelLogin ?? 'Канал' : 'Глобальные');
+      const available: Emote[] = [];
+      for (const emote of sets[provider][scope].emotes) {
+        if ((!emote.listed && !settings.unlistedEmotes) || byCode.has(emote.code)) continue;
+        byCode.set(emote.code, emote);
+        available.push(emote);
+      }
+      groups.push({ id: `${provider}-${scope}`, provider, scope, title, emotes: available });
+    }
+  }
+  return { byCode, groups };
+}
+
+function sameEmote(first: Emote, second: Emote): boolean {
+  return first.code === second.code && first.id === second.id && first.page === second.page
+    && first.image === second.image && first.stillImage === second.stillImage
+    && first.width === second.width && first.height === second.height && first.overlay === second.overlay;
+}
+
+export function sameEmoteCatalog(previous: EmoteCatalog, next: EmoteCatalog): boolean {
+  if (previous.groups.length !== next.groups.length) return false;
+  return previous.groups.every((group, index) => {
+    const other = next.groups[index];
+    return group.id === other.id && group.title === other.title && group.emotes.length === other.emotes.length
+      && group.emotes.every((emote, emoteIndex) => sameEmote(emote, other.emotes[emoteIndex]));
+  });
+}

@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "Twitch 7TV Lite",
+  "version": "0.1.0",
+  "description": "Смайлы 7TV, превью ссылок и настройки чата Twitch.",
+  "minimum_chrome_version": "111",
+  "permissions": ["storage"],
+  "host_permissions": ["https://api.7tv.app/*", "https://api.betterttv.net/*"],
+  "background": {
+    "service_worker": "generated/worker.js"
+  },
+  "action": {
+    "default_title": "Twitch 7TV Lite",
+    "default_popup": "options.html"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.twitch.tv/*"],
+      "js": ["generated/twitch-channel.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://www.twitch.tv/*"],
+      "js": ["generated/chat.js"],
+      "css": ["chat.css"],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ]
+}
