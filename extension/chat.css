@@ -461,7 +461,19 @@
   background: var(--color-background-button-secondary-hover, #524861);
 }
 .tcl-palette-emote[aria-selected="true"] { box-shadow: inset 0 -2px currentColor; }
-.tcl-replaced-suggestions, .tcl-replaced-suggestions * {
+/* Hide the native tray frame while its only interactive content is the suggestion list. */
+.tcl-emote-suggestions-active :is(.autocomplete-match-list, [data-a-target="chat-input-autocomplete"], .chat-autocomplete-list, .chat-autocomplete),
+.tcl-emote-suggestions-active :is(.autocomplete-match-list, [data-a-target="chat-input-autocomplete"], .chat-autocomplete-list, .chat-autocomplete) *,
+.tcl-emote-suggestions-active .chat-input-tray__open--web-nonpersistent:has(
+  :is(.autocomplete-match-list, [data-a-target="chat-input-autocomplete"], .chat-autocomplete-list, .chat-autocomplete)
+):not(:has(
+  .tcl-composer,
+  :is(button, a[href], input, select, textarea, [role="button"], [contenteditable="true"]):not(
+    :is(.autocomplete-match-list, [data-a-target="chat-input-autocomplete"], .chat-autocomplete-list, .chat-autocomplete) *,
+    [hidden],
+    [hidden] *
+  )
+)) {
   visibility: hidden !important;
   pointer-events: none !important;
 }
