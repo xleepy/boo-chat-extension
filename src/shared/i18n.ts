@@ -1,25 +1,27 @@
-import type english from '../../extension/_locales/en/messages.json';
+import english from '../../extension/_locales/en/messages.json';
+import russian from '../../extension/_locales/ru/messages.json';
+import ukrainian from '../../extension/_locales/uk/messages.json';
+import type { InterfaceLanguage, LanguagePreference } from '../settings/settings';
 import belarusian from './locales/be.json';
 
-export type MessageKey = keyof typeof english;
+export type MessageKey = Exclude<keyof typeof english, 'interfaceLanguage'>;
+export type Translate = (key: MessageKey, substitutions?: string | string[]) => string;
 
 interface CatalogMessage {
   message: string;
   placeholders?: Record<string, { content: string }>;
 }
 
-const belarusianCatalog: Record<MessageKey, CatalogMessage> = belarusian;
+const catalogs: Record<InterfaceLanguage, Record<MessageKey, CatalogMessage>> = {
+  en: english, ru: russian, uk: ukrainian, be: belarusian,
+};
+
+const chromeLanguage = chrome.i18n.getMessage('interfaceLanguage');
 // Chrome offers Belarusian as a preferred language for sites.
-const prefersBelarusian = /^be(?:-|$)/i.test(navigator.language);
+const browserLanguage = /^be(?:-|$)/i.test(navigator.language) ? 'be'
+  : Object.hasOwn(catalogs, chromeLanguage) ? chromeLanguage as InterfaceLanguage : 'en';
 
-export const interfaceLanguage = prefersBelarusian
-  ? belarusian.interfaceLanguage.message
-  : chrome.i18n.getMessage('interfaceLanguage');
-
-export function message(key: MessageKey, substitutions?: string | string[]): string {
-  if (!prefersBelarusian) return chrome.i18n.getMessage(key, substitutions);
-
-  const { message: text, placeholders } = belarusianCatalog[key];
+function format({ message: text, placeholders }: CatalogMessage, substitutions?: string | string[]): string {
   if (!placeholders) return text;
 
   const values = typeof substitutions === 'string' ? [substitutions] : substitutions;
@@ -27,4 +29,19 @@ export function message(key: MessageKey, substitutions?: string | string[]): str
     const parameter = placeholders[name.toLowerCase()];
     return parameter ? values?.[Number(parameter.content.slice(1)) - 1] ?? '' : match;
   });
+}
+
+export function getLocale(preference: LanguagePreference): { language: InterfaceLanguage; message: Translate } {
+  const language = preference === 'auto' ? browserLanguage : preference;
+  const catalog = catalogs[language];
+  return { language, message: (key, substitutions) => format(catalog[key], substitutions) };
+}
+
+export let currentLocale = getLocale('auto');
+
+export function setInterfaceLanguage(preference: LanguagePreference): boolean {
+  const next = getLocale(preference);
+  if (next.language === currentLocale.language) return false;
+  currentLocale = next;
+  return true;
 }

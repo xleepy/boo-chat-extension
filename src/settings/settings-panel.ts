@@ -1,26 +1,27 @@
-import { message } from '../shared/i18n';
 import { render } from 'lit';
+import { getLocale } from '../shared/i18n';
 import { inputValue, settingsPanelTemplate, settingsTabs } from './settings-form';
 import type { SettingsTab } from './settings-form';
 import { changePreviewSite, watchPreviewSites } from './preview-sites';
-import { defaults, normalizeSettings, readSettings, saveSettings, watchSettings } from './settings';
+import { defaults, normalizeSettings, saveSettings, watchSettings } from './settings';
 import type { SettingKey, Settings } from './settings';
 
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
 const notices = {
-  saved: message('settingsSaved'),
-  invalid: message('settingsInvalidValue'),
-  saveFailed: message('settingsSaveFailed'),
-  forgetFailed: message('settingsForgetFailed'),
-  unavailable: message('settingsUnavailable'),
-};
+  saved: 'settingsSaved',
+  invalid: 'settingsInvalidValue',
+  saveFailed: 'settingsSaveFailed',
+  forgetFailed: 'settingsForgetFailed',
+  unavailable: 'settingsUnavailable',
+} as const;
 
 type Notice = keyof typeof notices;
 
 interface PanelOptions {
   signal?: AbortSignal;
   dismiss?: () => void;
+  languageRoot?: HTMLElement;
 }
 
 function readControl(control: Control): Settings[SettingKey] {
@@ -39,12 +40,11 @@ function writeControl(control: Control, key: SettingKey, value: Settings[Setting
   }
 }
 
-export function mountSettingsPanel(container: HTMLElement, { signal, dismiss }: PanelOptions = {}): void {
+export function mountSettingsPanel(container: HTMLElement, { signal, dismiss, languageRoot = container }: PanelOptions = {}): void {
   if (signal?.aborted) return;
 
   let settings = defaults;
   let ready = false;
-  const initialChanges: Partial<Settings> = {};
   let tab: SettingsTab = 'emotes';
   let previewSites: readonly string[] = [];
   let notice: Notice | undefined;
@@ -53,8 +53,10 @@ export function mountSettingsPanel(container: HTMLElement, { signal, dismiss }: 
   const controlWrites = new WeakMap<Control, number>();
 
   function refresh(): void {
+    const { language, message } = getLocale(settings.language);
+    if (languageRoot.lang !== language) languageRoot.lang = language;
     render(settingsPanelTemplate({
-      settings, tab, disabled: !ready, status: notice ? notices[notice] : '', previewSites,
+      settings, tab, disabled: !ready, message, status: notice ? message(notices[notice]) : '', previewSites,
       selectTab, onTabKey, onChange, forgetSite, dismiss,
     }), container);
   }
@@ -134,11 +136,7 @@ export function mountSettingsPanel(container: HTMLElement, { signal, dismiss }: 
   }
 
   refresh();
-  const unwatchSettings = watchSettings(patch => {
-    if (!ready) {
-      Object.assign(initialChanges, patch);
-      return;
-    }
+  const { initial, stop } = watchSettings(patch => {
     settings = { ...settings, ...patch };
     refresh();
   });
@@ -153,14 +151,14 @@ export function mountSettingsPanel(container: HTMLElement, { signal, dismiss }: 
     }
   });
   signal?.addEventListener('abort', () => {
-    unwatchSettings();
+    stop();
     unwatchSites();
     window.clearTimeout(noticeTimeout);
   }, { once: true });
 
-  void readSettings().then(saved => {
+  void initial.then(saved => {
     if (signal?.aborted) return;
-    settings = { ...saved, ...initialChanges };
+    settings = saved;
     ready = true;
     refresh();
   }).catch(() => showStatus('unavailable'));

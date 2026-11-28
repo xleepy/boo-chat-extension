@@ -1,6 +1,17 @@
 import { isRecord } from '../shared/validation';
 
+export const languageNames = {
+  en: 'English',
+  ru: 'Русский',
+  uk: 'Українська',
+  be: 'Беларуская',
+} as const;
+
+export type InterfaceLanguage = keyof typeof languageNames;
+export type LanguagePreference = 'auto' | InterfaceLanguage;
+
 export const defaults = {
+  language: 'auto' as LanguagePreference,
   sevenTV: true,
   betterTTV: false,
   animatedEmotes: true,
@@ -59,6 +70,7 @@ export const ranges = {
 } satisfies Partial<Record<SettingKey, [number, number]>>;
 
 const choices = {
+  language: ['auto', ...Object.keys(languageNames)],
   mediaMode: ['links', 'both', 'preview', 'hide'],
   chatSide: ['left', 'right'],
   deletedMode: ['twitch', 'show', 'highlight', 'hide'],
@@ -92,18 +104,32 @@ export function normalizeSettings(value: unknown): Partial<Settings> {
   return Object.fromEntries(accepted);
 }
 
-export async function readSettings(): Promise<Settings> {
-  return { ...defaults, ...normalizeSettings(await chrome.storage.local.get(settingKeys)) };
-}
-
-export function watchSettings(onChange: (settings: Partial<Settings>) => void): () => void {
+export function watchSettings(onChange: (settings: Partial<Settings>) => void): {
+  initial: Promise<Settings>;
+  stop: () => void;
+} {
+  // Apply any changes received during the read before rendering the initial settings.
+  let initialChanges: Partial<Settings> | undefined = {};
   const listener = (changes: Record<string, chrome.storage.StorageChange>) => {
     const patch = Object.fromEntries(settingKeys.filter(key => key in changes)
       .map(key => [key, changes[key].newValue ?? defaults[key]]));
-    if (Object.keys(patch).length) onChange(normalizeSettings(patch));
+    if (!Object.keys(patch).length) return;
+
+    const settings = normalizeSettings(patch);
+    if (initialChanges) Object.assign(initialChanges, settings);
+    else onChange(settings);
   };
   chrome.storage.local.onChanged.addListener(listener);
-  return () => chrome.storage.local.onChanged.removeListener(listener);
+  const stop = () => chrome.storage.local.onChanged.removeListener(listener);
+  const initial = chrome.storage.local.get(settingKeys).then(stored => {
+    const settings = { ...defaults, ...normalizeSettings(stored), ...initialChanges };
+    initialChanges = undefined;
+    return settings;
+  }, error => {
+    stop();
+    throw error;
+  });
+  return { initial, stop };
 }
 
 export async function saveSettings(settings: Partial<Settings>): Promise<void> {

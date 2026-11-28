@@ -1,22 +1,23 @@
-import { message } from '../shared/i18n';
 import { html, nothing } from 'lit';
 import type { TemplateResult } from 'lit';
+import type { Translate } from '../shared/i18n';
 import { emotePreferences } from './emote-preferences';
 import { previewSiteList } from './preview-site-list';
-import { ranges } from './settings';
+import { languageNames, ranges } from './settings';
 import type { SettingKey, Settings } from './settings';
 
 const manifest = chrome.runtime.getManifest();
-const tabLabels = {
-  emotes: '7TV',
-  media: message('settingsTabLinks'),
-  chat: message('settingsTabChat'),
-  filters: message('settingsTabFilters'),
-  about: message('settingsTabAbout'),
-};
+const tabLabelKeys = {
+  general: 'settingsTabGeneral',
+  emotes: undefined,
+  media: 'settingsTabLinks',
+  chat: 'settingsTabChat',
+  filters: 'settingsTabFilters',
+  about: 'settingsTabAbout',
+} as const;
 
-export type SettingsTab = keyof typeof tabLabels;
-export const settingsTabs = Object.keys(tabLabels) as SettingsTab[];
+export type SettingsTab = keyof typeof tabLabelKeys;
+export const settingsTabs = Object.keys(tabLabelKeys) as SettingsTab[];
 
 type CheckboxSetting = {
   [Key in SettingKey]: Settings[Key] extends boolean ? Key : never;
@@ -25,6 +26,7 @@ type CheckboxSetting = {
 interface Fields {
   settings: Settings;
   disabled: boolean;
+  message: Translate;
 }
 
 interface SettingsView extends Fields {
@@ -66,26 +68,37 @@ function color({ settings, disabled }: Fields, label: string, name: 'stripeColor
 function select(
   { settings, disabled }: Fields,
   label: string,
-  name: 'mediaMode' | 'chatSide' | 'deletedMode',
+  name: 'language' | 'mediaMode' | 'chatSide' | 'deletedMode',
   options: Record<string, string>,
   stacked = false,
 ): TemplateResult {
   return field(label, html`
     <select name=${name} ?disabled=${disabled}>
       ${Object.entries(options).map(([value, text]) => html`
-        <option value=${value} .selected=${settings[name] === value}>${text}</option>
+        <option value=${value} lang=${name === 'language' && value !== 'auto' ? value : nothing}
+          .selected=${settings[name] === value}>${text}</option>
       `)}
     </select>
   `, stacked);
 }
 
+function generalFields(state: Fields): TemplateResult {
+  const { message } = state;
+  return select(state, message('settingsLanguage'), 'language', {
+    auto: message('settingsBrowserLanguage'),
+    ...languageNames,
+  });
+}
+
 function emoteFields(state: Fields): TemplateResult[] {
+  const { message } = state;
   return emotePreferences.map(preference => 'step' in preference
     ? number(state, message(preference.labelKey), preference.key, preference.step)
     : checkbox(state, message(preference.labelKey), preference.key));
 }
 
 function mediaFields(state: Fields): TemplateResult[] {
+  const { message } = state;
   return [
     select(state, message('settingsMediaMode'), 'mediaMode', {
       both: message('settingsMediaBoth'), links: message('settingsMediaLinks'), preview: message('settingsMediaPreview'), hide: message('settingsMediaHide'),
@@ -99,7 +112,7 @@ function mediaFields(state: Fields): TemplateResult[] {
 }
 
 function chatFields(state: Fields): TemplateResult {
-  const { settings, disabled } = state;
+  const { settings, disabled, message } = state;
   return html`
     <fieldset>
       <legend>${message('settingsAppearance')}</legend>
@@ -133,7 +146,7 @@ function chatFields(state: Fields): TemplateResult {
   `;
 }
 
-function filterHelp(): (TemplateResult | string)[] {
+function filterHelp(message: Translate): (TemplateResult | string)[] {
   const examples = new Map([
     ['{username}', message('settingsFilterUsername')],
     ['{badge}', message('settingsFilterBadge')],
@@ -147,13 +160,13 @@ function filterHelp(): (TemplateResult | string)[] {
 }
 
 function filterFields(state: Fields): TemplateResult {
-  const { settings, disabled } = state;
+  const { settings, disabled, message } = state;
   const rules = (name: 'hideRules' | 'highlightRules') => html`
     <textarea name=${name} rows="4" maxlength="12000" aria-describedby="filter-help"
       .value=${settings[name]} ?disabled=${disabled}></textarea>
   `;
   return html`
-    <p id="filter-help">${filterHelp()}</p>
+    <p id="filter-help">${filterHelp(message)}</p>
     ${field(message('settingsHideRules'), rules('hideRules'), true)}
     ${field(message('settingsHighlightRules'), rules('highlightRules'), true)}
     ${color(state, message('settingsHighlightColor'), 'highlightColor')}
@@ -161,7 +174,7 @@ function filterFields(state: Fields): TemplateResult {
   `;
 }
 
-function aboutProject(): TemplateResult {
+function aboutProject(message: Translate): TemplateResult {
   const { icons, version } = manifest;
   const icon = icons?.['128'];
   return html`
@@ -182,12 +195,14 @@ function onSubmit(event: SubmitEvent): void {
 }
 
 export function settingsPanelTemplate(view: SettingsView): TemplateResult {
+  const { message } = view;
   const fields = {
+    general: generalFields(view),
     emotes: emoteFields(view),
-    media: html`${mediaFields(view)}${previewSiteList(view.previewSites, view.forgetSite)}`,
+    media: html`${mediaFields(view)}${previewSiteList(view.previewSites, view.forgetSite, message)}`,
     chat: chatFields(view),
     filters: filterFields(view),
-    about: aboutProject(),
+    about: aboutProject(message),
   };
 
   return html`
@@ -200,11 +215,16 @@ export function settingsPanelTemplate(view: SettingsView): TemplateResult {
         ` : nothing}
       </header>
       <nav role="tablist" aria-label=${message('settings')}>
-        ${settingsTabs.map(tab => html`
-          <button id=${'tab-' + tab} type="button" role="tab" aria-controls=${tab}
-            aria-selected=${String(tab === view.tab)} tabindex=${tab === view.tab ? 0 : -1}
-            @click=${() => view.selectTab(tab)} @keydown=${(event: KeyboardEvent) => view.onTabKey(tab, event)}>${tabLabels[tab]}</button>
-        `)}
+        ${settingsTabs.map(tab => {
+          const label = tabLabelKeys[tab];
+          return html`
+            <button id=${'tab-' + tab} type="button" role="tab" aria-controls=${tab}
+              aria-selected=${String(tab === view.tab)} tabindex=${tab === view.tab ? 0 : -1}
+              @click=${() => view.selectTab(tab)} @keydown=${(event: KeyboardEvent) => view.onTabKey(tab, event)}>
+              ${label ? message(label) : '7TV'}
+            </button>
+          `;
+        })}
       </nav>
       <form @change=${view.onChange} @submit=${onSubmit}>
         ${settingsTabs.map(tab => html`

@@ -1,4 +1,4 @@
-import { interfaceLanguage, message } from '../shared/i18n';
+import { currentLocale } from '../shared/i18n';
 import type { Emote } from '../emotes/emotes';
 import type { SettingKey, Settings } from '../settings/settings';
 import { BODY, NATIVE_EMOTE, NATIVE_GIF, NOTICE, ROW, TEXT } from '../twitch/twitch-dom';
@@ -79,9 +79,10 @@ function messageInfo(row: HTMLElement, body: HTMLElement | null, parts: HTMLElem
 }
 
 function addCopyButton(row: HTMLElement, text: string, changes: MessageChanges): void {
+  const { language, message } = currentLocale;
   const action = document.createElement('span');
   action.className = 'tcl-copy-action';
-  action.lang = interfaceLanguage;
+  action.lang = language;
   const label = message('chatCopy');
   const button = document.createElement('button');
   button.type = 'button';
@@ -130,8 +131,8 @@ function addGifToggle(image: HTMLImageElement, changes: MessageChanges): void {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'tcl-native-gif-toggle';
-  button.textContent = image.alt || message('chatShowGif');
-  if (!image.alt) button.lang = interfaceLanguage;
+  button.textContent = image.alt || currentLocale.message('chatShowGif');
+  if (!image.alt) button.lang = currentLocale.language;
   button.setAttribute('aria-expanded', 'false');
   let expanded = false;
   button.addEventListener('click', () => {

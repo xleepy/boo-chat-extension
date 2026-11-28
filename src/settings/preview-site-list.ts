@@ -1,9 +1,9 @@
-import { message } from '../shared/i18n';
 import { html } from 'lit';
 import type { TemplateResult } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
+import type { Translate } from '../shared/i18n';
 
-export function previewSiteList(sites: readonly string[], forgetSite: (site: string) => void): TemplateResult {
+export function previewSiteList(sites: readonly string[], forgetSite: (site: string) => void, message: Translate): TemplateResult {
   return html`
     <fieldset>
       <legend>${message('settingsPreviewSites')}</legend>

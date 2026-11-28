@@ -1,4 +1,3 @@
-import { interfaceLanguage } from '../shared/i18n';
 import { html, render } from 'lit';
 import styles from '../../extension/options.css';
 import { mountSettingsPanel } from './settings-panel';
@@ -20,7 +19,6 @@ export function openSettingsDialog(opener: HTMLElement): void {
   const lifetime = new AbortController();
   const host = document.createElement('div');
   host.className = 'tcl-settings-host tcl-owned';
-  host.lang = interfaceLanguage;
   if (document.documentElement.classList.contains('tw-root--theme-dark')) host.dataset.theme = 'dark';
   if (document.documentElement.classList.contains('tw-root--theme-light')) host.dataset.theme = 'light';
   const shadow = host.attachShadow({ mode: 'closed' });

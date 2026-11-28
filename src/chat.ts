@@ -7,8 +7,9 @@ import { installChatSettingsEntry } from './settings/chat-settings';
 import { emoteSettingKeys } from './settings/emote-preferences';
 import { readLegacySettings } from './settings/legacy-settings';
 import { watchPreviewSites } from './settings/preview-sites';
-import { defaults, readSettings, watchSettings } from './settings/settings';
+import { defaults, watchSettings } from './settings/settings';
 import type { Settings, SettingKey } from './settings/settings';
+import { setInterfaceLanguage } from './shared/i18n';
 import { CHAT_ROOT, EDITOR, ROW, chatRoute } from './twitch/twitch-dom';
 import type { ChatRoute } from './twitch/twitch-dom';
 
@@ -42,8 +43,8 @@ class Chat {
   }
 
   async start(): Promise<void> {
-    this.updateSettings(await readSettings());
-    watchSettings(patch => this.updateSettings(patch));
+    const { initial } = watchSettings(patch => this.updateSettings(patch));
+    this.updateSettings(await initial);
     watchPreviewSites(sites => this.rows.updatePreviewSites(sites));
 
     this.syncRoot();
@@ -95,13 +96,15 @@ class Chat {
 
   private updateSettings(patch: Partial<Settings>): void {
     this.settings = { ...this.settings, ...patch };
+    const languageChanged = patch.language !== undefined && setInterfaceLanguage(patch.language);
     applyAppearance(this.settings);
     this.rows.updateSettings(patch);
+    if (languageChanged) this.rows.invalidate();
     if ('autoClaimBonus' in patch) this.points.mount(this.root, this.settings.autoClaimBonus);
 
     const catalogChanged = this.catalog.updateSettings(this.settings);
     const keys = Object.keys(patch) as SettingKey[];
-    if (!catalogChanged && keys.some(key => emoteSettingKeys.has(key))) this.composer.refresh();
+    if (!catalogChanged && (languageChanged || keys.some(key => emoteSettingKeys.has(key)))) this.composer.refresh();
   }
 
   private onChatChange(records: MutationRecord[]): void {
