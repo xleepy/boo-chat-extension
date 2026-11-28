@@ -149,15 +149,22 @@ export class EmoteComposer {
   mount(root: HTMLElement | undefined): void {
     const editor = root?.querySelector<HTMLElement>(EDITOR);
     const rootChanged = this.root !== root;
-    if (rootChanged) this.connectRoot(root);
-    else if (root) this.menu.closeIfOpenerRemoved(root);
-    if (!rootChanged && this.editor === editor && (!editor || this.suggestions?.isConnected)) return;
+    if (rootChanged) {
+      this.connectRoot(root);
+    } else if (root) {
+      this.menu.closeIfOpenerRemoved(root);
+    }
+    if (!rootChanged && this.editor === editor && (!editor || this.suggestions?.isConnected)) {
+      return;
+    }
 
     this.events?.abort();
     this.suggestions = undefined;
     this.editor = undefined;
     this.menuCaret = undefined;
-    if (!editor || !root || !editor.parentElement) return;
+    if (!editor || !root || !editor.parentElement) {
+      return;
+    }
 
     this.editor = editor;
     this.events = new AbortController();

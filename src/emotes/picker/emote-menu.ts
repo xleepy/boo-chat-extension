@@ -55,20 +55,17 @@ export class EmoteMenu {
 
   connect(root: HTMLElement, signal: AbortSignal): void {
     root.addEventListener('click', event => {
-      if (!paletteClass || !event.isTrusted || !this.settings().emoteMenu || !(event.target instanceof Element)) return;
-      const opener = event.target.closest<HTMLButtonElement>(EMOTE_PICKER_BUTTON);
-      if (!opener || opener.disabled) return;
-      if (visibleTwitchPicker(root)) return;
-
-      if (this.menu?.opener === opener) this.close(true);
-      else {
-        try {
-          this.open(root, opener, paletteClass);
-        } catch {
-          this.close();
-          return;
-        }
+      if (!paletteClass || !event.isTrusted || !this.settings().emoteMenu || !(event.target instanceof Element)) {
+        return;
       }
+      const opener = event.target.closest<HTMLButtonElement>(EMOTE_PICKER_BUTTON);
+      if (!opener || opener.disabled || visibleTwitchPicker(root)) {
+        return;
+      }
+      if (!this.toggle(root, opener, paletteClass)) {
+        return;
+      }
+
       event.preventDefault();
       event.stopPropagation();
     }, { capture: true, signal });
@@ -76,13 +73,36 @@ export class EmoteMenu {
   }
 
   closeIfOpenerRemoved(root: HTMLElement): void {
-    if (this.menu && !root.contains(this.menu.opener)) this.close();
+    if (this.menu && !root.contains(this.menu.opener)) {
+      this.close();
+    }
   }
 
   refresh(): void {
-    if (!this.menu) return;
-    if (!this.settings().emoteMenu || !this.menu.opener.isConnected) this.close();
-    else this.menu.palette.refresh();
+    const menu = this.menu;
+    if (!menu) {
+      return;
+    }
+    if (!this.settings().emoteMenu || !menu.opener.isConnected) {
+      this.close();
+      return;
+    }
+    menu.palette.refresh();
+  }
+
+  private toggle(root: HTMLElement, opener: HTMLButtonElement, Palette: typeof EmotePalette): boolean {
+    if (this.menu?.opener === opener) {
+      this.close(true);
+      return true;
+    }
+
+    try {
+      this.open(root, opener, Palette);
+      return true;
+    } catch {
+      this.close();
+      return false;
+    }
   }
 
   private open(root: HTMLElement, opener: HTMLButtonElement, Palette: typeof EmotePalette): void {
@@ -101,12 +121,17 @@ export class EmoteMenu {
         try {
           return await loadTwitchEmoteSets(root, opener, events.signal);
         } finally {
-          if (!events.signal.aborted) opener.setAttribute('aria-expanded', 'true');
+          if (!events.signal.aborted) {
+            opener.setAttribute('aria-expanded', 'true');
+          }
         }
       },
       openNativeTwitch: () => {
         this.close(true);
-        if (opener.isConnected && !visibleTwitchPicker(root)) opener.click();
+        if (!opener.isConnected || visibleTwitchPicker(root)) {
+          return;
+        }
+        opener.click();
       },
     });
     const menu: OpenMenu = {
@@ -127,18 +152,29 @@ export class EmoteMenu {
 
     const { signal } = menu.events;
     const dismissOutside = (event: Event) => {
-      if (event.target instanceof Node && !opener.contains(event.target) && !palette.element.contains(event.target)) this.close();
+      const { target } = event;
+      if (!(target instanceof Node) || opener.contains(target) || palette.element.contains(target)) {
+        return;
+      }
+      this.close();
     };
     document.addEventListener('pointerdown', dismissOutside, { capture: true, signal });
     document.addEventListener('focusin', dismissOutside, { signal });
     document.addEventListener('fullscreenchange', () => this.close(), { signal });
     const schedulePlacement = (event: Event) => {
-      if (event.target instanceof Node && palette.element.contains(event.target)) return;
-      if (menu.placementFrame) return;
+      if (event.target instanceof Node && palette.element.contains(event.target)) {
+        return;
+      }
+      if (menu.placementFrame) {
+        return;
+      }
       menu.placementFrame = requestAnimationFrame(() => {
         menu.placementFrame = 0;
-        if (!opener.isConnected) this.close();
-        else placeMenu(menu);
+        if (!opener.isConnected) {
+          this.close();
+          return;
+        }
+        placeMenu(menu);
       });
     };
     window.addEventListener('resize', schedulePlacement, { passive: true, signal });
@@ -147,7 +183,9 @@ export class EmoteMenu {
 
   private close(focusOpener = false): void {
     const menu = this.menu;
-    if (!menu) return;
+    if (!menu) {
+      return;
+    }
     this.menu = undefined;
     const { opener, attributes, palette, events, placementFrame } = menu;
     events.abort();
@@ -155,9 +193,14 @@ export class EmoteMenu {
     palette.disconnect();
     palette.element.remove();
     for (const [name, value] of Object.entries(attributes)) {
-      if (value === null) opener.removeAttribute(name);
-      else opener.setAttribute(name, value);
+      if (value === null) {
+        opener.removeAttribute(name);
+        continue;
+      }
+      opener.setAttribute(name, value);
     }
-    if (focusOpener && opener.isConnected) opener.focus({ preventScroll: true });
+    if (focusOpener && opener.isConnected) {
+      opener.focus({ preventScroll: true });
+    }
   }
 }

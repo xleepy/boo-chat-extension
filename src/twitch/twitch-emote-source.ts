@@ -25,7 +25,9 @@ export async function loadTwitchEmoteSets(
   for (;;) {
     signal.throwIfAborted();
     const pending = pendingReads.get(root);
-    if (!pending) break;
+    if (!pending) {
+      break;
+    }
     await pending.catch(() => {});
   }
 
@@ -35,12 +37,16 @@ export async function loadTwitchEmoteSets(
 }
 
 async function readFromChat(root: HTMLElement, opener: HTMLButtonElement): Promise<TwitchEmoteSets> {
-  if (!opener.isConnected || visibleTwitchPicker(root)) throw new Error('Twitch picker unavailable');
+  if (!opener.isConnected || visibleTwitchPicker(root)) {
+    throw new Error('Twitch picker unavailable');
+  }
 
   // Twitch can keep the catalog mounted after dismissing its dialog.
   const mounted = root.querySelector(TWITCH_PICKER);
   const cached = mounted && requestTwitchEmoteSets(mounted);
-  if (cached) return cached;
+  if (cached) {
+    return cached;
+  }
 
   // Mount Twitch's own catalog briefly. The hidden dialog never owns the keyboard focus.
   root.classList.add(READING_CLASS);
@@ -50,20 +56,35 @@ async function readFromChat(root: HTMLElement, opener: HTMLButtonElement): Promi
     const deadline = performance.now() + LOAD_TIMEOUT_MS;
     while (root.isConnected && opener.isConnected && performance.now() < deadline) {
       picker ??= [...root.querySelectorAll(TWITCH_PICKER)].find(element => element.getClientRects().length);
-      if (picker && !root.contains(picker)) break;
+      if (picker && !root.contains(picker)) {
+        break;
+      }
       const sets = picker && requestTwitchEmoteSets(picker);
-      if (sets) return sets;
+      if (sets) {
+        return sets;
+      }
       await delay(CHECK_INTERVAL_MS);
     }
     throw new Error('Twitch emote catalog unavailable');
   } finally {
-    if (picker && root.contains(picker)) {
-      const close = picker.querySelector<HTMLButtonElement>(CLOSE_PICKER) ?? opener;
-      close.click();
-      // Let React commit the dismissal before making the native dialog visible again.
-      const deadline = performance.now() + 250;
-      while (picker.getClientRects().length && performance.now() < deadline) await delay(16);
+    await finishPickerRead(root, opener, picker);
+  }
+}
+
+async function finishPickerRead(root: HTMLElement, opener: HTMLButtonElement, picker?: Element): Promise<void> {
+  try {
+    if (!picker || !root.contains(picker)) {
+      return;
     }
+
+    const close = picker.querySelector<HTMLButtonElement>(CLOSE_PICKER) ?? opener;
+    close.click();
+    // Let React commit the dismissal before making the native dialog visible again.
+    const deadline = performance.now() + 250;
+    while (picker.getClientRects().length && performance.now() < deadline) {
+      await delay(16);
+    }
+  } finally {
     root.classList.remove(READING_CLASS);
   }
 }

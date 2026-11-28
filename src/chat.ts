@@ -53,13 +53,19 @@ class Chat {
 
   private syncRoot(): void {
     const route = chatRoute(location.pathname);
-    if (this.root?.isConnected && this.route.key === route.key) return;
+    if (this.root?.isConnected && this.route.key === route.key) {
+      return;
+    }
 
     const next = document.querySelector<HTMLElement>(CHAT_ROOT);
-    if (!next && !this.root) return;
+    if (!next && !this.root) {
+      return;
+    }
     this.rowObserver.disconnect();
     // Twitch may reuse the editor between channels. Dismiss the previous channel's picker.
-    if (next === this.root) this.composer.mount(undefined);
+    if (next === this.root) {
+      this.composer.mount(undefined);
+    }
     this.root = next ?? undefined;
     this.route = route;
     this.rows.mount(this.root);
@@ -92,21 +98,42 @@ class Chat {
   private onChatChange(records: MutationRecord[]): void {
     let editorChanged = false;
     for (const record of records) {
-      if (isOwnMutation(record)) continue;
+      if (isOwnMutation(record)) {
+        continue;
+      }
       const element = record.target instanceof Element ? record.target : record.target.parentElement;
       const row = element?.closest<HTMLElement>(ROW);
-      if (row) this.rows.enqueue(row);
+      if (row) {
+        this.rows.enqueue(row);
+      }
 
       for (const node of record.addedNodes) {
-        if (!(node instanceof HTMLElement) || node.closest(OWNED)) continue;
-        if (node.matches(ROW)) this.rows.enqueue(node);
-        else if (!row) this.rows.enqueueWithin(node);
-        if (!row && (node.matches(EDITOR) || node.querySelector(EDITOR))) editorChanged = true;
-        if (!row && this.settings.autoClaimBonus) this.points.discover(node);
+        if (!(node instanceof HTMLElement) || node.closest(OWNED)) {
+          continue;
+        }
+        if (node.matches(ROW)) {
+          this.rows.enqueue(node);
+        } else if (!row) {
+          this.rows.enqueueWithin(node);
+        }
+
+        if (row) {
+          continue;
+        }
+        if (node.matches(EDITOR) || node.querySelector(EDITOR)) {
+          editorChanged = true;
+        }
+        if (this.settings.autoClaimBonus) {
+          this.points.discover(node);
+        }
       }
-      if (!row && record.removedNodes.length) editorChanged = true;
+      if (!row && record.removedNodes.length) {
+        editorChanged = true;
+      }
     }
-    if (editorChanged) this.composer.mount(this.root);
+    if (editorChanged) {
+      this.composer.mount(this.root);
+    }
   }
 }
 

@@ -8,8 +8,13 @@ function flag(value: unknown, bit: number): boolean | undefined {
 }
 
 function legacyNumber(value: unknown): number {
-  if (typeof value === 'number') return value;
-  return typeof value === 'string' && value.trim() !== '' ? Number(value) : NaN;
+  if (typeof value === 'number') {
+    return value;
+  }
+  if (typeof value !== 'string' || value.trim() === '') {
+    return NaN;
+  }
+  return Number(value);
 }
 
 function filterLines(value: unknown): string | undefined {
@@ -47,7 +52,10 @@ function readJson(storage: Storage, key: string): unknown {
 
 export function readLegacySettings(storage: Storage): Partial<Settings> {
   const rawSettings = readJson(storage, 'rte_settings');
-  const data = isRecord(rawSettings) ? rawSettings : {};
+  let data: Record<string, unknown> = {};
+  if (isRecord(rawSettings)) {
+    data = rawSettings;
+  }
 
   return normalizeSettings({
     sevenTV: flag(data.emotes, 4),
