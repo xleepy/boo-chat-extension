@@ -84,8 +84,8 @@ jobs:
     permissions:
       contents: write
     concurrency:
-      group: chrome-extension-release-${{ needs.build.outputs.version }}
-      cancel-in-progress: false
+      group: chrome-extension-release
+      queue: max
     steps:
       - name: Download built ZIP
         id: download
@@ -95,11 +95,46 @@ jobs:
           path: ${{ runner.temp }}/release
           skip-decompress: true
 
+      - name: List changes since the previous release
+        id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          published_tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft == false and .prerelease == false and (.tag_name | test("^v[0-9]+([.][0-9]+){0,3}$"))) | .tag_name' \
+            | sort -Vr)
+          changes="$RUNNER_TEMP/release-changes.md"
+          : > "$changes"
+
+          while IFS= read -r previous_tag; do
+            if [[ -z "$previous_tag" ]]; then
+              continue
+            fi
+            comparison="repos/$GITHUB_REPOSITORY/compare/refs%2Ftags%2F$previous_tag...$GITHUB_SHA"
+            status=$(gh api "$comparison?per_page=1" --jq .status)
+            if [[ "$status" != ahead ]]; then
+              continue
+            fi
+
+            {
+              printf '## Изменения с %s\n\n' "$previous_tag"
+              gh api --paginate "$comparison?per_page=100" \
+                --jq '.commits[] | select((.parents | length) <= 1) | "- \(.commit.message | split("\n")[0]) ([\(.sha[0:7])](\(.html_url)))"'
+              printf '\n[Полное сравнение](%s/%s/compare/refs/tags/%s...%s)\n\n' \
+                "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$previous_tag" "$GITHUB_SHA"
+            } > "$changes"
+            break
+          done <<< "$published_tags"
+
+          printf 'path=%s\n' "$changes" >> "$GITHUB_OUTPUT"
+
       - name: Prepare release notes
         id: notes
         env:
           GH_TOKEN: ${{ github.token }}
           ARCHIVE_NAME: ${{ needs.build.outputs.filename }}
+          CHANGES_FILE: ${{ steps.changes.outputs.path }}
         shell: bash
         run: |
           readme=$(gh api -H 'Accept: application/vnd.github.raw+json' \
@@ -125,7 +160,9 @@ jobs:
           notes="$RUNNER_TEMP/release-notes.md"
 
           {
-            printf '%s\n\n## Возможности\n%s\n\n' "$introduction" "$features"
+            printf '%s\n\n' "$introduction"
+            cat "$CHANGES_FILE"
+            printf '## Возможности\n%s\n\n' "$features"
             if [[ -n "$languages" ]]; then
               printf '## Язык интерфейса\n\n%s\n\n' "$languages"
             fi
