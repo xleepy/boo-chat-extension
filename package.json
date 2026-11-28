@@ -5,16 +5,33 @@
   "license": "MIT",
   "scripts": {
     "test": "node test/emote-palette.test.mjs",
+    "format": "prettier --write src scripts test eslint.config.mjs",
+    "format:check": "prettier --check src scripts test eslint.config.mjs",
+    "lint": "eslint src scripts test eslint.config.mjs --max-warnings=0",
     "typecheck": "tsc --noEmit",
-    "build": "npm run typecheck && esbuild src/chat.ts src/twitch-channel.ts src/options.ts src/worker.ts --bundle --format=iife --target=chrome111 --loader:.css=text --outdir=extension/generated && npm run build:locales",
-    "build:locales": "esbuild src/shared/locales/en.json src/shared/locales/ru.json src/shared/locales/uk.json --loader:.json=copy --entry-names=[name]/messages --outdir=extension/_locales"
+    "build": "npm run typecheck && node scripts/build.mjs && npm run build:locales",
+    "build:locales": "esbuild src/shared/i18n/locales/en.json src/shared/i18n/locales/ru.json src/shared/i18n/locales/uk.json --loader:.json=copy --entry-names=[name]/messages --outdir=extension/_locales"
   },
   "devDependencies": {
+    "@babel/core": "7.29.16",
+    "@babel/eslint-parser": "7.29.13",
+    "@eslint/js": "9.39.5",
     "@types/chrome": "0.3.9",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "babel-plugin-react-compiler": "1.0.0",
     "esbuild": "0.28.2",
+    "eslint": "9.39.5",
+    "eslint-config-prettier": "10.1.9",
+    "eslint-plugin-react": "7.37.5",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "globals": "17.14.0",
+    "prettier": "3.10.1",
     "typescript": "7.0.2"
   },
   "dependencies": {
-    "lit": "3.3.3"
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zustand": "5.1.0"
   }
 }

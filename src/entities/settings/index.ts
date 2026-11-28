@@ -1,0 +1,4 @@
+export { defaults, normalizeSettings, ranges, saveSettings, watchSettings } from './model/settings';
+export type { SettingKey, Settings } from './model/settings';
+export { emotePreferences, emoteSettingKeys } from './model/emote-preferences';
+export { readLegacySettings } from './model/legacy-settings';
