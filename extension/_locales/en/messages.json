@@ -1,0 +1,386 @@
+{
+  "interfaceLanguage": {
+    "message": "en"
+  },
+  "extensionDescription": {
+    "message": "7TV emotes, link previews, and settings for Twitch chat."
+  },
+  "settings": {
+    "message": "Settings"
+  },
+  "settingsTabLinks": {
+    "message": "Links"
+  },
+  "settingsTabChat": {
+    "message": "Chat"
+  },
+  "settingsTabFilters": {
+    "message": "Filters"
+  },
+  "settingsTabAbout": {
+    "message": "About"
+  },
+  "settingsClose": {
+    "message": "Close settings"
+  },
+  "settingsOpenFailed": {
+    "message": "Could not open settings"
+  },
+  "settingsVersion": {
+    "message": "Version $VERSION$",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  },
+  "settingsGitHub": {
+    "message": "Feedback on GitHub"
+  },
+  "settingsSevenTV": {
+    "message": "7TV emotes"
+  },
+  "settingsBetterTTV": {
+    "message": "BetterTTV emotes"
+  },
+  "settingsAnimatedEmotes": {
+    "message": "Animated emotes"
+  },
+  "settingsZeroWidth": {
+    "message": "Overlay emotes"
+  },
+  "settingsUnlistedEmotes": {
+    "message": "Unlisted emotes"
+  },
+  "settingsEmoteScale": {
+    "message": "Emote size"
+  },
+  "settingsEmoteMargin": {
+    "message": "Vertical spacing, rem"
+  },
+  "settingsTooltipScale": {
+    "message": "Scale on hover"
+  },
+  "settingsEmoteMenu": {
+    "message": "Open the 7TV Lite menu with the emote button"
+  },
+  "settingsAutocomplete": {
+    "message": "Suggest emotes after “:” and select with Enter or Tab"
+  },
+  "settingsPreferEmotes": {
+    "message": "Prioritize 7TV and BetterTTV in suggestions"
+  },
+  "settingsInsertOnRightClick": {
+    "message": "Insert on right-click"
+  },
+  "settingsMediaMode": {
+    "message": "Image links"
+  },
+  "settingsMediaBoth": {
+    "message": "Link and preview"
+  },
+  "settingsMediaLinks": {
+    "message": "Link only"
+  },
+  "settingsMediaPreview": {
+    "message": "Preview only"
+  },
+  "settingsMediaHide": {
+    "message": "Hide image links"
+  },
+  "settingsBlurPreviews": {
+    "message": "Blur previews until hovered"
+  },
+  "settingsZoomPreviews": {
+    "message": "Enlarge previews on hover"
+  },
+  "settingsImageWidth": {
+    "message": "Max. preview width, px"
+  },
+  "settingsImageHeight": {
+    "message": "Max. preview height, px"
+  },
+  "settingsHideNativeGifs": {
+    "message": "Collapse built-in Twitch GIFs"
+  },
+  "settingsPreviewSites": {
+    "message": "Sites allowed to show previews"
+  },
+  "settingsNoPreviewSites": {
+    "message": "No saved sites"
+  },
+  "settingsForgetSite": {
+    "message": "Forget"
+  },
+  "settingsForgetSiteName": {
+    "message": "Forget $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "settingsAppearance": {
+    "message": "Appearance"
+  },
+  "settingsFontFamily": {
+    "message": "Font"
+  },
+  "settingsTwitchDefault": {
+    "message": "Twitch default"
+  },
+  "settingsFontSize": {
+    "message": "Font size, px (0 uses Twitch default)"
+  },
+  "settingsChatWidth": {
+    "message": "Chat width, px (0 uses Twitch default)"
+  },
+  "settingsChatSide": {
+    "message": "Chat position"
+  },
+  "settingsChatRight": {
+    "message": "Right"
+  },
+  "settingsChatLeft": {
+    "message": "Left"
+  },
+  "settingsReverseChat": {
+    "message": "Newest messages first"
+  },
+  "settingsStripeChat": {
+    "message": "Alternate row backgrounds"
+  },
+  "settingsStripeColor": {
+    "message": "Stripe color"
+  },
+  "settingsNameColors": {
+    "message": "Username colors"
+  },
+  "settingsLocalizedNames": {
+    "message": "Localized display names"
+  },
+  "settingsBadges": {
+    "message": "User badges"
+  },
+  "settingsVodTimestamps": {
+    "message": "Timestamps in past broadcasts"
+  },
+  "settingsMessages": {
+    "message": "Messages"
+  },
+  "settingsReplies": {
+    "message": "Replies"
+  },
+  "settingsPinned": {
+    "message": "Pinned messages"
+  },
+  "settingsCommunity": {
+    "message": "Community cards"
+  },
+  "settingsAutoClaimBonus": {
+    "message": "Automatically claim bonus points"
+  },
+  "settingsCopyMessages": {
+    "message": "Copy button"
+  },
+  "settingsDeletedMode": {
+    "message": "Deleted messages"
+  },
+  "settingsDeletedShow": {
+    "message": "Show previously seen text"
+  },
+  "settingsDeletedHighlight": {
+    "message": "Highlight previously seen text"
+  },
+  "settingsDeletedHide": {
+    "message": "Hide"
+  },
+  "settingsDimDeleted": {
+    "message": "Dim deleted messages"
+  },
+  "settingsFilterHelp": {
+    "message": "One rule per line. Enter a word or phrase, $USERNAME$, $BADGE$, or $EXACT_TEXT$. Use the $CHANNEL$ prefix to limit a rule to one channel.",
+    "placeholders": {
+      "username": {
+        "content": "$1"
+      },
+      "badge": {
+        "content": "$2"
+      },
+      "exact_text": {
+        "content": "$3"
+      },
+      "channel": {
+        "content": "$4"
+      }
+    }
+  },
+  "settingsFilterUsername": {
+    "message": "@username"
+  },
+  "settingsFilterBadge": {
+    "message": "#badge"
+  },
+  "settingsFilterExactText": {
+    "message": "!exact text"
+  },
+  "settingsFilterChannel": {
+    "message": "[channel]"
+  },
+  "settingsHideRules": {
+    "message": "Hide messages"
+  },
+  "settingsHighlightRules": {
+    "message": "Highlight messages"
+  },
+  "settingsHighlightColor": {
+    "message": "Highlight color"
+  },
+  "settingsHighlightOpacity": {
+    "message": "Highlight opacity, %"
+  },
+  "settingsSaved": {
+    "message": "Saved"
+  },
+  "settingsInvalidValue": {
+    "message": "Check the value"
+  },
+  "settingsSaveFailed": {
+    "message": "Could not save"
+  },
+  "settingsForgetFailed": {
+    "message": "Could not confirm site removal"
+  },
+  "settingsUnavailable": {
+    "message": "Settings unavailable"
+  },
+  "chatCopy": {
+    "message": "Copy message"
+  },
+  "chatCopied": {
+    "message": "Copied"
+  },
+  "chatCopyFailed": {
+    "message": "Could not copy"
+  },
+  "chatShowGif": {
+    "message": "Show GIF"
+  },
+  "previewShowOnce": {
+    "message": "Show once"
+  },
+  "previewRememberSite": {
+    "message": "Remember site for automatic previews"
+  },
+  "previewShownOnce": {
+    "message": "Shown once"
+  },
+  "previewSiteRemembered": {
+    "message": "Site remembered"
+  },
+  "previewSaveUnconfirmed": {
+    "message": "Could not confirm that the site was saved"
+  },
+  "previewSaving": {
+    "message": "Remembering site…"
+  },
+  "previewLoading": {
+    "message": "Loading preview…"
+  },
+  "previewUnavailable": {
+    "message": "Preview unavailable"
+  },
+  "previewRememberedButUnavailable": {
+    "message": "Site remembered · Preview unavailable"
+  },
+  "previewImageAlt": {
+    "message": "Image preview"
+  },
+  "previewOpenSite": {
+    "message": "Open $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "emoteSuggestions": {
+    "message": "Emote suggestions"
+  },
+  "emoteMenu": {
+    "message": "Emotes"
+  },
+  "emoteSearch": {
+    "message": "Search emotes"
+  },
+  "emoteSearchTwitch": {
+    "message": "Search Twitch emotes"
+  },
+  "emoteClose": {
+    "message": "Close"
+  },
+  "emoteCloseMenu": {
+    "message": "Close emote menu"
+  },
+  "emoteSources": {
+    "message": "Emote sources"
+  },
+  "emoteSetType": {
+    "message": "Emote set type"
+  },
+  "emoteSets": {
+    "message": "Emote sets"
+  },
+  "emoteChannel": {
+    "message": "Channel"
+  },
+  "emoteGlobal": {
+    "message": "Global"
+  },
+  "emoteChannelTitle": {
+    "message": "Channel emotes"
+  },
+  "emoteGlobalTitle": {
+    "message": "Global emotes"
+  },
+  "emoteRecent": {
+    "message": "Recent"
+  },
+  "emoteTwitch": {
+    "message": "Twitch emotes"
+  },
+  "emoteTwitchLoadFailed": {
+    "message": "Could not load Twitch emotes"
+  },
+  "emoteRetry": {
+    "message": "Retry"
+  },
+  "emoteNativeTwitchMenu": {
+    "message": "Open Twitch emote menu"
+  },
+  "emoteTwitchLoading": {
+    "message": "Loading Twitch emotes…"
+  },
+  "emoteNoMatches": {
+    "message": "No emotes found"
+  },
+  "emoteUnavailable": {
+    "message": "No emotes available yet"
+  },
+  "emoteProviderDisabled": {
+    "message": "$PROVIDER$ is disabled",
+    "placeholders": {
+      "provider": {
+        "content": "$1"
+      }
+    }
+  },
+  "emoteLocked": {
+    "message": "$EMOTE$ · Unavailable on Twitch",
+    "placeholders": {
+      "emote": {
+        "content": "$1"
+      }
+    }
+  }
+}

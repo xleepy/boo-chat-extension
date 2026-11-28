@@ -1,3 +1,7 @@
+import { interfaceLanguage, message } from '../../shared/i18n';
+import { html, render } from 'lit';
+import { guard } from 'lit/directives/guard.js';
+import { repeat } from 'lit/directives/repeat.js';
 import type { EmoteCatalog } from '../emote-catalog';
 import type { Emote, EmoteSelection, EmoteThumbnail } from '../emotes';
 import { emoteImage } from '../image';
@@ -8,6 +12,7 @@ import {
 
 const LIMIT = 8;
 const REPLACED = 'tcl-replaced-suggestions';
+const LIST_ID = 'tcl-emote-suggestions';
 type Suggestion = EmoteThumbnail & EmoteSelection;
 
 interface SuggestionOptions {
@@ -39,7 +44,6 @@ function consume(event: KeyboardEvent): void {
 
 export class EmoteSuggestions {
   private readonly dock = document.createElement('div');
-  private readonly list = document.createElement('div');
   private readonly scope: HTMLElement;
   private shown?: Suggestions;
   private replaced?: HTMLElement;
@@ -53,12 +57,9 @@ export class EmoteSuggestions {
     const { root, editor, signal } = options;
     this.scope = editor.closest<HTMLElement>('.chat-input') ?? root;
     this.dock.className = 'tcl-composer tcl-owned';
+    this.dock.lang = interfaceLanguage;
     this.dock.hidden = true;
-    this.list.className = 'tcl-palette tcl-palette-list tcl-owned';
-    this.list.id = 'tcl-emote-suggestions';
-    this.list.setAttribute('role', 'listbox');
-    this.list.setAttribute('aria-label', 'Подсказки смайлов');
-    this.dock.append(this.list);
+    this.renderList();
     (editor.closest('.chat-wysiwyg-input-box') ?? editor).before(this.dock);
 
     editor.addEventListener('input', () => {
@@ -171,32 +172,33 @@ export class EmoteSuggestions {
     if (previous?.token === token && previous.animated === animated && previous.items.length === items.length
       && previous.items.every((item, index) => sameThumbnail(item, items[index]))) return;
 
-    this.list.replaceChildren(...items.map((item, index) => {
-      const option = document.createElement('button');
-      option.type = 'button';
-      option.className = 'tcl-palette-emote';
-      option.id = this.list.id + '-' + index;
-      option.tabIndex = -1;
-      option.title = item.code;
-      option.setAttribute('role', 'option');
-      option.setAttribute('aria-label', item.code);
-      option.append(emoteImage(item, animated));
-      option.addEventListener('pointerdown', event => event.preventDefault());
-      option.addEventListener('click', () => this.accept(item));
-      return option;
-    }));
     this.setSelected(selected);
+  }
+
+  private renderList(): void {
+    const { items = [], selected, animated = false } = this.shown ?? {};
+    render(html`
+      <div class="tcl-palette tcl-palette-list tcl-owned" id=${LIST_ID} role="listbox" aria-label=${message('emoteSuggestions')}>
+        ${repeat(items, item => item.code, (item, index) => html`
+          <button type="button" class="tcl-palette-emote" id=${LIST_ID + '-' + index} tabindex="-1"
+            title=${item.code} role="option" aria-label=${item.code} aria-selected=${String(index === selected)}
+            @pointerdown=${(event: PointerEvent) => event.preventDefault()} @click=${() => this.accept(item)}>
+            ${guard([item, animated], () => emoteImage(item, animated))}
+          </button>
+        `)}
+      </div>
+    `, this.dock);
   }
 
   private setSelected(index: number): void {
     if (!this.shown) return;
     this.shown.selected = index;
-    [...this.list.children].forEach((option, position) => option.setAttribute('aria-selected', String(position === index)));
+    this.renderList();
 
     const { editor } = this.options;
     this.previousAria ??= { controls: editor.getAttribute('aria-controls'), active: editor.getAttribute('aria-activedescendant') };
-    editor.setAttribute('aria-controls', this.list.id);
-    editor.setAttribute('aria-activedescendant', this.list.children[index].id);
+    editor.setAttribute('aria-controls', LIST_ID);
+    editor.setAttribute('aria-activedescendant', LIST_ID + '-' + index);
   }
 
   private close(): void {
@@ -205,11 +207,12 @@ export class EmoteSuggestions {
   }
 
   private hidePanel(): void {
+    const wasShown = this.shown !== undefined;
     this.shown = undefined;
     this.dock.hidden = true;
-    this.list.replaceChildren();
+    if (wasShown) this.renderList();
     const { editor } = this.options;
-    if (this.previousAria && editor.getAttribute('aria-controls') === this.list.id) {
+    if (this.previousAria && editor.getAttribute('aria-controls') === LIST_ID) {
       const saved = [['aria-controls', this.previousAria.controls], ['aria-activedescendant', this.previousAria.active]] as const;
       for (const [name, value] of saved) {
         if (value === null) editor.removeAttribute(name);

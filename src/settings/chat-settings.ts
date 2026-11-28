@@ -1,3 +1,5 @@
+import { interfaceLanguage, message } from '../shared/i18n';
+import { html, render } from 'lit';
 import { openSettingsDialog } from './settings-dialog';
 import { onTwitchPopover } from '../twitch/twitch-popover';
 
@@ -8,20 +10,28 @@ export function installChatSettingsEntry(): void {
     onOpen(content, opener) {
       if (content.querySelector('.tcl-chat-options')) return;
 
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'tcl-chat-options tcl-owned';
-      button.textContent = 'Twitch 7TV Lite';
-      button.setAttribute('aria-haspopup', 'dialog');
-      button.addEventListener('click', event => {
+      const host = document.createElement('div');
+      host.className = 'tcl-owned';
+      host.lang = interfaceLanguage;
+      host.style.display = 'contents';
+      let label = chrome.runtime.getManifest().name;
+
+      function refresh(): void {
+        render(html`<button type="button" class="tcl-chat-options" aria-haspopup="dialog" @click=${open}>${label}</button>`, host);
+      }
+
+      function open(event: MouseEvent): void {
         if (!event.isTrusted) return;
         try {
           openSettingsDialog(opener);
         } catch {
-          button.textContent = 'Не удалось открыть настройки';
+          label = message('settingsOpenFailed');
+          refresh();
         }
-      });
-      content.append(button);
+      }
+
+      refresh();
+      content.append(host);
     },
   });
 }

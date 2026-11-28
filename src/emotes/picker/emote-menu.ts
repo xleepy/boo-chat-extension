@@ -1,4 +1,4 @@
-import type { EmotePalette } from './emote-palette';
+import { EmotePalette } from './emote-palette';
 import type { EmoteCatalog } from '../emote-catalog';
 import { hasEmoteProvider } from '../emotes';
 import type { EmoteSelection } from '../emotes';
@@ -11,10 +11,6 @@ export const EMOTE_PICKER_BUTTON = 'button[data-a-target="emote-picker-button"]'
 const MENU_WIDTH = 350;
 const VIEWPORT_MARGIN = 10;
 const ANCHOR_GAP = 7;
-let paletteClass: typeof EmotePalette | undefined;
-
-// A page can disallow the Trusted Types policy Lit needs for its templates.
-void import('./emote-palette').then(({ EmotePalette }) => { paletteClass = EmotePalette; }, () => {});
 
 interface OpenMenu {
   opener: HTMLButtonElement;
@@ -57,14 +53,14 @@ export class EmoteMenu {
 
   connect(root: HTMLElement, signal: AbortSignal): void {
     root.addEventListener('click', event => {
-      if (!paletteClass || !event.isTrusted || !this.settings().emoteMenu || !(event.target instanceof Element)) {
+      if (!event.isTrusted || !this.settings().emoteMenu || !(event.target instanceof Element)) {
         return;
       }
       const opener = event.target.closest<HTMLButtonElement>(EMOTE_PICKER_BUTTON);
       if (!opener || opener.disabled || visibleTwitchPicker(root)) {
         return;
       }
-      if (!this.toggle(root, opener, paletteClass)) {
+      if (!this.toggle(root, opener)) {
         return;
       }
 
@@ -92,14 +88,14 @@ export class EmoteMenu {
     menu.palette.refresh();
   }
 
-  private toggle(root: HTMLElement, opener: HTMLButtonElement, Palette: typeof EmotePalette): boolean {
+  private toggle(root: HTMLElement, opener: HTMLButtonElement): boolean {
     if (this.menu?.opener === opener) {
       this.close(true);
       return true;
     }
 
     try {
-      this.open(root, opener, Palette);
+      this.open(root, opener);
       return true;
     } catch {
       this.close();
@@ -107,10 +103,10 @@ export class EmoteMenu {
     }
   }
 
-  private open(root: HTMLElement, opener: HTMLButtonElement, Palette: typeof EmotePalette): void {
+  private open(root: HTMLElement, opener: HTMLButtonElement): void {
     this.close();
     const events = new AbortController();
-    const palette = new Palette({
+    const palette = new EmotePalette({
       settings: this.settings,
       catalog: this.catalog,
       recentEmotes: () => this.recentEmotes,

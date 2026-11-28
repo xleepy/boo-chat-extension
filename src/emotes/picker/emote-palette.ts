@@ -1,3 +1,4 @@
+import { interfaceLanguage, message } from '../../shared/i18n';
 import { adoptStyles, html, nothing, render } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import type { EmoteCatalog, EmoteGroup } from '../emote-catalog';
@@ -12,8 +13,8 @@ import { twitchEmoteSections } from '../../twitch/twitch-emote-data';
 import type { TwitchEmoteSection, TwitchEmoteSets } from '../../twitch/twitch-emote-data';
 
 const GROUP_PAGE_SIZE = 24;
-const SCOPE_LABELS = { channel: 'Смайлы канала', global: 'Глобальные смайлы' } satisfies Record<EmoteScope, string>;
-const RECENT_TITLE = 'Недавние';
+const SCOPE_LABELS = { channel: message('emoteChannelTitle'), global: message('emoteGlobalTitle') } satisfies Record<EmoteScope, string>;
+const RECENT_TITLE = message('emoteRecent');
 const TWITCH_LABELS = { recent: RECENT_TITLE, ...SCOPE_LABELS };
 const PICKER_PROVIDERS = [...emoteProviders, 'twitch'] as const;
 
@@ -62,6 +63,7 @@ export class EmotePalette {
   constructor(private readonly options: PaletteOptions) {
     this.element.className = 'tcl-emote-menu tcl-owned';
     this.element.id = 'tcl-emote-menu';
+    this.element.lang = interfaceLanguage;
     adoptStyles(this.shadow, [menuStyles]);
   }
 
@@ -76,29 +78,29 @@ export class EmotePalette {
     const scope = this.scope ?? (this.provider === 'betterTTV' ? 'global' : 'channel');
     const needle = this.query.trim().toLowerCase();
     const groups = this.visibleGroups(needle, scope);
-    const searchLabel = twitch ? 'Поиск смайлов Twitch' : 'Поиск смайлов';
+    const searchLabel = twitch ? message('emoteSearchTwitch') : message('emoteSearch');
 
     render(html`
-      <div class="menu" role="dialog" aria-label="Смайлы" @keydown=${this.onKey}>
+      <div class="menu" role="dialog" aria-label=${message('emoteMenu')} @keydown=${this.onKey}>
         <header>
           <label class="search">
             ${pickerIcon('search')}
             <input type="search" aria-label=${searchLabel} placeholder=${searchLabel} autocomplete="off"
               spellcheck="false" .value=${this.query} @input=${this.onSearch}>
           </label>
-          <button class="close" type="button" title="Закрыть" aria-label="Закрыть меню смайлов" @click=${this.options.dismiss}>
+          <button class="close" type="button" title=${message('emoteClose')} aria-label=${message('emoteCloseMenu')} @click=${this.options.dismiss}>
             ${pickerIcon('close')}
           </button>
         </header>
         <div class="body" ?data-twitch=${twitch}>
-          <div class="sources" role="group" aria-label="Источники смайлов">
+          <div class="sources" role="group" aria-label=${message('emoteSources')}>
             ${PICKER_PROVIDERS.map(provider => this.sourceButton(provider, settings, (twitch || !needle) && provider === this.provider))}
           </div>
           ${!needle && !twitch ? html`
-            <div class="scopes" role="group" aria-label="Тип набора">
+            <div class="scopes" role="group" aria-label=${message('emoteSetType')}>
               ${emoteScopes.map(option => this.scopeButton(option, option === scope))}
             </div>` : nothing}
-          <div class="catalog" id="tcl-menu-catalog" aria-label="Наборы смайлов">
+          <div class="catalog" id="tcl-menu-catalog" aria-label=${message('emoteSets')}>
             ${groups.length ? repeat(groups, group => group.id, group => this.group(group, settings.animatedEmotes))
               : this.emptyCatalog(twitch, needle)}
           </div>
@@ -149,14 +151,14 @@ export class EmotePalette {
   private emptyCatalog(twitch: boolean, needle: string) {
     if (twitch && this.twitch?.status === 'failed') {
       return html`
-        <p class="empty" role="status">Не удалось загрузить смайлы Twitch</p>
+        <p class="empty" role="status">${message('emoteTwitchLoadFailed')}</p>
         <div class="catalog-actions">
-          <button type="button" @click=${this.retryTwitch}>Повторить</button>
-          <button type="button" @click=${this.options.openNativeTwitch}>Открыть меню Twitch</button>
+          <button type="button" @click=${this.retryTwitch}>${message('emoteRetry')}</button>
+          <button type="button" @click=${this.options.openNativeTwitch}>${message('emoteNativeTwitchMenu')}</button>
         </div>`;
     }
-    if (twitch && this.twitch?.status === 'loading') return html`<p class="empty" role="status">Загрузка смайлов Twitch…</p>`;
-    return html`<p class="empty" role="status">${needle ? 'Смайлы не найдены' : 'Смайлы пока недоступны'}</p>`;
+    if (twitch && this.twitch?.status === 'loading') return html`<p class="empty" role="status">${message('emoteTwitchLoading')}</p>`;
+    return html`<p class="empty" role="status">${needle ? message('emoteNoMatches') : message('emoteUnavailable')}</p>`;
   }
 
   private async loadTwitch(): Promise<void> {
@@ -174,15 +176,15 @@ export class EmotePalette {
     return html`
       <button class="scope" type="button" title=${SCOPE_LABELS[scope]}
         aria-controls="tcl-menu-catalog" aria-pressed=${String(selected)} @click=${() => this.selectScope(scope)}>
-        ${pickerIcon(scope)} ${scope === 'channel' ? 'Канал' : 'Глобальные'}
+        ${pickerIcon(scope)} ${scope === 'channel' ? message('emoteChannel') : message('emoteGlobal')}
       </button>
     `;
   }
 
   private sourceButton(provider: PickerProvider, settings: Settings, selected: boolean) {
     const enabled = provider === 'twitch' || settings[provider];
-    const name = provider === 'twitch' ? 'Смайлы Twitch' : emoteProviderNames[provider];
-    const label = enabled ? name : name + ' выключен';
+    const name = provider === 'twitch' ? message('emoteTwitch') : emoteProviderNames[provider];
+    const label = enabled ? name : message('emoteProviderDisabled', name);
     const avatar = provider !== 'twitch' && enabled ? this.channelAvatar : undefined;
     return html`
       <button class="source" type="button" data-provider=${provider} title=${label} aria-label=${label}
@@ -209,13 +211,13 @@ export class EmotePalette {
           </div>
           ${group.emotes.length > limit ? html`
             <div class="page-end" data-next-group=${group.id} data-next-offset=${limit} aria-hidden="true"></div>` : nothing}
-        ` : html`<p class="empty">Смайлы пока недоступны</p>`}
+        ` : html`<p class="empty">${message('emoteUnavailable')}</p>`}
       </section>
     `;
   }
 
   private emote(emote: PickerEmote, animated: boolean) {
-    const label = emote.locked ? `${emote.code} · Недоступен в Twitch` : emote.code;
+    const label = emote.locked ? message('emoteLocked', emote.code) : emote.code;
     return html`
       <button class="emote" type="button" title=${label} aria-label=${label} ?disabled=${Boolean(emote.locked)}
         @click=${(event: MouseEvent) => { if (event.isTrusted) this.options.insert(emote); }}>

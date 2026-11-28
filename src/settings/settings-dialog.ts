@@ -1,5 +1,6 @@
+import { interfaceLanguage } from '../shared/i18n';
+import { html, render } from 'lit';
 import styles from '../../extension/options.css';
-import { createSettingsPanel } from './settings-form';
 import { mountSettingsPanel } from './settings-panel';
 
 let activeDialog: HTMLDialogElement | undefined;
@@ -19,56 +20,52 @@ export function openSettingsDialog(opener: HTMLElement): void {
   const lifetime = new AbortController();
   const host = document.createElement('div');
   host.className = 'tcl-settings-host tcl-owned';
+  host.lang = interfaceLanguage;
   if (document.documentElement.classList.contains('tw-root--theme-dark')) host.dataset.theme = 'dark';
   if (document.documentElement.classList.contains('tw-root--theme-light')) host.dataset.theme = 'light';
   const shadow = host.attachShadow({ mode: 'closed' });
   shadow.adoptedStyleSheets = [settingsStyles()];
 
-  const dialog = document.createElement('dialog');
-  dialog.setAttribute('aria-labelledby', 'settings-title');
-  const panel = createSettingsPanel();
-  const close = document.createElement('button');
-  close.type = 'button';
-  close.className = 'settings-close';
-  close.setAttribute('aria-label', 'Закрыть настройки');
-  close.autofocus = true;
-  close.textContent = '×';
-  panel.querySelector('header')!.append(close);
-  dialog.append(panel);
-  shadow.append(dialog);
+  render(html`
+    <dialog aria-labelledby="settings-title" @cancel=${onCancel} @click=${onClick} @close=${onClose}></dialog>
+  `, shadow);
+  const dialog = shadow.querySelector('dialog')!;
 
   function dismiss(): void {
     if (shadow.activeElement instanceof HTMLElement) shadow.activeElement.blur();
     dialog.close();
   }
 
-  close.addEventListener('click', dismiss);
-  dialog.addEventListener('cancel', event => {
+  function onCancel(event: Event): void {
     event.preventDefault();
     dismiss();
-  });
-  dialog.addEventListener('click', event => {
+  }
+
+  function onClick(event: MouseEvent): void {
     if (event.target !== dialog) return;
     const bounds = dialog.getBoundingClientRect();
     if (event.clientX < bounds.left || event.clientX > bounds.right
       || event.clientY < bounds.top || event.clientY > bounds.bottom) dismiss();
-  });
-  dialog.addEventListener('close', () => {
+  }
+
+  function cleanup(): void {
     lifetime.abort();
     host.remove();
     if (activeDialog === dialog) activeDialog = undefined;
-    if (opener.isConnected) opener.focus({ preventScroll: true });
-  }, { once: true });
+  }
 
-  document.body.append(host);
+  function onClose(): void {
+    cleanup();
+    if (opener.isConnected) opener.focus({ preventScroll: true });
+  }
+
   try {
+    mountSettingsPanel(dialog, { signal: lifetime.signal, dismiss });
+    document.body.append(host);
     dialog.showModal();
     activeDialog = dialog;
-    mountSettingsPanel(panel, lifetime.signal);
   } catch (error) {
-    lifetime.abort();
-    host.remove();
-    if (activeDialog === dialog) activeDialog = undefined;
+    cleanup();
     throw error;
   }
 }
