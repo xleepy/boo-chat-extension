@@ -2,6 +2,7 @@ import type { Emote } from '../emotes/emotes';
 import { emoteImage } from '../emotes/image';
 import { isSevenTVId, sevenTVImageUrl } from '../emotes/providers/seventv-format';
 import type { Settings } from '../settings/settings';
+import type { MessagePreviews } from './link-previews';
 
 export function webUrl(text: string): URL | undefined {
   const address = /^www\./i.test(text) ? 'https://' + text : text;
@@ -89,42 +90,6 @@ export class MessageChanges {
   }
 }
 
-export function addPreview(
-  source: HTMLAnchorElement,
-  target: URL,
-  settings: Settings,
-  changes: MessageChanges,
-): void {
-  if (settings.mediaMode === 'links') return;
-
-  const imageUrl = previewUrl(target);
-  if (!imageUrl) return;
-  if (settings.mediaMode === 'hide') {
-    changes.setHidden(source, true);
-    return;
-  }
-
-  const preview = link('', webUrl(source.href)?.href ?? target.href);
-  preview.className = 'tcl-preview';
-  preview.setAttribute('aria-label', 'Открыть изображение');
-  const image = document.createElement('img');
-  image.alt = 'Превью изображения';
-  image.loading = 'lazy';
-  image.decoding = 'async';
-  image.referrerPolicy = 'no-referrer';
-
-  if (settings.mediaMode === 'preview') {
-    image.addEventListener('load', () => {
-      if (preview.isConnected) changes.setHidden(source, true);
-    }, { once: true });
-  }
-  image.addEventListener('error', () => preview.remove(), { once: true });
-
-  preview.append(image);
-  changes.insertAfter(source, preview);
-  image.src = imageUrl;
-}
-
 interface Word {
   prefix: string;
   content: string;
@@ -154,6 +119,7 @@ export class MessageRenderer {
     private readonly settings: Settings,
     private readonly emotes: ReadonlyMap<string, Emote>,
     private readonly changes: MessageChanges,
+    private readonly previews: MessagePreviews,
   ) {}
 
   nativeEmote(image: HTMLImageElement): void {
@@ -163,7 +129,9 @@ export class MessageRenderer {
   existingLink(anchor: HTMLAnchorElement): void {
     this.overlayHost = undefined;
     const url = webUrl(anchor.href);
-    if (url) addPreview(anchor, url, this.settings, this.changes);
+    if (url) {
+      this.addPreview(anchor, url, anchor);
+    }
   }
 
   fragment(source: HTMLElement, text: string): void {
@@ -213,7 +181,7 @@ export class MessageRenderer {
             const anchor = link(word.content, url.href);
             anchor.className = 'tcl-chat-link';
             replacement.append(anchor);
-            addPreview(anchor, url, this.settings, this.changes);
+            this.addPreview(anchor, url, source);
             this.overlayHost = undefined;
           }
         }
@@ -231,5 +199,22 @@ export class MessageRenderer {
       this.changes.setHidden(source, true);
       this.changes.insertAfter(source, replacement);
     }
+  }
+
+  private addPreview(anchor: HTMLAnchorElement, target: URL, node: HTMLElement): void {
+    const mode = this.settings.mediaMode;
+    if (mode === 'links') {
+      return;
+    }
+    const imageUrl = previewUrl(target);
+    if (!imageUrl) {
+      return;
+    }
+    if (mode === 'hide') {
+      this.changes.setHidden(anchor, true);
+      return;
+    }
+
+    this.previews.add({ node, target, image: new URL(imageUrl) }, { anchor, mode, changes: this.changes });
   }
 }

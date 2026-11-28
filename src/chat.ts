@@ -6,6 +6,7 @@ import { EmoteCatalogLoader } from './emotes/emote-catalog-loader';
 import { installChatSettingsEntry } from './settings/chat-settings';
 import { emoteSettingKeys } from './settings/emote-preferences';
 import { readLegacySettings } from './settings/legacy-settings';
+import { watchPreviewSites } from './settings/preview-sites';
 import { defaults, readSettings, watchSettings } from './settings/settings';
 import type { Settings, SettingKey } from './settings/settings';
 import { CHAT_ROOT, EDITOR, ROW, chatRoute } from './twitch/twitch-dom';
@@ -36,6 +37,7 @@ class Chat {
   async start(): Promise<void> {
     this.updateSettings(await readSettings());
     watchSettings(patch => this.updateSettings(patch));
+    watchPreviewSites(sites => this.rows.updatePreviewSites(sites));
 
     this.syncRoot();
     installChatSettingsEntry();
@@ -125,6 +127,11 @@ class Chat {
         }
         if (this.settings.autoClaimBonus) {
           this.points.discover(node);
+        }
+      }
+      for (const node of record.removedNodes) {
+        if (node instanceof Element) {
+          this.rows.releaseRemoved(node);
         }
       }
       if (!row && record.removedNodes.length) {

@@ -59,6 +59,24 @@ nav button[aria-selected="true"] { color: var(--accent); border-bottom-color: va
 section > p { margin: 0.6rem 0; color: var(--gray); }
 fieldset { border: 0; padding: 0; margin: 0 0 14px; }
 legend { font-weight: 650; padding: 4px 0 1px; color: var(--accent); }
+.tcl-preview-sites { list-style: none; padding: 0; margin: 4px 0 0; }
+.tcl-preview-sites li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 4px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.tcl-preview-sites button {
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 3px 7px;
+  color: var(--ink);
+  background: transparent;
+  cursor: pointer;
+}
 label { display: block; min-height: 24px; padding: 5px 0; }
 label:has(> input), label:has(> select) {
   display: grid;

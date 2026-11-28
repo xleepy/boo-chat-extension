@@ -1,4 +1,5 @@
 import { defaults, normalizeSettings } from './settings/settings';
+import { previewSite, storePreviewSite } from './settings/preview-sites';
 import { loadEmotes } from './emotes/providers/emote-sets';
 import { parseRecentSelection, saveRecentEmote } from './emotes/recent-emotes';
 import { isRecord } from './shared/validation';
@@ -49,6 +50,13 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, respond) => {
     result = queueWrite(() => saveRecentEmote(emote));
   } else if ((type === 'save-settings' && (isOptions || isTwitch)) || (type === 'import-settings' && isTwitch)) {
     result = writeSettings(type, raw.settings);
+  } else if (type === 'change-preview-site' && (isOptions || isTwitch)) {
+    const { action } = raw;
+    const site = previewSite(raw.site);
+    if (!site || (action !== 'allow' && action !== 'forget')) {
+      return false;
+    }
+    result = queueWrite(() => storePreviewSite(action, site));
   } else {
     return false;
   }

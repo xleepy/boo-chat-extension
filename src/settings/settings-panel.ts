@@ -1,4 +1,5 @@
 import { addEmotePreferences } from './emote-preferences';
+import { mountPreviewSiteList } from './preview-site-list';
 import { normalizeSettings, ranges, readSettings, saveSettings, watchSettings } from './settings';
 import type { SettingKey, Settings } from './settings';
 
@@ -115,6 +116,7 @@ export function mountSettingsPanel(panel: HTMLElement, signal?: AbortSignal): vo
     event.preventDefault();
     form.querySelector<Control>(':focus')?.blur();
   }, { signal });
+  mountPreviewSiteList(panel.querySelector<HTMLElement>('#media')!, showStatus, signal);
   signal?.addEventListener('abort', () => window.clearTimeout(noticeTimeout), { once: true });
   void start().catch(() => showStatus('Настройки недоступны'));
 }

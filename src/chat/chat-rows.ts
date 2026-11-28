@@ -3,6 +3,7 @@ import type { SettingKey, Settings } from '../settings/settings';
 import { BODY, NATIVE_EMOTE, NATIVE_GIF, NOTICE, ROW, TEXT } from '../twitch/twitch-dom';
 import { matchRule, readRules } from './filters';
 import type { MessageText } from './filters';
+import { MessagePreviews } from './link-previews';
 import { MessageChanges, MessageRenderer } from './message-content';
 
 export const OWNED = '.tcl-owned';
@@ -18,7 +19,9 @@ const behaviorKeys: ReadonlySet<SettingKey> = new Set([
 ]);
 
 interface RowState {
-  changes: MessageChanges;
+  readonly changes: MessageChanges;
+  readonly previews: MessagePreviews;
+  previewMessage?: MessageText;
   snapshot?: MessageText;
 }
 
@@ -130,8 +133,10 @@ export function isOwnMutation(record: MutationRecord): boolean {
 
 export class ChatRows {
   private root?: HTMLElement;
-  private rowStates = new WeakMap<HTMLElement, RowState>();
+  private readonly rowStates = new Map<HTMLElement, RowState>();
   private readonly queue = new Set<HTMLElement>();
+  private previewSites: ReadonlySet<string> = new Set();
+  private readonly isPreviewSiteAllowed = (site: string): boolean => this.previewSites.has(site);
   private frame = 0;
   private hideRules = readRules('');
   private highlightRules = readRules('');
@@ -141,12 +146,30 @@ export class ChatRows {
   mount(root: HTMLElement | undefined): void {
     cancelAnimationFrame(this.frame);
     this.frame = 0;
-    if (this.root) {
-      for (const row of this.root.querySelectorAll<HTMLElement>(ROW)) this.clearRow(row);
+    for (const row of this.rowStates.keys()) {
+      this.releaseRow(row);
     }
     this.queue.clear();
-    this.rowStates = new WeakMap();
     this.root = root;
+  }
+
+  updatePreviewSites(sites: ReadonlySet<string>): void {
+    this.previewSites = sites;
+    for (const { previews } of this.rowStates.values()) {
+      previews.sync();
+    }
+  }
+
+  releaseRemoved(container: Element): void {
+    if (this.root?.contains(container)) {
+      return;
+    }
+    if (container instanceof HTMLElement) {
+      this.releaseRow(container);
+    }
+    for (const row of container.querySelectorAll<HTMLElement>(ROW)) {
+      this.releaseRow(row);
+    }
   }
 
   updateSettings(patch: Partial<Settings>): void {
@@ -192,11 +215,32 @@ export class ChatRows {
     row.style.removeProperty('--tcl-line-highlight');
   }
 
-  private renderRow(row: HTMLElement, { settings, emotes, channelLogin }: RowRenderContext): void {
+  private releaseRow(row: HTMLElement): void {
+    const state = this.rowStates.get(row);
+    if (state) {
+      this.clearRow(row);
+      state.previews.clear();
+      this.rowStates.delete(row);
+    }
+    this.queue.delete(row);
+  }
+
+  private renderRow(row: HTMLElement, context: RowRenderContext): void {
     this.clearRow(row);
-    const state = this.rowStates.get(row) ?? { changes: new MessageChanges() };
+    const state = this.rowStates.get(row) ?? {
+      changes: new MessageChanges(),
+      previews: new MessagePreviews(this.isPreviewSiteAllowed),
+    };
     this.rowStates.set(row, state);
-    const { changes } = state;
+    try {
+      this.renderMessage(row, state, context);
+    } finally {
+      state.previews.finish();
+    }
+  }
+
+  private renderMessage(row: HTMLElement, state: RowState, { settings, emotes, channelLogin }: RowRenderContext): void {
+    const { changes, previews } = state;
     const body = row.querySelector<HTMLElement>(BODY);
     const notice = row.querySelector<HTMLElement>(NOTICE);
     const parts = messageParts(row, body);
@@ -205,6 +249,10 @@ export class ChatRows {
     const saved = notice && state.snapshot?.user === message.user ? state.snapshot : undefined;
     const showDeleted = settings.deletedMode === 'show' || settings.deletedMode === 'highlight';
     const display = showDeleted && saved && !message.text ? saved : message;
+    if (state.previewMessage?.text !== display.text || state.previewMessage.user !== display.user) {
+      previews.clear();
+      state.previewMessage = display;
+    }
 
     if ((notice && settings.deletedMode === 'hide') || matchRule(this.hideRules, display, channelLogin)) {
       row.classList.add('tcl-row-hidden');
@@ -218,7 +266,7 @@ export class ChatRows {
       if (highlight?.color) row.style.setProperty('--tcl-line-highlight', highlight.color);
     }
 
-    const renderer = new MessageRenderer(settings, emotes, changes);
+    const renderer = new MessageRenderer(settings, emotes, changes, previews);
     if (notice && display !== message) {
       const restored = document.createElement('span');
       restored.className = 'tcl-deleted-copy';
