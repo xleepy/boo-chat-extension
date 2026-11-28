@@ -87,6 +87,13 @@ jobs:
       group: chrome-extension-release
       queue: max
     steps:
+      - name: Check out release history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
       - name: Download built ZIP
         id: download
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -104,26 +111,36 @@ jobs:
           published_tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
             --jq '.[] | select(.draft == false and .prerelease == false and (.tag_name | test("^v[0-9]+([.][0-9]+){0,3}$"))) | .tag_name' \
             | sort -Vr)
+          earlier_tags=$(git for-each-ref --merged="$GITHUB_SHA" --no-contains="$GITHUB_SHA" \
+            --format='%(refname:strip=2)' refs/tags)
+          extension_paths=(
+            src/
+            extension/
+            scripts/build.mjs
+            scripts/react-build.mjs
+            package.json
+            package-lock.json
+            tsconfig.json
+          )
+          repository_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           changes="$RUNNER_TEMP/release-changes.md"
           : > "$changes"
 
           while IFS= read -r previous_tag; do
-            if [[ -z "$previous_tag" ]]; then
-              continue
-            fi
-            comparison="repos/$GITHUB_REPOSITORY/compare/refs%2Ftags%2F$previous_tag...$GITHUB_SHA"
-            status=$(gh api "$comparison?per_page=1" --jq .status)
-            if [[ "$status" != ahead ]]; then
+            if [[ -z "$previous_tag" ]] || ! grep -Fxq -- "$previous_tag" <<< "$earlier_tags"; then
               continue
             fi
 
-            {
-              printf '## Изменения с %s\n\n' "$previous_tag"
-              gh api --paginate "$comparison?per_page=100" \
-                --jq '.commits[] | select((.parents | length) <= 1) | "- \(.commit.message | split("\n")[0]) ([\(.sha[0:7])](\(.html_url)))"'
-              printf '\n[Полное сравнение](%s/%s/compare/refs/tags/%s...%s)\n\n' \
-                "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$previous_tag" "$GITHUB_SHA"
-            } > "$changes"
+            commits=$(git log --full-history --no-merges --reverse \
+              --format="- %s ([%h]($repository_url/commit/%H))" \
+              "refs/tags/$previous_tag..$GITHUB_SHA" -- "${extension_paths[@]}")
+            if [[ -n "$commits" ]]; then
+              {
+                printf '## Изменения с %s\n\n%s\n' "$previous_tag" "$commits"
+                printf '\n[Полное сравнение](%s/compare/refs/tags/%s...%s)\n\n' \
+                  "$repository_url" "$previous_tag" "$GITHUB_SHA"
+              } > "$changes"
+            fi
             break
           done <<< "$published_tags"
 
@@ -132,13 +149,11 @@ jobs:
       - name: Prepare release notes
         id: notes
         env:
-          GH_TOKEN: ${{ github.token }}
           ARCHIVE_NAME: ${{ needs.build.outputs.filename }}
           CHANGES_FILE: ${{ steps.changes.outputs.path }}
         shell: bash
         run: |
-          readme=$(gh api -H 'Accept: application/vnd.github.raw+json' \
-            "repos/$GITHUB_REPOSITORY/contents/README.md?ref=$GITHUB_SHA" | tr -d '\r')
+          readme=$(tr -d '\r' < README.md)
 
           readme_section() {
             awk -v heading="## $1" '
