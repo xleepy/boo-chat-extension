@@ -1,4 +1,5 @@
 node_modules/
 extension/generated/
+/extension/_locales/
 .extension-check.*/
 /.review-artifacts/

@@ -6,7 +6,8 @@
   "scripts": {
     "test": "node test/emote-palette.test.mjs",
     "typecheck": "tsc --noEmit",
-    "build": "npm run typecheck && esbuild src/chat.ts src/twitch-channel.ts src/options.ts src/worker.ts --bundle --format=iife --target=chrome111 --loader:.css=text --outdir=extension/generated"
+    "build": "npm run typecheck && esbuild src/chat.ts src/twitch-channel.ts src/options.ts src/worker.ts --bundle --format=iife --target=chrome111 --loader:.css=text --outdir=extension/generated && npm run build:locales",
+    "build:locales": "esbuild src/shared/locales/en.json src/shared/locales/ru.json src/shared/locales/uk.json --loader:.json=copy --entry-names=[name]/messages --outdir=extension/_locales"
   },
   "devDependencies": {
     "@types/chrome": "0.3.9",
