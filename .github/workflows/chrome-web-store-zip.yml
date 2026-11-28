@@ -113,15 +113,6 @@ jobs:
             | sort -Vr)
           earlier_tags=$(git for-each-ref --merged="$GITHUB_SHA" --no-contains="$GITHUB_SHA" \
             --format='%(refname:strip=2)' refs/tags)
-          extension_paths=(
-            src/
-            extension/
-            scripts/build.mjs
-            scripts/react-build.mjs
-            package.json
-            package-lock.json
-            tsconfig.json
-          )
           repository_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           changes="$RUNNER_TEMP/release-changes.md"
           : > "$changes"
@@ -131,9 +122,8 @@ jobs:
               continue
             fi
 
-            commits=$(git log --full-history --no-merges --reverse \
-              --format="- %s ([%h]($repository_url/commit/%H))" \
-              "refs/tags/$previous_tag..$GITHUB_SHA" -- "${extension_paths[@]}")
+            commits=$(node scripts/release-changes.mjs \
+              "refs/tags/$previous_tag..$GITHUB_SHA" "$repository_url")
             if [[ -n "$commits" ]]; then
               {
                 printf '## Изменения с %s\n\n%s\n' "$previous_tag" "$commits"
