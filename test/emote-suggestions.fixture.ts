@@ -45,6 +45,11 @@ function nextSuggestionsFrame(): Promise<void> {
 }
 
 async function exerciseSuggestions(): Promise<void> {
+  // Headless Chrome advances virtual timers even without a display frame.
+  window.requestAnimationFrame = (callback) =>
+    window.setTimeout(() => callback(performance.now()), 16);
+  window.cancelAnimationFrame = (id) => window.clearTimeout(id);
+
   Object.assign(globalThis, {
     chrome: {
       storage: { local: { get: async () => ({}), onChanged: { addListener() {} } } },
@@ -293,6 +298,25 @@ async function exerciseSuggestions(): Promise<void> {
         accept.defaultPrevented && !reachedTwitch && String(editor.value) === 'before FixtureWave ',
         `${key} accepts the highlighted emote when a higher-priority match arrives before refresh`,
       );
+
+      native.replaceChildren();
+      type(':fixturetw');
+      expect(!codes(), 'Keep the list closed while there are no matches');
+      native.append(twitch);
+      const messageCount = sentMessages.length;
+      const unseen = press(key);
+      expect(String(editor.value) === ':fixturetw', `${key} leaves the query intact before paint`);
+      if (key === 'Enter') {
+        expect(
+          sentMessages.length === messageCount + 1 && sentMessages.at(-1) === ':fixturetw',
+          'Send on Enter before the first match is shown',
+        );
+      } else {
+        expect(
+          !unseen.defaultPrevented && !reachedTwitch,
+          'Keep Tab navigation before the list opens',
+        );
+      }
     }
     type(':fi');
   } finally {
