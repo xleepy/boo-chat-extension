@@ -1,0 +1,219 @@
+name: Build Chrome Web Store ZIP
+
+on:
+  push:
+    branches: [release]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+      filename: ${{ steps.package.outputs.filename }}
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - name: Check out release commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26.13.0'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build extension
+        shell: bash
+        run: |
+          cpus=$(nproc)
+          GOMAXPROCS="$((cpus > 1 ? cpus / 2 : 1))" npm run build
+
+      - name: Package extension
+        id: package
+        shell: bash
+        run: |
+          version=$(node -p 'require("./extension/manifest.json").version')
+          if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+){0,3}$ ]]; then
+            echo "::error file=extension/manifest.json::Expected a numeric extension version."
+            exit 1
+          fi
+
+          archive="$RUNNER_TEMP/Boo-Chat-Extension-$version.zip"
+          stage=$(mktemp -d "$RUNNER_TEMP/boo-chat-extension.XXXXXXXX")
+          trap 'rm -rf -- "$stage"' EXIT
+
+          cp -R extension/. "$stage/"
+          cp LICENSE "$stage/"
+          mkdir "$stage/licenses"
+          for package in react react-dom scheduler zustand; do
+            cp "node_modules/$package/LICENSE" "$stage/licenses/$package.txt"
+          done
+
+          (
+            cd "$stage"
+            zip -q -X -r "$archive" .
+          )
+          unzip -tq "$archive"
+          unzip -p "$archive" manifest.json > /dev/null
+          sha256sum "$archive"
+          {
+            printf 'zip=%s\n' "$archive"
+            printf 'version=%s\n' "$version"
+            printf 'filename=%s\n' "${archive##*/}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload ZIP
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ steps.package.outputs.zip }}
+          archive: false
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency:
+      group: chrome-extension-release
+      queue: max
+    steps:
+      - name: Check out release history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download built ZIP
+        id: download
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          path: ${{ runner.temp }}/release
+          skip-decompress: true
+
+      - name: List changes since the previous release
+        id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          published_tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft == false and .prerelease == false and (.tag_name | test("^v[0-9]+([.][0-9]+){0,3}$"))) | .tag_name' \
+            | sort -Vr)
+          earlier_tags=$(git for-each-ref --merged="$GITHUB_SHA" --no-contains="$GITHUB_SHA" \
+            --format='%(refname:strip=2)' refs/tags)
+          repository_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          changes="$RUNNER_TEMP/release-changes.md"
+          : > "$changes"
+
+          while IFS= read -r previous_tag; do
+            if [[ -z "$previous_tag" ]] || ! grep -Fxq -- "$previous_tag" <<< "$earlier_tags"; then
+              continue
+            fi
+
+            commits=$(node scripts/release-changes.mjs \
+              "refs/tags/$previous_tag..$GITHUB_SHA" "$repository_url")
+            if [[ -n "$commits" ]]; then
+              {
+                printf '## Изменения с %s\n\n%s\n' "$previous_tag" "$commits"
+                printf '\n[Полное сравнение](%s/compare/refs/tags/%s...%s)\n\n' \
+                  "$repository_url" "$previous_tag" "$GITHUB_SHA"
+              } > "$changes"
+            fi
+            break
+          done <<< "$published_tags"
+
+          printf 'path=%s\n' "$changes" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare release notes
+        id: notes
+        env:
+          ARCHIVE_NAME: ${{ needs.build.outputs.filename }}
+          CHANGES_FILE: ${{ steps.changes.outputs.path }}
+        shell: bash
+        run: |
+          readme=$(tr -d '\r' < README.md)
+
+          readme_section() {
+            awk -v heading="## $1" '
+              $0 == heading { in_section = 1; next }
+              in_section && /^## / { exit }
+              in_section { print }
+            ' <<< "$readme"
+          }
+
+          features=$(readme_section 'Возможности')
+          if [[ -z "${features//[[:space:]]/}" ]]; then
+            echo "::error file=README.md::The release description needs a non-empty «Возможности» section."
+            exit 1
+          fi
+
+          introduction=$(awk 'BEGIN { RS = "" } NR == 2 { print; exit }' <<< "$readme")
+          languages=$(readme_section 'Язык интерфейса' | awk 'BEGIN { RS = "" } NR == 1 { print; exit }')
+          repository_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          notes="$RUNNER_TEMP/release-notes.md"
+
+          {
+            printf '%s\n\n' "$introduction"
+            cat "$CHANGES_FILE"
+            printf '## Возможности\n%s\n\n' "$features"
+            if [[ -n "$languages" ]]; then
+              printf '## Язык интерфейса\n\n%s\n\n' "$languages"
+            fi
+            printf '## Установка\n\n'
+            printf 'Распакуйте `%s`. В `chrome://extensions/` включите «Режим разработчика», нажмите «Загрузить распакованное расширение» и выберите папку с `manifest.json`. Обновите вкладку Twitch.\n\n' "$ARCHIVE_NAME"
+            printf '[README этой сборки](%s/blob/%s/README.md) · [История коммитов](%s/commits/%s)\n' \
+              "$repository_url" "$GITHUB_SHA" "$repository_url" "$GITHUB_SHA"
+          } > "$notes"
+
+          cat "$notes" >> "$GITHUB_STEP_SUMMARY"
+          printf 'path=%s\n' "$notes" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+          ARCHIVE: ${{ steps.download.outputs.download-path }}/${{ needs.build.outputs.filename }}
+          NOTES_FILE: ${{ steps.notes.outputs.path }}
+        shell: bash
+        run: |
+          tag="v$VERSION"
+          release_states=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"$tag\") | if .draft then \"draft\" else \"published\" end")
+          case "$release_states" in
+            *published*)
+              echo "GitHub Release $tag is already published."
+              exit 0
+              ;;
+            *draft*)
+              echo "::error::GitHub Release $tag already has a draft."
+              exit 1
+              ;;
+          esac
+
+          has_tag=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" \
+            --jq "any(.[]; .ref == \"refs/tags/$tag\")")
+          if [[ "$has_tag" == true ]]; then
+            tag_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$tag" --jq .sha)
+            if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
+              echo "::error::Tag $tag points to $tag_commit, expected $GITHUB_SHA."
+              exit 1
+            fi
+          fi
+
+          gh release create "$tag" "$ARCHIVE" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Boo Chat Extension $VERSION" \
+            --notes-file "$NOTES_FILE"
