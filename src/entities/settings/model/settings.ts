@@ -5,7 +5,7 @@ import { isRecord } from '@/shared/lib/validation';
 export const defaults = {
   language: 'auto' as LanguagePreference,
   sevenTV: true,
-  betterTTV: false,
+  betterTTV: true,
   animatedEmotes: true,
   zeroWidth: true,
   unlistedEmotes: true,

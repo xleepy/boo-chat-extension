@@ -191,7 +191,7 @@ async function exercisePicker(): Promise<void> {
     equal(buttons().length, 24, 'Clearing the search should reset pagination');
     equal(requests.length, 0, '7TV catalog updates should leave the Twitch loader idle');
 
-    settings = { ...settings, sevenTV: false };
+    settings = { ...settings, sevenTV: false, betterTTV: false };
     palette.refresh();
     equal(
       status(),
