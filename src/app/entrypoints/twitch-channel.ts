@@ -1,6 +1,6 @@
 import { CHANNEL_REQUEST, CHANNEL_RESPONSE, CHAT_ROOT, chatRoute } from '@/shared/lib/twitch';
 import type { ChatChannel, ChatRoute } from '@/shared/lib/twitch';
-import { installTwitchEmoteReader } from '@/shared/lib/twitch';
+import { installTwitchDraftEmotes, installTwitchEmoteReader } from '@/shared/lib/twitch';
 import { reactProps } from '@/shared/lib/twitch';
 
 interface VideoProps {
@@ -43,3 +43,4 @@ document.addEventListener(CHANNEL_REQUEST, (event) => {
 });
 
 installTwitchEmoteReader();
+installTwitchDraftEmotes();
