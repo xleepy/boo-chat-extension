@@ -21,7 +21,7 @@ function chatRow(message: string) {
   icons.className = 'chat-line__icons';
   wrapper.append(body, icons);
   row.append(wrapper);
-  return { row, text, icons };
+  return { row, wrapper, text, icons };
 }
 
 async function nextFrame(): Promise<void> {
@@ -48,7 +48,10 @@ async function exerciseCopyActions(): Promise<void> {
   const first = chatRow('First message');
   const second = chatRow('Second message');
   second.icons.remove();
-  root.append(first.row, second.row);
+  const nested = chatRow('Nested message');
+  nested.row.className = 'pinned-chat__message';
+  nested.wrapper.className = 'chat-line__message';
+  root.append(first.row, second.row, nested.row);
   document.body.append(root);
   const locale = createLocaleStore('en');
   let settings = defaults;
@@ -131,6 +134,16 @@ async function exerciseCopyActions(): Promise<void> {
     rows.updateSettings({ hideRules: '' });
     await nextFrame();
     expect(first.row.querySelector('.tcl-copy'), 'Restore the action when a row becomes visible');
+
+    const nestedButton = nested.icons.querySelector<HTMLButtonElement>('.tcl-copy');
+    expect(nestedButton, 'Render a copy button in the nested toolbar');
+    let nestedRowClicks = 0;
+    nested.wrapper.addEventListener('click', () => nestedRowClicks++);
+    nestedButton.click();
+    const nestedWrite = writes.at(-1);
+    expect(nestedWrite?.text === 'Nested message', 'Copy from a toolbar inside a nested row');
+    expect(nestedRowClicks === 0, 'Keep nested copy clicks out of the row handlers');
+    nestedWrite.resolve();
 
     settings = { ...settings, copyMessages: false };
     rows.updateSettings({ copyMessages: false });

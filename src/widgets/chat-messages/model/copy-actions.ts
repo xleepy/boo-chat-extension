@@ -1,5 +1,4 @@
 import type { Locale, LocaleStore } from '@/shared/i18n';
-import { ROW } from '@/shared/lib/twitch';
 
 const NATIVE_ACTIONS = ':scope > * > .chat-line__message-container + .chat-line__icons';
 const feedbackIcons = { chatCopied: '✓', chatCopyFailed: '!' };
@@ -45,6 +44,7 @@ function renderAction(action: CopyAction, { language, message }: Locale): void {
 
 export class CopyActions {
   private readonly actions = new Map<HTMLElement, CopyAction>();
+  private readonly actionsByButton = new WeakMap<Element, CopyAction>();
   private events?: AbortController;
 
   constructor(
@@ -62,6 +62,7 @@ export class CopyActions {
     if (!action) {
       action = createAction(text);
       this.actions.set(row, action);
+      this.actionsByButton.set(action.button, action);
       renderAction(action, this.locale.getState().locale);
       if (this.actions.size === 1) this.connect();
     } else if (action.text !== text) {
@@ -81,6 +82,7 @@ export class CopyActions {
     const action = this.actions.get(row);
     if (!action) return;
     action.pending = undefined;
+    this.actionsByButton.delete(action.button);
     action.element.remove();
     this.actions.delete(row);
     if (!this.actions.size) {
@@ -103,10 +105,8 @@ export class CopyActions {
 
   private actionFor(target: EventTarget | null): CopyAction | undefined {
     if (!(target instanceof Element)) return;
-    const button = target.closest('.tcl-copy');
-    const row = button?.closest<HTMLElement>(ROW);
-    const action = row && this.actions.get(row);
-    if (action && button === action.button) return action;
+    const button = target.closest('button.tcl-copy');
+    if (button) return this.actionsByButton.get(button);
   }
 
   private resetFeedback(action: CopyAction): void {
