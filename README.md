@@ -2,6 +2,8 @@
 
 Расширение для Chrome с глобальными и канальными смайлами 7TV, кликабельными ссылками и превью изображений в чате Twitch. Написано на TypeScript и React. Работает без токена Twitch и отдельного сервера.
 
+[![Установить Boo Chat Extension из Интернет-магазина Chrome](https://developer.chrome.com/static/docs/webstore/branding/image/206x58-chrome-web-bcb82d15b2486.png?hl=ru)](https://chromewebstore.google.com/detail/pdddccnhenmnlhmaimchdkepiphmlcoi?utm_source=item-share-cb)
+
 Цель Boo Chat Extension — сделать чат Twitch удобнее для повседневного общения с минимумом дополнительных функций. Если нужен более широкий набор возможностей, стоит обратить внимание на [ReYohoho Twitch Extension (RTE)](https://ext.rte.net.ru/), [FrankerFaceZ](https://www.frankerfacez.com/) или [BetterTTV](https://betterttv.com/).
 
 [Политика конфиденциальности](PRIVACY.md)
