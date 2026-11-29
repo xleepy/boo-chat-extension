@@ -57,14 +57,16 @@ npm run build
 
 ## Выпуск версии
 
-Подготовь выпуск в PR к `main`. Укажи одну версию в `extension/manifest.json`, `package.json` и `package-lock.json`. После слияния PR продвинь ветку `release` до актуального `main`.
+Внеси изменения в `main` и продвинь ветку `release` до этого коммита.
 
 ```sh
 git fetch origin
 git push origin refs/remotes/origin/main:refs/heads/release
 ```
 
-GitHub Actions проверяет, что коммит `release` уже входит в историю `main`, затем собирает ZIP и публикует GitHub Release для новой версии из манифеста.
+GitHub Actions проверяет, что коммит `release` входит в историю `main`. По последнему тегу `vX.Y.Z` он увеличивает patch-версию (`0.2.3` → `0.2.4`) и записывает её в `extension/manifest.json`, `package.json` и `package-lock.json` для сборки ZIP. Если тегов ещё нет, за основу берётся версия в манифесте.
+
+После успешной сборки workflow публикует GitHub Release с ZIP и новым тегом. Тег указывает на отдельный коммит с обновлённой версией поверх исходного коммита из `main`. Это позволяет дальше продвигать `release` командой выше. Повторный запуск для того же исходного коммита использует уже созданный тег.
 
 ## Язык интерфейса
 

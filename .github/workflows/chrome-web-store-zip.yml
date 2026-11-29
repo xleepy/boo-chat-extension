@@ -4,6 +4,10 @@ on:
   push:
     branches: [release]
 
+concurrency:
+  group: chrome-extension-release
+  queue: max
+
 permissions:
   contents: read
 
@@ -12,7 +16,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
-      version: ${{ steps.package.outputs.version }}
+      version: ${{ steps.version.outputs.version }}
+      release-tree: ${{ steps.version.outputs.tree }}
       filename: ${{ steps.package.outputs.filename }}
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
@@ -35,10 +40,17 @@ jobs:
         with:
           node-version: '26.13.0'
 
+      - name: Prepare release version
+        id: version
+        shell: bash
+        run: node scripts/release-version.mjs prepare >> "$GITHUB_OUTPUT"
+
       - name: Install dependencies
+        if: steps.version.outputs.version != ''
         run: npm ci
 
       - name: Build extension
+        if: steps.version.outputs.version != ''
         shell: bash
         run: |
           cpus=$(nproc)
@@ -46,15 +58,18 @@ jobs:
 
       - name: Package extension
         id: package
+        if: steps.version.outputs.version != ''
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         shell: bash
         run: |
-          version=$(node -p 'require("./extension/manifest.json").version')
-          if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+){0,3}$ ]]; then
-            echo "::error file=extension/manifest.json::Expected a numeric extension version."
+          manifest_version=$(node -p 'require("./extension/manifest.json").version')
+          if [[ "$manifest_version" != "$VERSION" ]]; then
+            echo "::error file=extension/manifest.json::Expected the build to use version $VERSION."
             exit 1
           fi
 
-          archive="$RUNNER_TEMP/Boo-Chat-Extension-$version.zip"
+          archive="$RUNNER_TEMP/Boo-Chat-Extension-$VERSION.zip"
           stage=$(mktemp -d "$RUNNER_TEMP/boo-chat-extension.XXXXXXXX")
           trap 'rm -rf -- "$stage"' EXIT
 
@@ -74,12 +89,12 @@ jobs:
           sha256sum "$archive"
           {
             printf 'zip=%s\n' "$archive"
-            printf 'version=%s\n' "$version"
             printf 'filename=%s\n' "${archive##*/}"
           } >> "$GITHUB_OUTPUT"
 
       - name: Upload ZIP
         id: upload
+        if: steps.version.outputs.version != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: ${{ steps.package.outputs.zip }}
@@ -88,13 +103,11 @@ jobs:
 
   publish:
     needs: build
+    if: needs.build.outputs.version != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: write
-    concurrency:
-      group: chrome-extension-release
-      queue: max
     steps:
       - name: Check out release history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -120,24 +133,26 @@ jobs:
           published_tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
             --jq '.[] | select(.draft == false and .prerelease == false and (.tag_name | test("^v[0-9]+([.][0-9]+){0,3}$"))) | .tag_name' \
             | sort -Vr)
-          earlier_tags=$(git for-each-ref --merged="$GITHUB_SHA" --no-contains="$GITHUB_SHA" \
-            --format='%(refname:strip=2)' refs/tags)
           repository_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           changes="$RUNNER_TEMP/release-changes.md"
           : > "$changes"
 
           while IFS= read -r previous_tag; do
-            if [[ -z "$previous_tag" ]] || ! grep -Fxq -- "$previous_tag" <<< "$earlier_tags"; then
+            if [[ -z "$previous_tag" ]] || ! git show-ref --verify --quiet "refs/tags/$previous_tag"; then
+              continue
+            fi
+            previous_source=$(node scripts/release-version.mjs source "$previous_tag")
+            if [[ "$previous_source" == "$GITHUB_SHA" ]] || ! git merge-base --is-ancestor "$previous_source" "$GITHUB_SHA"; then
               continue
             fi
 
             commits=$(node scripts/release-changes.mjs \
-              "refs/tags/$previous_tag..$GITHUB_SHA" "$repository_url")
+              "$previous_source..$GITHUB_SHA" "$repository_url")
             if [[ -n "$commits" ]]; then
               {
                 printf '## Изменения с %s\n\n%s\n' "$previous_tag" "$commits"
-                printf '\n[Полное сравнение](%s/compare/refs/tags/%s...%s)\n\n' \
-                  "$repository_url" "$previous_tag" "$GITHUB_SHA"
+                printf '\n[Полное сравнение](%s/compare/%s...%s)\n\n' \
+                  "$repository_url" "$previous_source" "$GITHUB_SHA"
               } > "$changes"
             fi
             break
@@ -193,13 +208,32 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
+          RELEASE_TREE: ${{ needs.build.outputs.release-tree }}
           ARCHIVE: ${{ steps.download.outputs.download-path }}/${{ needs.build.outputs.filename }}
           NOTES_FILE: ${{ steps.notes.outputs.path }}
         shell: bash
         run: |
           tag="v$VERSION"
+          tag_ref="refs/tags/$tag"
           release_states=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
             --jq ".[] | select(.tag_name == \"$tag\") | if .draft then \"draft\" else \"published\" end")
+
+          if git show-ref --verify --quiet "$tag_ref"; then
+            tag_source=$(node scripts/release-version.mjs source "$tag")
+            tag_tree=$(git rev-parse "$tag_ref^{tree}")
+            if [[ "$tag_source" != "$GITHUB_SHA" || "$tag_tree" != "$RELEASE_TREE" ]]; then
+              echo "::error::Tag $tag does not match the source and version files used to build this ZIP."
+              exit 1
+            fi
+          elif [[ -n "$release_states" ]]; then
+            echo "::error::GitHub Release $tag exists without a matching tag in the checkout."
+            exit 1
+          else
+            release_commit=$(node scripts/release-version.mjs commit "$VERSION" "$RELEASE_TREE")
+            gh auth setup-git --hostname "${GITHUB_SERVER_URL#https://}" --force
+            git push origin "$release_commit:$tag_ref"
+          fi
+
           case "$release_states" in
             *published*)
               echo "GitHub Release $tag is already published."
@@ -211,18 +245,8 @@ jobs:
               ;;
           esac
 
-          has_tag=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" \
-            --jq "any(.[]; .ref == \"refs/tags/$tag\")")
-          if [[ "$has_tag" == true ]]; then
-            tag_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$tag" --jq .sha)
-            if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
-              echo "::error::Tag $tag points to $tag_commit, expected $GITHUB_SHA."
-              exit 1
-            fi
-          fi
-
           gh release create "$tag" "$ARCHIVE" \
             --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
+            --verify-tag \
             --title "Boo Chat Extension $VERSION" \
             --notes-file "$NOTES_FILE"
