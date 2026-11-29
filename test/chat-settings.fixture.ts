@@ -10,7 +10,13 @@ async function waitFor(check: () => boolean, message: string): Promise<void> {
 
 async function exerciseChatSettings(): Promise<void> {
   Object.assign(globalThis, {
-    chrome: { runtime: { getManifest: () => ({ name: 'Boo Chat Extension' }) } },
+    chrome: {
+      runtime: {
+        getManifest: () => ({ name: 'Boo Chat Extension' }),
+        getURL: () =>
+          'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7',
+      },
+    },
   });
   // The headless virtual clock advances timers even when it does not paint a frame.
   window.requestAnimationFrame = (callback) =>
