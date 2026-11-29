@@ -31,7 +31,7 @@
   },
   "web_accessible_resources": [
     {
-      "resources": ["icons/icon-128.png"],
+      "resources": ["icons/icon-128.png", "icons/settings-mascot.gif", "icons/settings-mascot.png"],
       "matches": ["https://www.twitch.tv/*"]
     }
   ],

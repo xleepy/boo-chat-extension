@@ -37,6 +37,18 @@ export function ChatSettingsButton({ openDialog }: { openDialog: () => void }) {
       aria-haspopup="dialog"
       onClick={openSettings}
     >
+      <picture className="tcl-chat-options-mascot">
+        <source
+          media="(prefers-reduced-motion: reduce)"
+          srcSet={chrome.runtime.getURL('icons/settings-mascot.png')}
+        />
+        <img
+          src={chrome.runtime.getURL('icons/settings-mascot.gif')}
+          alt=""
+          width={48}
+          height={38}
+        />
+      </picture>
       {label}
     </button>
   );

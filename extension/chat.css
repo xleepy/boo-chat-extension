@@ -479,9 +479,11 @@
 }
 
 .tcl-chat-options {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   width: 100%;
-  padding: 8px 10px;
+  padding: 4px 10px;
   border: 0;
   border-top: 1px solid var(--color-border-base, #3d3648);
   color: inherit;
@@ -490,6 +492,8 @@
   text-align: start;
   cursor: pointer;
 }
+.tcl-chat-options-mascot { flex: none; }
+.tcl-chat-options-mascot img { display: block; object-fit: contain; }
 .tcl-chat-options:is(:hover, :focus-visible) {
   background: var(--color-background-interactable-hover, #332e3d);
 }
