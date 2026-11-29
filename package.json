@@ -27,6 +27,8 @@
     "eslint-plugin-react-hooks": "7.1.1",
     "globals": "17.14.0",
     "prettier": "3.10.1",
+    "slate": "0.133.7",
+    "slate-history": "0.144.0",
     "typescript": "7.0.2"
   },
   "dependencies": {

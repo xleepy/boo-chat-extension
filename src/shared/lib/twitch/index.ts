@@ -22,5 +22,6 @@ export {
   connectTwitchDraftEmotes,
   installTwitchDraftEmotes,
   previewTwitchDraftEmote,
+  setTwitchDraftEmotesEnabled,
 } from './twitch-draft-emotes';
 export { reactProps } from './twitch-react';

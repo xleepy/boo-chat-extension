@@ -5,7 +5,6 @@ export function applyAppearance(settings: Settings): void {
   const flags = {
     'tcl-preview-blur': settings.blurPreviews,
     'tcl-preview-zoom': settings.zoomPreviews,
-    'tcl-no-draft-emotes': !settings.emoteDraftPreview,
     'tcl-chat-width': settings.chatWidth > 0,
     'tcl-chat-left': settings.chatSide === 'left',
     'tcl-chat-reversed': settings.reverseChat,

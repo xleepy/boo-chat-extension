@@ -4,6 +4,7 @@ import {
   NATIVE_EMOTE,
   previewTwitchDraftEmote,
   ROW,
+  setTwitchDraftEmotesEnabled,
 } from '@/shared/lib/twitch';
 import { EMOTE_PICKER_BUTTON, EmoteMenu } from '@/features/emote-picker';
 import type { EmoteCatalogSource } from '@/entities/emote';
@@ -199,10 +200,10 @@ export class EmoteComposer {
     );
     const { settings, emotes, locale } = this.options;
     connectTwitchDraftEmotes(editor, signal, (code) => {
-      const { animatedEmotes, emoteDraftPreview } = settings();
-      if (!emoteDraftPreview) return;
       const emote = emotes.current.catalog.byCode.get(code);
-      return emote && emoteSource(emote, animatedEmotes);
+      if (emote) {
+        return emoteSource(emote, settings().animatedEmotes);
+      }
     });
     this.suggestions = new EmoteSuggestions({
       settings,
@@ -247,6 +248,9 @@ export class EmoteComposer {
   }
 
   refresh(): void {
+    if (this.editor) {
+      setTwitchDraftEmotesEnabled(this.editor, this.options.settings().emoteDraftPreview);
+    }
     this.refreshMenu();
     this.suggestions?.refresh();
   }

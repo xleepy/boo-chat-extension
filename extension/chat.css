@@ -430,16 +430,6 @@
   }
 }
 .tcl-composer { position: relative; block-size: 0; }
-.tcl-no-draft-emotes [data-a-target="wysiwyg-chat-input-emote"]:has(
-  img[src^="https://cdn.7tv.app/emote/"], img[src^="https://cdn.betterttv.net/emote/"]
-)::before {
-  content: attr(aria-label);
-}
-.tcl-no-draft-emotes [data-a-target="wysiwyg-chat-input-emote"] img:is(
-  [src^="https://cdn.7tv.app/emote/"], [src^="https://cdn.betterttv.net/emote/"]
-) {
-  display: none;
-}
 .tcl-palette {
   position: absolute;
   z-index: 20;
