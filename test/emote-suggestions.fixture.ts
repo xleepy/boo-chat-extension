@@ -95,8 +95,13 @@ async function exerciseSuggestions(): Promise<void> {
   root.prepend(tray);
 
   let reachedTwitch = false;
-  editor.addEventListener('keydown', () => {
+  const sentMessages: string[] = [];
+  editor.addEventListener('keydown', (event) => {
     reachedTwitch = true;
+    if (event.key === 'Enter' && !event.shiftKey && !event.defaultPrevented) {
+      sentMessages.push(editor.value);
+      event.preventDefault();
+    }
   });
   function type(text: string): void {
     editor.value = text;
@@ -223,13 +228,12 @@ async function exerciseSuggestions(): Promise<void> {
       !unmatchedTab.defaultPrevented && !reachedTwitch,
       'Keep focus navigation when there is no match',
     );
-    native.hidden = true;
+    press('Enter');
     expect(
-      !press('Enter').defaultPrevented && reachedTwitch,
-      'Forward Enter when there are no choices',
+      sentMessages.length === 1 && sentMessages[0] === ':missing',
+      'Send the current message on Enter while the native tray still contains stale matches',
     );
 
-    native.hidden = false;
     type(':fi');
     press('Escape');
     expect(!codes() && reachedTwitch, 'Close Boo and let Twitch clear its selection');
@@ -276,6 +280,20 @@ async function exerciseSuggestions(): Promise<void> {
       'Accept with Tab when Boo is enabled again',
     );
     expect(String(editor.value) === 'FixtureWave ', 'Accept the preferred external emote');
+
+    settings = { ...settings, preferEmotes: false };
+    for (const key of ['Enter', 'Tab']) {
+      native.replaceChildren();
+      type('before :fi');
+      const highlighted = root.querySelector(`#${LIST_ID} [aria-selected="true"] img`);
+      expect(highlighted?.getAttribute('alt') === sevenTV.code, 'Highlight the external match');
+      native.append(twitch);
+      const accept = press(key);
+      expect(
+        accept.defaultPrevented && !reachedTwitch && String(editor.value) === 'before FixtureWave ',
+        `${key} accepts the highlighted emote when a higher-priority match arrives before refresh`,
+      );
+    }
     type(':fi');
   } finally {
     composer.mount(undefined);

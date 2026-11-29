@@ -383,16 +383,22 @@ export class EmoteSuggestions {
       return;
     }
 
-    // Twitch can update its choices before the next animation frame.
-    this.refresh();
-    this.handleEmoteKey(event);
+    this.handleEmoteKey(event, token);
   };
 
-  private handleEmoteKey(event: KeyboardEvent): void {
-    const { shown } = this.store.getState();
-    const { key } = event;
-    if (event.shiftKey) {
-      if ((key === 'Enter' || key === 'Tab') && hasNativeCompletion(this.scope)) {
+  private handleEmoteKey(event: KeyboardEvent, token: string): void {
+    const { key, shiftKey } = event;
+    const acceptKey = key === 'Enter' || key === 'Tab';
+    let shown = this.store.getState().shown;
+    const acceptingShownEmote = acceptKey && !shiftKey && shown?.token === token;
+    // Twitch can change its choices before the next render. Accept the selection already shown.
+    if (!acceptingShownEmote) {
+      this.refresh();
+      shown = this.store.getState().shown;
+    }
+
+    if (shiftKey) {
+      if (acceptKey && hasNativeCompletion(this.scope)) {
         // Keep browser newline and focus navigation while bypassing the hidden choices.
         event.stopImmediatePropagation();
       }
@@ -407,14 +413,14 @@ export class EmoteSuggestions {
       return;
     }
     if (!shown) {
-      if (hasNativeCompletion(this.scope)) {
-        // The hidden list can still receive keys while Twitch updates it.
+      // Enter must reach Twitch's submit handler even with stale native options.
+      if (key !== 'Enter' && hasNativeCompletion(this.scope)) {
         event.stopImmediatePropagation();
       }
       return;
     }
     consume(event);
-    if (key === 'Enter' || key === 'Tab') {
+    if (acceptKey) {
       this.acceptedEnter = key === 'Enter';
       this.accept(shown.items[shown.selected]);
       return;
