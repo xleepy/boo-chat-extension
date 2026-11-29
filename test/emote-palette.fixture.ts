@@ -25,8 +25,8 @@ function find<T extends Element>(root: ParentNode, selector: string): T {
   return element;
 }
 
-async function waitForCommit(check: () => unknown, message: string): Promise<void> {
-  const deadline = performance.now() + 800;
+async function waitForCommit(check: () => unknown, message: string, timeout = 800): Promise<void> {
+  const deadline = performance.now() + timeout;
   while (!check() && performance.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 16));
   }
@@ -170,7 +170,8 @@ async function exercisePicker(): Promise<void> {
     requests[0].reject(new Error('Fixture request failed'));
     await waitForCommit(
       () => root.querySelector('.catalog-actions button'),
-      'Suspense should reveal retry after the request fails',
+      'The failure should reveal retry without the Suspense fallback delay',
+      160,
     );
     equal(
       status(),
@@ -203,7 +204,8 @@ async function exercisePicker(): Promise<void> {
     });
     await waitForCommit(
       () => buttons().length === 1,
-      'Suspense should reveal the filtered Twitch catalog',
+      'The ready catalog should render without the Suspense fallback delay',
+      160,
     );
     equal(buttons().length, 1, 'The loaded list should respect the current query');
     equal(
@@ -216,7 +218,7 @@ async function exercisePicker(): Promise<void> {
     equal(lockedEmote.disabled, true, 'Locked Twitch emotes should be disabled');
     equal(buttons().length, 24, 'The Twitch catalog should start with one page');
     observers.at(-1)?.reach(find(root, '[data-next-group="twitch-channel"]'));
-    equal(buttons().length, 26, 'Twitch pagination should work after Suspense reveals the list');
+    equal(buttons().length, 26, 'Twitch pagination should work after the list loads');
   } finally {
     palette.disconnect();
     palette.element.remove();

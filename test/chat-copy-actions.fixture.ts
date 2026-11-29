@@ -1,0 +1,167 @@
+import { defaults } from '@/entities/settings';
+import { createLocaleStore } from '@/shared/i18n';
+import english from '@/shared/i18n/locales/en.json';
+import ukrainian from '@/shared/i18n/locales/uk.json';
+import { ChatRows } from '@/widgets/chat-messages';
+
+function expect(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(message);
+}
+
+function chatRow(message: string) {
+  const row = document.createElement('div');
+  row.className = 'chat-line__message';
+  const wrapper = document.createElement('div');
+  const body = document.createElement('span');
+  body.className = 'chat-line__message-container';
+  body.dataset.aTarget = 'chat-line-message-body';
+  const text = document.createTextNode(message);
+  body.append(text);
+  const icons = document.createElement('span');
+  icons.className = 'chat-line__icons';
+  wrapper.append(body, icons);
+  row.append(wrapper);
+  return { row, wrapper, text, icons };
+}
+
+async function nextFrame(): Promise<void> {
+  await new Promise<void>((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+  );
+}
+
+async function exerciseCopyActions(): Promise<void> {
+  // Headless Chrome's virtual time advances timers without scheduling display frames.
+  window.requestAnimationFrame = (callback) =>
+    window.setTimeout(() => callback(performance.now()), 16);
+  window.cancelAnimationFrame = (id) => window.clearTimeout(id);
+  const writes: { text: string; resolve: () => void; reject: (error: Error) => void }[] = [];
+  Object.defineProperty(navigator, 'clipboard', {
+    value: {
+      writeText: (text: string) =>
+        new Promise<void>((resolve, reject) => {
+          writes.push({ text, resolve, reject });
+        }),
+    },
+  });
+  const root = document.createElement('main');
+  const first = chatRow('First message');
+  const second = chatRow('Second message');
+  second.icons.remove();
+  const nested = chatRow('Nested message');
+  nested.row.className = 'pinned-chat__message';
+  nested.wrapper.className = 'chat-line__message';
+  root.append(first.row, second.row, nested.row);
+  document.body.append(root);
+  const locale = createLocaleStore('en');
+  let settings = defaults;
+  const rows = new ChatRows(locale, () => ({ settings, emotes: new Map() }));
+  rows.mount(root);
+
+  try {
+    rows.invalidate();
+    await nextFrame();
+    expect(!root.querySelector('.tcl-copy'), 'The default chat should have no copy buttons');
+    settings = { ...settings, copyMessages: true };
+    rows.updateSettings({ copyMessages: true });
+    await nextFrame();
+    const button = first.icons.querySelector<HTMLButtonElement>('.tcl-copy');
+    const fallback = second.row.querySelector<HTMLButtonElement>(
+      ':scope > .tcl-copy-action button',
+    );
+    const status = first.icons.querySelector('.tcl-copy-status');
+    const icon = button?.querySelector('.tcl-copy-icon');
+    expect(button && fallback && status && icon, 'Render both native-slot and fallback buttons');
+    expect(status.getAttribute('role') === 'status', 'Announce clipboard feedback');
+    expect(button.getAttribute('aria-label') === english.chatCopy.message, 'Label the copy button');
+
+    let rowClicks = 0;
+    first.row.addEventListener('click', () => rowClicks++);
+    button.focus();
+    icon.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(rowClicks === 0, 'Copying must leave Twitch row actions alone');
+    expect(writes[0]?.text === 'First message', 'Copy only the selected message');
+    writes[0].resolve();
+    await Promise.resolve();
+    expect(status.textContent === english.chatCopied.message, 'Announce a successful copy');
+
+    locale.getState().setLanguage('uk');
+    expect(button.getAttribute('aria-label') === ukrainian.chatCopy.message, 'Translate the label');
+    expect(
+      fallback.closest('.tcl-copy-action')?.getAttribute('lang') === 'uk',
+      'Update fallback language',
+    );
+    expect(
+      String(status.textContent) === ukrainian.chatCopied.message,
+      'Translate current feedback',
+    );
+
+    button.click();
+    first.text.data = 'Edited message';
+    rows.enqueue(first.row);
+    await nextFrame();
+    expect(first.row.querySelector('.tcl-copy') === button, 'Reuse the button after a text edit');
+    expect(document.activeElement === button, 'Keep keyboard focus on the reused button');
+    writes[1].resolve();
+    await Promise.resolve();
+    expect(!status.textContent, 'Clear stale feedback after an edit');
+
+    const newIcons = first.icons.cloneNode(false);
+    first.icons.replaceWith(newIcons);
+    rows.enqueue(first.row);
+    await nextFrame();
+    expect(
+      first.row.querySelector('.tcl-copy') === button,
+      'Reuse the button when Twitch replaces the toolbar',
+    );
+    button.click();
+    expect(writes[2]?.text === 'Edited message', 'Copy the current text after an edit');
+    writes[2].reject(new Error('Clipboard unavailable'));
+    await Promise.resolve();
+    expect(status.textContent === ukrainian.chatCopyFailed.message, 'Report clipboard errors');
+    button.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+    expect(!status.textContent, 'Clear feedback when the pointer returns to the button');
+
+    rows.updateSettings({ hideRules: '!edited message' });
+    await nextFrame();
+    expect(!first.row.querySelector('.tcl-copy'), 'Hide the copy action for a filtered message');
+    second.row.remove();
+    rows.releaseRemoved(second.row);
+    expect(
+      !fallback.isConnected && !second.row.querySelector('.tcl-copy'),
+      'Release actions with removed rows',
+    );
+    rows.updateSettings({ hideRules: '' });
+    await nextFrame();
+    expect(first.row.querySelector('.tcl-copy'), 'Restore the action when a row becomes visible');
+
+    const nestedButton = nested.icons.querySelector<HTMLButtonElement>('.tcl-copy');
+    expect(nestedButton, 'Render a copy button in the nested toolbar');
+    let nestedRowClicks = 0;
+    nested.wrapper.addEventListener('click', () => nestedRowClicks++);
+    nestedButton.click();
+    const nestedWrite = writes.at(-1);
+    expect(nestedWrite?.text === 'Nested message', 'Copy from a toolbar inside a nested row');
+    expect(nestedRowClicks === 0, 'Keep nested copy clicks out of the row handlers');
+    nestedWrite.resolve();
+
+    settings = { ...settings, copyMessages: false };
+    rows.updateSettings({ copyMessages: false });
+    await nextFrame();
+    expect(!root.querySelector('.tcl-copy'), 'Remove the actions when copying is disabled');
+  } finally {
+    rows.mount(undefined);
+    root.remove();
+  }
+}
+
+const result = document.querySelector<HTMLOutputElement>('#result')!;
+void exerciseCopyActions().then(
+  () => {
+    result.dataset.status = 'passed';
+  },
+  (error: unknown) => {
+    result.dataset.status = 'failed';
+    result.textContent = String(error);
+  },
+);

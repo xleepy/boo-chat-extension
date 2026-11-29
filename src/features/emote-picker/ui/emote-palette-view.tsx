@@ -1,4 +1,3 @@
-import { Suspense } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
 import { useStore } from 'zustand';
 import { CloseButton } from '@/shared/ui/close-button';
@@ -6,7 +5,7 @@ import { useI18n } from '@/shared/ui/i18n';
 import { emoteScopes } from '@/entities/emote';
 import type { EmoteScope, EmoteSelection } from '@/entities/emote';
 import { pickerProviders } from '../model/palette-types';
-import type { PickerProvider, PickerStore, TwitchCatalogRequest } from '../model/palette-types';
+import type { PickerProvider, PickerStore, TwitchCatalog } from '../model/palette-types';
 import { ProviderButton } from './provider-button';
 import { PickerIcon } from './picker-icons';
 import { PickerCatalog } from './picker-catalog';
@@ -16,14 +15,13 @@ const scopeLabels = { channel: 'emoteChannel', global: 'emoteGlobal' } as const;
 
 interface EmotePaletteViewProps {
   store: PickerStore;
-  twitchCatalog?: TwitchCatalogRequest;
   onKey: (event: KeyboardEvent<HTMLDivElement>) => void;
   onSearch: (query: string) => void;
   onSelectProvider: (provider: PickerProvider) => void;
   onSelectScope: (scope: EmoteScope) => void;
   onAvatarError: (url: string) => void;
   onInsert: (emote: EmoteSelection) => void;
-  onRetry: (attempt: TwitchCatalogRequest) => void;
+  onRetry: (previous: TwitchCatalog) => void;
   observePageEnds: () => (() => void) | undefined;
   dismiss: () => void;
   openNativeTwitch: () => void;
@@ -31,7 +29,6 @@ interface EmotePaletteViewProps {
 
 export function EmotePaletteView({
   store,
-  twitchCatalog,
   onKey,
   onSearch,
   onSelectProvider,
@@ -52,13 +49,11 @@ export function EmotePaletteView({
   const scope = state.scope ?? defaultScope;
   const needle = query.trim().toLowerCase();
   const searching = needle !== '';
-  let catalogKey = 'external';
   let searchLabel = message('emoteSearch');
   let twitchAttribute: '' | undefined;
   if (twitch) {
     searchLabel = message('emoteSearchTwitch');
     twitchAttribute = '';
-    catalogKey = 'twitch-' + twitchCatalog?.attempt;
   }
 
   function handleSearch(event: FormEvent<HTMLInputElement>): void {
@@ -123,25 +118,15 @@ export function EmotePaletteView({
           </div>
         )}
         <div className="catalog" id="tcl-menu-catalog" aria-label={message('emoteSets')}>
-          <Suspense
-            key={catalogKey}
-            fallback={
-              <p className="empty" role="status">
-                {message('emoteTwitchLoading')}
-              </p>
-            }
-          >
-            <PickerCatalog
-              state={state}
-              twitchCatalog={twitchCatalog}
-              scope={scope}
-              needle={needle}
-              onInsert={onInsert}
-              onRetry={onRetry}
-              observePageEnds={observePageEnds}
-              openNativeTwitch={openNativeTwitch}
-            />
-          </Suspense>
+          <PickerCatalog
+            state={state}
+            scope={scope}
+            needle={needle}
+            onInsert={onInsert}
+            onRetry={onRetry}
+            observePageEnds={observePageEnds}
+            openNativeTwitch={openNativeTwitch}
+          />
         </div>
       </div>
     </div>

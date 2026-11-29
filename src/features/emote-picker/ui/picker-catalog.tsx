@@ -1,14 +1,9 @@
-import { use, useLayoutEffect } from 'react';
+import { useLayoutEffect } from 'react';
 import { useI18n } from '@/shared/ui/i18n';
 import { availableRecentEmotes, emoteProviders } from '@/entities/emote';
 import type { EmoteScope, EmoteSelection } from '@/entities/emote';
 import { GROUP_PAGE_SIZE } from '../model/palette-types';
-import type {
-  PickerGroup,
-  PickerPage,
-  PickerState,
-  TwitchCatalogRequest,
-} from '../model/palette-types';
+import type { PickerGroup, PickerPage, PickerState, TwitchCatalog } from '../model/palette-types';
 import { CatalogPage } from './catalog-page';
 
 function sourceGroups(state: PickerState, scope: EmoteScope, searching: boolean): PickerGroup[] {
@@ -69,7 +64,6 @@ function CatalogPages({
 
 export function PickerCatalog({
   state,
-  twitchCatalog,
   scope,
   needle,
   onInsert,
@@ -78,26 +72,32 @@ export function PickerCatalog({
   openNativeTwitch,
 }: {
   state: PickerState;
-  twitchCatalog?: TwitchCatalogRequest;
   scope: EmoteScope;
   needle: string;
   onInsert: (emote: EmoteSelection) => void;
-  onRetry: (attempt: TwitchCatalogRequest) => void;
+  onRetry: (previous: TwitchCatalog) => void;
   observePageEnds: () => (() => void) | undefined;
   openNativeTwitch: () => void;
 }) {
   const { message } = useI18n();
   let groups: readonly PickerGroup[];
-  if (state.provider === 'twitch' && twitchCatalog) {
-    const result = use(twitchCatalog.result);
-    if (result.status === 'failed') {
+  if (state.provider === 'twitch') {
+    const catalog = state.twitchCatalog;
+    if (!catalog || catalog.status === 'loading') {
+      return (
+        <p className="empty" role="status">
+          {message('emoteTwitchLoading')}
+        </p>
+      );
+    }
+    if (catalog.status === 'failed') {
       return (
         <>
           <p className="empty" role="status">
             {message('emoteTwitchLoadFailed')}
           </p>
           <div className="catalog-actions">
-            <button type="button" onClick={() => onRetry(twitchCatalog)}>
+            <button type="button" onClick={() => onRetry(catalog)}>
               {message('emoteRetry')}
             </button>
             <button type="button" onClick={openNativeTwitch}>
@@ -107,7 +107,7 @@ export function PickerCatalog({
         </>
       );
     }
-    groups = result.groups;
+    groups = catalog.groups;
   } else {
     groups = sourceGroups(state, scope, needle !== '');
   }

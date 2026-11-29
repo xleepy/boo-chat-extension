@@ -95,3 +95,7 @@ testInBrowser(
   'locale updates reach separate React roots and keep the options page independent',
   'i18n.fixture.ts',
 );
+testInBrowser(
+  'copy actions survive chat edits, follow the locale, and report clipboard outcomes',
+  'chat-copy-actions.fixture.ts',
+);
