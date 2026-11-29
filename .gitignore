@@ -3,3 +3,4 @@ extension/generated/
 /extension/_locales/
 .extension-check.*/
 /.review-artifacts/
+/.worktrees/
