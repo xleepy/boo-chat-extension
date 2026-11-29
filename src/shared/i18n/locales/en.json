@@ -73,6 +73,9 @@
   "settingsAutocomplete": {
     "message": "Suggest emotes after “:” and select with Enter or Tab"
   },
+  "settingsEmoteDraftPreview": {
+    "message": "Preview 7TV and BetterTTV emotes in the chat input"
+  },
   "settingsPreferEmotes": {
     "message": "Prioritize 7TV and BetterTTV in suggestions"
   },

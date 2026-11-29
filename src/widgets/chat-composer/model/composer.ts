@@ -199,8 +199,10 @@ export class EmoteComposer {
     );
     const { settings, emotes, locale } = this.options;
     connectTwitchDraftEmotes(editor, signal, (code) => {
+      const { animatedEmotes, emoteDraftPreview } = settings();
+      if (!emoteDraftPreview) return;
       const emote = emotes.current.catalog.byCode.get(code);
-      return emote && emoteSource(emote, settings().animatedEmotes);
+      return emote && emoteSource(emote, animatedEmotes);
     });
     this.suggestions = new EmoteSuggestions({
       settings,
@@ -261,8 +263,7 @@ export class EmoteComposer {
     if (emote.provider) {
       const current = this.options.emotes.current.catalog.byCode.get(emote.code);
       if (current?.provider === emote.provider && current.id === emote.id) {
-        const image = emoteSource(current, this.options.settings().animatedEmotes);
-        previewTwitchDraftEmote(this.editor, emote.code, image);
+        previewTwitchDraftEmote(this.editor, emote.code);
       }
       void recordRecentEmote(emote).catch(() => {});
     }

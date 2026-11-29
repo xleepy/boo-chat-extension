@@ -9,7 +9,7 @@ const point = (offset: number) => ({ path: [0, 0], offset });
 const image = 'https://cdn.7tv.app/emote/0123456789abcdef01234567/2x.webp';
 let text = '';
 let inserted: { node: unknown; options: unknown } | undefined;
-let imageEnabled = true;
+let source: string | undefined = image;
 const editor = {
   children: [],
   selection: { anchor: point(0), focus: point(0) },
@@ -51,7 +51,7 @@ try {
   const lifetime = new AbortController();
   installTwitchDraftEmotes();
   connectTwitchDraftEmotes(input, lifetime.signal, (code) =>
-    imageEnabled && code === 'peepoHappy' ? image : undefined,
+    code === 'peepoHappy' ? source : undefined,
   );
 
   editor.insertText('hi peepoHappy');
@@ -77,9 +77,11 @@ try {
   beginDraft('');
   editor.insertText('peepoHappy ');
   check(inserted === undefined, 'an ordinary multi-character insertion must keep its own meaning');
-  previewTwitchDraftEmote(input, 'peepoHappy', 'https://example.com/emote.webp');
+  source = 'https://example.com/emote.webp';
+  previewTwitchDraftEmote(input, 'peepoHappy');
   check(inserted === undefined, 'a draft image must come from an emote CDN');
-  previewTwitchDraftEmote(input, 'peepoHappy', image);
+  source = image;
+  previewTwitchDraftEmote(input, 'peepoHappy');
   check(inserted !== undefined, 'a picked emote should preview immediately');
 
   beginDraft('notpeepoHappy');
@@ -93,9 +95,17 @@ try {
   input.dispatchEvent(new CompositionEvent('compositionend'));
 
   beginDraft('peepoHappy');
-  imageEnabled = false;
+  source = undefined;
   editor.insertText(' ');
-  check(inserted === undefined, 'manual previews should follow the current catalog');
+  check(inserted === undefined, 'typing a code must stay text when the preview is unavailable');
+
+  beginDraft('');
+  editor.insertText('peepoHappy ');
+  previewTwitchDraftEmote(input, 'peepoHappy');
+  check(
+    inserted === undefined,
+    'a picked code must also stay text when the preview is unavailable',
+  );
 
   input.remove();
   lifetime.abort();

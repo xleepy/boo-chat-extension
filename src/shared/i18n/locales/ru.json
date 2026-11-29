@@ -73,6 +73,9 @@
   "settingsAutocomplete": {
     "message": "Подсказки смайлов по : с выбором через Enter или Tab"
   },
+  "settingsEmoteDraftPreview": {
+    "message": "Показывать смайлы 7TV и BetterTTV в поле ввода"
+  },
   "settingsPreferEmotes": {
     "message": "Приоритет 7TV и BetterTTV в подсказках"
   },

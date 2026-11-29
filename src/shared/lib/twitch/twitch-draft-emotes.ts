@@ -38,8 +38,8 @@ export function connectTwitchDraftEmotes(
   input.dispatchEvent(new Event(ATTACH, { bubbles: true }));
 }
 
-export function previewTwitchDraftEmote(input: HTMLElement, code: string, image: string): void {
-  input.dispatchEvent(new CustomEvent(PREVIEW, { detail: { code, image } }));
+export function previewTwitchDraftEmote(input: HTMLElement, code: string): void {
+  input.dispatchEvent(new CustomEvent(PREVIEW, { detail: code }));
 }
 
 interface SlatePoint {
@@ -150,6 +150,7 @@ export function installTwitchDraftEmotes(): void {
     connected.add(input);
     const lifetime = new AbortController();
     const { signal } = lifetime;
+    const findImage = (code: string) => requestPageData(input, IMAGE_REQUEST, readImage, code);
     let composing = false;
     input.addEventListener('compositionstart', () => (composing = true), { signal });
     input.addEventListener('compositionend', () => (composing = false), { signal });
@@ -160,21 +161,17 @@ export function installTwitchDraftEmotes(): void {
       insertText.call(editor, text);
       if (text !== ' ' || signal.aborted || composing || lastInsertedText(editor, previous) !== ' ')
         return;
-      previewCompletedWord(editor, (code) =>
-        requestPageData(input, IMAGE_REQUEST, readImage, code),
-      );
+      previewCompletedWord(editor, findImage);
     };
     editor.insertText = insertAndPreview;
 
     input.addEventListener(
       PREVIEW,
       (event) => {
-        const detail: unknown = (event as CustomEvent<unknown>).detail;
-        if (event.target !== input || !isRecord(detail) || typeof detail.code !== 'string') return;
-        const { code } = detail;
-        const image = readImage(detail.image);
-        if (!image || lastInsertedText(editor)?.trim() !== code) return;
-        previewCompletedWord(editor, (word) => (word === code ? image : undefined));
+        const code: unknown = (event as CustomEvent<unknown>).detail;
+        if (event.target !== input || typeof code !== 'string') return;
+        if (lastInsertedText(editor)?.trim() !== code) return;
+        previewCompletedWord(editor, (word) => (word === code ? findImage(word) : undefined));
       },
       { signal },
     );
