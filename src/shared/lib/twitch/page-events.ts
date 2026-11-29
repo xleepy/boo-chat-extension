@@ -3,11 +3,12 @@ interface PageEvents {
   response: string;
 }
 
-// The page script responds during dispatch, before the caller resumes.
+// The listener responds during dispatch, before the caller resumes.
 export function requestPageData<T>(
   target: Element,
   events: PageEvents,
   parse: (detail: unknown) => T | undefined,
+  detail?: unknown,
 ): T | undefined {
   let value: T | undefined;
   const onResponse = (event: Event) => {
@@ -15,7 +16,7 @@ export function requestPageData<T>(
   };
   target.addEventListener(events.response, onResponse, { once: true });
   try {
-    target.dispatchEvent(new Event(events.request, { bubbles: true }));
+    target.dispatchEvent(new CustomEvent(events.request, { bubbles: true, detail }));
   } finally {
     target.removeEventListener(events.response, onResponse);
   }

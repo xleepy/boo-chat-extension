@@ -1,9 +1,16 @@
-import { EDITOR, NATIVE_EMOTE, ROW } from '@/shared/lib/twitch';
+import {
+  connectTwitchDraftEmotes,
+  EDITOR,
+  NATIVE_EMOTE,
+  previewTwitchDraftEmote,
+  ROW,
+  setTwitchDraftEmotesEnabled,
+} from '@/shared/lib/twitch';
 import { EMOTE_PICKER_BUTTON, EmoteMenu } from '@/features/emote-picker';
 import type { EmoteCatalogSource } from '@/entities/emote';
 import { EmoteSuggestions } from '@/features/emote-autocomplete';
 import type { EmoteSelection } from '@/entities/emote';
-import { recordRecentEmote } from '@/entities/emote';
+import { emoteSource, recordRecentEmote } from '@/entities/emote';
 import type { Settings } from '@/entities/settings';
 import type { LocaleStore } from '@/shared/i18n';
 
@@ -192,6 +199,12 @@ export class EmoteComposer {
       { signal },
     );
     const { settings, emotes, locale } = this.options;
+    connectTwitchDraftEmotes(editor, signal, (code) => {
+      const emote = emotes.current.catalog.byCode.get(code);
+      if (emote) {
+        return emoteSource(emote, settings().animatedEmotes);
+      }
+    });
     this.suggestions = new EmoteSuggestions({
       settings,
       catalog: () => emotes.current.catalog,
@@ -235,6 +248,9 @@ export class EmoteComposer {
   }
 
   refresh(): void {
+    if (this.editor) {
+      setTwitchDraftEmotesEnabled(this.editor, this.options.settings().emoteDraftPreview);
+    }
     this.refreshMenu();
     this.suggestions?.refresh();
   }
@@ -248,7 +264,13 @@ export class EmoteComposer {
     if (caret) restoreCaret(this.editor, caret);
     if (!insertEmoteCode(this.editor, emote.code, replaceLength)) return false;
     this.suggestions?.dismiss();
-    if (emote.provider) void recordRecentEmote(emote).catch(() => {});
+    if (emote.provider) {
+      const current = this.options.emotes.current.catalog.byCode.get(emote.code);
+      if (current?.provider === emote.provider && current.id === emote.id) {
+        previewTwitchDraftEmote(this.editor, emote.code);
+      }
+      void recordRecentEmote(emote).catch(() => {});
+    }
     return true;
   }
 

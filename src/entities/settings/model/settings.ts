@@ -13,6 +13,7 @@ export const defaults = {
   emoteMargin: -0.5,
   emoteMenu: true,
   autocomplete: true,
+  emoteDraftPreview: true,
   preferEmotes: false,
   insertOnRightClick: false,
   mediaMode: 'both' as 'links' | 'both' | 'preview' | 'hide',

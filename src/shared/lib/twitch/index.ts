@@ -18,4 +18,10 @@ export type { TwitchEmoteSection, TwitchEmoteSets } from './twitch-emote-data';
 export { loadChannelAvatar } from './channel-avatar';
 export { loadTwitchEmoteSets, visibleTwitchPicker } from './twitch-emote-source';
 export { onTwitchPopover } from './twitch-popover';
+export {
+  connectTwitchDraftEmotes,
+  installTwitchDraftEmotes,
+  previewTwitchDraftEmote,
+  setTwitchDraftEmotesEnabled,
+} from './twitch-draft-emotes';
 export { reactProps } from './twitch-react';

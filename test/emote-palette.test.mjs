@@ -92,6 +92,10 @@ testInBrowser(
   'emote-suggestions.fixture.ts',
 );
 testInBrowser(
+  'draft emotes use the active catalog and replace only the completed word',
+  'draft-emotes.fixture.ts',
+);
+testInBrowser(
   'the Boo settings button remounts when Twitch reuses its popover',
   'chat-settings.fixture.ts',
 );

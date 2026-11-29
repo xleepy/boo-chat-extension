@@ -11,6 +11,7 @@ export const emotePreferences = [
   { key: 'emoteMargin', labelKey: 'settingsEmoteMargin', step: 0.1 },
   { key: 'emoteMenu', labelKey: 'settingsEmoteMenu' },
   { key: 'autocomplete', labelKey: 'settingsAutocomplete' },
+  { key: 'emoteDraftPreview', labelKey: 'settingsEmoteDraftPreview' },
   { key: 'preferEmotes', labelKey: 'settingsPreferEmotes' },
   { key: 'insertOnRightClick', labelKey: 'settingsInsertOnRightClick' },
 ] as const satisfies readonly { key: SettingKey; labelKey: MessageKey; step?: number }[];
