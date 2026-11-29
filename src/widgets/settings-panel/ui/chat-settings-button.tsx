@@ -45,8 +45,8 @@ export function ChatSettingsButton({ openDialog }: { openDialog: () => void }) {
         <img
           src={chrome.runtime.getURL('icons/settings-mascot.gif')}
           alt=""
-          width={48}
-          height={38}
+          width={36}
+          height={28}
         />
       </picture>
       {label}
