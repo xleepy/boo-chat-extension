@@ -63,7 +63,10 @@ function textBeforeCaret(editor: HTMLElement): string {
 
 function activeToken(editor: HTMLElement): string {
   const token = textBeforeCaret(editor).match(/\S+$/u)?.[0] ?? '';
-  return /^:?[\p{L}\p{N}_-]{1,64}$/u.test(token) ? token : '';
+  if (/^:[^@/\s\p{Cc}]{0,64}$/u.test(token) || /^[\p{L}\p{N}_-]{1,64}$/u.test(token)) {
+    return token;
+  }
+  return '';
 }
 
 function placeCaretAtEnd(editor: HTMLElement, selection: Selection, slate: boolean): boolean {

@@ -1,29 +1,23 @@
 import chatStyles from '../extension/chat.css';
-import type { Emote } from '@/entities/emote';
+import type { Emote, EmoteProvider } from '@/entities/emote';
 import { defaults } from '@/entities/settings';
-import { EmoteSuggestions } from '@/features/emote-autocomplete';
 import { createLocaleStore } from '@/shared/i18n';
+import { EmoteComposer } from '@/widgets/chat-composer';
+
+const CDN = 'https://static-cdn.jtvnw.net/emoticons/v2/';
+const LIST_ID = 'tcl-emote-suggestions';
 
 function expect(condition: unknown, message: string): asserts condition {
-  if (!condition) throw new Error(message);
+  if (!condition) {
+    throw new Error(message);
+  }
 }
 
-function exerciseSuggestions(): void {
-  const stylesheet = new CSSStyleSheet();
-  stylesheet.replaceSync(chatStyles);
-  document.adoptedStyleSheets = [stylesheet];
-
-  const root = document.createElement('div');
-  root.className = 'chat-input';
-  const editor = document.createElement('textarea');
-  editor.setAttribute('aria-controls', 'native-suggestions');
-  root.append(editor);
-  document.body.append(root);
-
-  const emote: Emote = {
-    provider: 'sevenTV',
+function externalEmote(provider: EmoteProvider, code: string): Emote {
+  return {
+    provider,
     id: '1',
-    code: 'FixtureWave',
+    code,
     page: '',
     image: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7',
     width: 28,
@@ -31,54 +25,168 @@ function exerciseSuggestions(): void {
     listed: true,
     overlay: false,
   };
-  const catalog = { groups: [], byCode: new Map([[emote.code, emote]]) };
-  let settings = { ...defaults, preferEmotes: true };
-  const lifetime = new AbortController();
-  const inserted: string[] = [];
-  const suggestions = new EmoteSuggestions({
-    locale: createLocaleStore('en'),
-    root,
-    editor,
-    signal: lifetime.signal,
+}
+
+function twitchOption(code: string, source?: string): HTMLButtonElement {
+  const button = document.createElement('button');
+  button.dataset.aTarget = code;
+  const image = new Image();
+  if (source) {
+    image.alt = code;
+    image.src = source;
+  }
+  button.append(image, code);
+  return button;
+}
+
+function nextSuggestionsFrame(): Promise<void> {
+  return new Promise((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+  );
+}
+
+async function exerciseSuggestions(): Promise<void> {
+  // Headless Chrome advances virtual timers even without a display frame.
+  window.requestAnimationFrame = (callback) =>
+    window.setTimeout(() => callback(performance.now()), 16);
+  window.cancelAnimationFrame = (id) => window.clearTimeout(id);
+
+  Object.assign(globalThis, {
+    chrome: {
+      storage: { local: { get: async () => ({}), onChanged: { addListener() {} } } },
+      runtime: { sendMessage: async () => ({ ok: true }) },
+    },
+  });
+  const stylesheet = new CSSStyleSheet();
+  stylesheet.replaceSync(chatStyles);
+  document.adoptedStyleSheets = [stylesheet];
+
+  const root = document.body.appendChild(document.createElement('div'));
+  root.className = 'chat-input';
+  const editor = root.appendChild(document.createElement('textarea'));
+  editor.dataset.aTarget = 'chat-input';
+  editor.setAttribute('aria-controls', 'native-suggestions');
+
+  const sevenTV = externalEmote('sevenTV', 'FixtureWave');
+  const betterTTV = externalEmote('betterTTV', 'FixtureClap');
+  const catalog = {
+    groups: [],
+    byCode: new Map([
+      [sevenTV.code, sevenTV],
+      [betterTTV.code, betterTTV],
+    ]),
+  };
+  let settings = { ...defaults };
+  const composer = new EmoteComposer({
     settings: () => settings,
-    catalog: () => catalog,
-    readToken: () => editor.value,
-    insert: (selection) => {
-      inserted.push(selection.code);
-      return true;
+    locale: createLocaleStore('en'),
+    emotes: {
+      current: {
+        catalog,
+        status: {
+          sevenTV: { channel: 'ready', global: 'ready' },
+          betterTTV: { channel: 'ready', global: 'ready' },
+        },
+      },
+      retryFailed() {},
     },
   });
 
+  const tray = document.createElement('div');
+  tray.className = 'chat-input-tray__open--web-nonpersistent';
+  tray.style.cssText = 'position:absolute;width:350px;height:230px;border:1px solid';
+  const native = tray.appendChild(document.createElement('div'));
+  native.className = 'autocomplete-match-list';
+  native.id = 'native-suggestions';
+  root.prepend(tray);
+
+  let reachedTwitch = false;
+  const sentMessages: string[] = [];
+  editor.addEventListener('keydown', (event) => {
+    reachedTwitch = true;
+    if (event.key === 'Enter' && !event.shiftKey && !event.defaultPrevented) {
+      sentMessages.push(editor.value);
+      event.preventDefault();
+    }
+  });
+  function type(text: string): void {
+    editor.value = text;
+    editor.setSelectionRange(text.length, text.length);
+    editor.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  function press(key: string, options?: KeyboardEventInit): KeyboardEvent {
+    reachedTwitch = false;
+    const event = new KeyboardEvent('keydown', {
+      ...options,
+      key,
+      bubbles: true,
+      cancelable: true,
+    });
+    editor.dispatchEvent(event);
+    return event;
+  }
+  function list(): HTMLImageElement[] {
+    return [
+      ...root.querySelectorAll<HTMLImageElement>(`.tcl-composer:not([hidden]) #${LIST_ID} img`),
+    ];
+  }
+  function codes(): string {
+    return list()
+      .map((image) => image.alt)
+      .join(' ');
+  }
+
+  composer.mount(root);
   try {
     const dock = root.querySelector<HTMLElement>('.tcl-composer');
     expect(dock && !dock.hasAttribute('lang'), 'Keep the React suggestion list idle on startup');
     editor.focus();
-    editor.value = ':fi';
-    suggestions.refresh();
-    const external = root.querySelector('#tcl-emote-suggestions');
-    expect(external, 'Expected the external list');
-    expect(external.querySelector('[aria-label="FixtureWave"]'), 'Expected an external result');
-    expect(dock.lang === 'en', 'Mount the localized list when matching suggestions first appear');
+    type('before :');
+    expect(codes() === 'FixtureWave FixtureClap', 'Open Boo suggestions for a bare colon');
+    expect(dock.lang === 'en', 'Mount the localized list on the first query');
+    expect(getComputedStyle(tray).visibility === 'hidden', 'Hide the empty Twitch tray');
 
-    const tray = document.createElement('div');
-    tray.className = 'chat-input-tray__open--web-nonpersistent';
-    tray.style.cssText = 'position:absolute;width:350px;height:230px;border:1px solid';
-    const native = document.createElement('div');
-    native.className = 'autocomplete-match-list';
-    native.id = 'native-suggestions';
-    const option = document.createElement('button');
-    option.setAttribute('role', 'option');
-    option.textContent = 'Native suggestion';
-    native.append(option);
-    tray.append(native);
-    root.prepend(tray);
-
-    expect(getComputedStyle(tray).visibility === 'hidden', 'The Twitch tray still paints a frame');
-    expect(
-      getComputedStyle(external).visibility === 'visible',
-      'The external list must stay visible',
+    type('before :fi');
+    const twitch = twitchOption('FixtureTwitch');
+    const twitchImage = twitch.querySelector('img')!;
+    twitchImage.srcset = [
+      '//static-cdn.jtvnw.net/emoticons/v2/2/default/dark/1.0 1.0x',
+      `${CDN}2/default/dark/2.0 2.0x`,
+      `${CDN}2/default/dark/3.0 3.0x`,
+    ].join(', ');
+    const duplicate = twitchOption(sevenTV.code, `${CDN}3/default/dark/1.0`);
+    duplicate.querySelector('img')!.srcset = `${CDN}6/default/dark/2.0 2x`;
+    const locked = twitchOption('FixtureLocked', `${CDN}4/default/dark/1.0`);
+    locked.disabled = true;
+    const otherImage = twitchOption(
+      'FixtureUser',
+      'https://static-cdn.jtvnw.net/jtv_user_pictures/avatar.png',
     );
-    expect(option.getClientRects().length > 0, 'Native priority requires the option geometry');
+    const substring = twitchOption('OtherFixture', `${CDN}5/default/dark/1.0`);
+    native.append(twitch, duplicate, locked, otherImage, substring);
+    await nextSuggestionsFrame();
+
+    expect(
+      codes() === 'FixtureTwitch FixtureWave FixtureClap OtherFixture',
+      'Combine all providers, deduplicate by code and rank prefix matches before substring matches',
+    );
+    expect(
+      list()[0].src === `${CDN}2/default/dark/2.0`,
+      'Read the 2.0x density from Twitch srcset',
+    );
+    expect(
+      list()[1].src === `${CDN}6/default/dark/2.0`,
+      'Keep the default Twitch priority and use the current srcset over a stale src',
+    );
+    expect(
+      editor.getAttribute('aria-controls') === LIST_ID,
+      'Point assistive tech at the Boo list',
+    );
+    expect(
+      editor.getAttribute('aria-activedescendant') === LIST_ID + '-0',
+      'Select the first match after the native options arrive',
+    );
+    expect(getComputedStyle(native).visibility === 'hidden', 'Hide the native suggestions');
 
     const cancel = document.createElement('button');
     cancel.textContent = 'Cancel reply';
@@ -87,71 +195,157 @@ function exerciseSuggestions(): void {
       getComputedStyle(cancel).visibility === 'visible',
       'Keep controls outside the list usable',
     );
-    expect(getComputedStyle(native).visibility === 'hidden', 'Keep the duplicate list hidden');
     cancel.remove();
 
-    settings = { ...settings, preferEmotes: false };
-    suggestions.refresh();
-    expect(getComputedStyle(tray).visibility === 'visible', 'Restore the tray at native priority');
-    expect(editor.getAttribute('aria-controls') === native.id, 'Restore the native ARIA reference');
-
-    option.removeAttribute('role');
-    suggestions.refresh();
-    expect(getComputedStyle(option).visibility === 'visible', 'Respect a plain Twitch button');
-    expect(editor.getAttribute('aria-controls') === native.id, 'Keep the plain Twitch list active');
-
-    editor.value = 'fi';
-    editor.dispatchEvent(new Event('input', { bubbles: true }));
-    const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
-    editor.dispatchEvent(tab);
-    expect(!tab.defaultPrevented && !inserted.length, 'Leave Tab to the plain Twitch button');
-
-    option.setAttribute('role', 'option');
-    tray.style.visibility = 'hidden';
-    editor.value = ':fi';
-    editor.dispatchEvent(new Event('input', { bubbles: true }));
-    expect(option.getClientRects().length > 0, 'The hidden Twitch option must retain its geometry');
-    const fallback = root.querySelector('#tcl-emote-suggestions');
+    settings = { ...settings, preferEmotes: true, animatedEmotes: false };
+    composer.refresh();
     expect(
-      fallback &&
-        fallback.getClientRects().length > 0 &&
-        getComputedStyle(fallback).visibility === 'visible' &&
-        editor.getAttribute('aria-controls') === fallback.id,
-      'Show external matches when Twitch hides its list',
+      codes() === 'FixtureWave FixtureClap FixtureTwitch OtherFixture',
+      'Apply provider priority inside Boo',
     );
-    tray.style.removeProperty('visibility');
-    const nextTab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
-    editor.dispatchEvent(nextTab);
-    expect(!nextTab.defaultPrevented && !inserted.length, 'Respect Twitch before the next refresh');
+    expect(list()[0].src === sevenTV.image, 'Use the preferred provider for duplicate codes');
     expect(
-      getComputedStyle(option).visibility === 'visible' &&
-        editor.getAttribute('aria-controls') === native.id,
-      'Give priority back to Twitch when its option becomes visible',
+      list()[2].src === `${CDN}2/static/dark/2.0`,
+      'Honor the static emote setting for Twitch',
     );
 
-    settings = { ...settings, preferEmotes: true };
+    const arrow = press('ArrowUp');
+    expect(arrow.defaultPrevented && !reachedTwitch, 'Boo owns navigation when the list is open');
+    expect(
+      editor.getAttribute('aria-activedescendant') === LIST_ID + '-3',
+      'Wrap keyboard selection',
+    );
+    press('ArrowUp');
+    const shiftEnter = press('Enter', { shiftKey: true });
+    expect(!shiftEnter.defaultPrevented && !reachedTwitch, 'Keep the browser newline action');
+    const enter = press('Enter');
+    expect(
+      enter.defaultPrevented && !reachedTwitch,
+      'Accept in Boo without sending the chat message',
+    );
+    expect(
+      editor.value === 'before FixtureTwitch ',
+      'Replace the query with the selected Twitch emote',
+    );
+    expect(
+      press('Enter', { repeat: true }).defaultPrevented,
+      'Suppress repeat after inserting on Enter',
+    );
+
+    type(':missing');
+    expect(
+      !codes() && getComputedStyle(native).visibility === 'hidden',
+      'Hide stale Twitch results with no match',
+    );
+    const unmatchedTab = press('Tab');
+    expect(
+      !unmatchedTab.defaultPrevented && !reachedTwitch,
+      'Keep focus navigation when there is no match',
+    );
+    press('Enter');
+    expect(
+      sentMessages.length === 1 && sentMessages[0] === ':missing',
+      'Send the current message on Enter while the native tray still contains stale matches',
+    );
+
+    type(':fi');
+    press('Escape');
+    expect(!codes() && reachedTwitch, 'Close Boo and let Twitch clear its selection');
+    expect(
+      getComputedStyle(native).visibility === 'hidden',
+      'Keep the Twitch menu hidden after Escape',
+    );
+    expect(
+      editor.getAttribute('aria-controls') === native.id,
+      'Restore the original ARIA reference',
+    );
+
+    const mention = document.createElement('button');
+    mention.textContent = 'Native text suggestion';
+    native.replaceChildren(mention);
     for (const token of ['@fixture', '/help']) {
-      editor.value = ':fi';
-      editor.dispatchEvent(new Event('input', { bubbles: true }));
-      expect(getComputedStyle(tray).visibility === 'hidden', 'External suggestions own the tray');
-      editor.value = token;
-      editor.dispatchEvent(new Event('input', { bubbles: true }));
+      type(token);
       expect(
-        getComputedStyle(tray).visibility === 'visible',
+        !codes() && getComputedStyle(tray).visibility === 'visible',
         'Keep the tray for mentions and commands',
       );
+      expect(
+        !press('Tab').defaultPrevented && reachedTwitch,
+        'Leave non-emote autocomplete keys to Twitch',
+      );
     }
+
+    native.replaceChildren(twitch);
+    type(':fi');
+    settings = { ...settings, autocomplete: false };
+    composer.refresh();
+    expect(
+      !codes() && getComputedStyle(tray).visibility === 'visible',
+      'Restore native behavior when Boo autocomplete is disabled',
+    );
+    expect(
+      !press('Tab').defaultPrevented && reachedTwitch,
+      'Leave disabled autocomplete keys to Twitch',
+    );
+    settings = { ...settings, autocomplete: true };
+    composer.refresh();
+    expect(
+      press('Tab').defaultPrevented && !reachedTwitch,
+      'Accept with Tab when Boo is enabled again',
+    );
+    expect(String(editor.value) === 'FixtureWave ', 'Accept the preferred external emote');
+
+    settings = { ...settings, preferEmotes: false };
+    for (const key of ['Enter', 'Tab']) {
+      native.replaceChildren();
+      type('before :fi');
+      const highlighted = root.querySelector(`#${LIST_ID} [aria-selected="true"] img`);
+      expect(highlighted?.getAttribute('alt') === sevenTV.code, 'Highlight the external match');
+      native.append(twitch);
+      const accept = press(key);
+      expect(
+        accept.defaultPrevented && !reachedTwitch && String(editor.value) === 'before FixtureWave ',
+        `${key} accepts the highlighted emote when a higher-priority match arrives before refresh`,
+      );
+
+      native.replaceChildren();
+      type(':fixturetw');
+      expect(!codes(), 'Keep the list closed while there are no matches');
+      native.append(twitch);
+      const messageCount: number = sentMessages.length;
+      const unseen = press(key);
+      expect(String(editor.value) === ':fixturetw', `${key} leaves the query intact before paint`);
+      if (key === 'Enter') {
+        expect(
+          sentMessages.length === messageCount + 1 && sentMessages.at(-1) === ':fixturetw',
+          'Send on Enter before the first match is shown',
+        );
+      } else {
+        expect(
+          !unseen.defaultPrevented && !reachedTwitch,
+          'Keep Tab navigation before the list opens',
+        );
+      }
+    }
+    type(':fi');
   } finally {
-    lifetime.abort();
+    composer.mount(undefined);
+    expect(
+      getComputedStyle(tray).visibility === 'visible',
+      'Clear suppression when the composer unmounts',
+    );
     root.remove();
   }
 }
 
-const result = document.querySelector<HTMLOutputElement>('#result')!;
-try {
-  exerciseSuggestions();
-  result.dataset.status = 'passed';
-} catch (error) {
-  result.dataset.status = 'failed';
-  result.textContent = String(error);
-}
+const result = document.querySelector<HTMLOutputElement>('#result');
+expect(result, 'Missing result element');
+void exerciseSuggestions().then(
+  () => {
+    result.dataset.status = 'passed';
+  },
+  (error: unknown) => {
+    result.dataset.status = 'failed';
+    result.textContent = String(error);
+  },
+);

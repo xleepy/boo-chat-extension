@@ -88,7 +88,7 @@ testInBrowser(
   'channel-transition.fixture.ts',
 );
 testInBrowser(
-  'emote suggestions honor native priority and preserve independent Twitch tray controls',
+  'emote suggestions combine Twitch, 7TV and BetterTTV in the Boo composer',
   'emote-suggestions.fixture.ts',
 );
 testInBrowser(
