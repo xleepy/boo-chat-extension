@@ -47,7 +47,7 @@ function twitchImage(image: HTMLImageElement): string | undefined {
   let firstCandidate: string | undefined;
   // React can reuse the image while currentSrc still refers to the previous option.
   for (const candidate of image.srcset.split(',')) {
-    const [source, size] = candidate.trim().split(/\s+/u);
+    const [source, density] = candidate.trim().split(/\s+/u);
     let url = source;
     if (source.startsWith('//')) {
       url = `https:${source}`;
@@ -55,7 +55,7 @@ function twitchImage(image: HTMLImageElement): string | undefined {
     if (!TWITCH_IMAGE.test(url)) {
       continue;
     }
-    if (size === '2x') {
+    if (density?.endsWith('x') && Number(density.slice(0, -1)) === 2) {
       return url;
     }
     firstCandidate ??= url;

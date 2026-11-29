@@ -27,13 +27,14 @@ function externalEmote(provider: EmoteProvider, code: string): Emote {
   };
 }
 
-function twitchOption(code: string, source: string): HTMLButtonElement {
+function twitchOption(code: string, source?: string): HTMLButtonElement {
   const button = document.createElement('button');
   button.dataset.aTarget = code;
-  button.setAttribute('role', 'option');
   const image = new Image();
-  image.alt = code;
-  image.src = source;
+  if (source) {
+    image.alt = code;
+    image.src = source;
+  }
   button.append(image, code);
   return button;
 }
@@ -146,10 +147,15 @@ async function exerciseSuggestions(): Promise<void> {
     expect(getComputedStyle(tray).visibility === 'hidden', 'Hide the empty Twitch tray');
 
     type('before :fi');
-    const twitch = twitchOption('FixtureTwitch', `${CDN}1/default/dark/1.0`);
+    const twitch = twitchOption('FixtureTwitch');
     const twitchImage = twitch.querySelector('img')!;
-    twitchImage.srcset = `//static-cdn.jtvnw.net/emoticons/v2/2/default/dark/1.0 1x, ${CDN}2/default/dark/2.0 2x`;
+    twitchImage.srcset = [
+      '//static-cdn.jtvnw.net/emoticons/v2/2/default/dark/1.0 1.0x',
+      `${CDN}2/default/dark/2.0 2.0x`,
+      `${CDN}2/default/dark/3.0 3.0x`,
+    ].join(', ');
     const duplicate = twitchOption(sevenTV.code, `${CDN}3/default/dark/1.0`);
+    duplicate.querySelector('img')!.srcset = `${CDN}6/default/dark/2.0 2x`;
     const locked = twitchOption('FixtureLocked', `${CDN}4/default/dark/1.0`);
     locked.disabled = true;
     const otherImage = twitchOption(
@@ -164,10 +170,13 @@ async function exerciseSuggestions(): Promise<void> {
       codes() === 'FixtureTwitch FixtureWave FixtureClap OtherFixture',
       'Combine all providers, deduplicate by code and rank prefix matches before substring matches',
     );
-    expect(list()[0].src === `${CDN}2/default/dark/2.0`, 'Use the current srcset over a stale src');
     expect(
-      list()[1].src === duplicate.querySelector('img')?.src,
-      'Keep the default Twitch priority',
+      list()[0].src === `${CDN}2/default/dark/2.0`,
+      'Read the 2.0x density from Twitch srcset',
+    );
+    expect(
+      list()[1].src === `${CDN}6/default/dark/2.0`,
+      'Keep the default Twitch priority and use the current srcset over a stale src',
     );
     expect(
       editor.getAttribute('aria-controls') === LIST_ID,
@@ -303,7 +312,7 @@ async function exerciseSuggestions(): Promise<void> {
       type(':fixturetw');
       expect(!codes(), 'Keep the list closed while there are no matches');
       native.append(twitch);
-      const messageCount = sentMessages.length;
+      const messageCount: number = sentMessages.length;
       const unseen = press(key);
       expect(String(editor.value) === ':fixturetw', `${key} leaves the query intact before paint`);
       if (key === 'Enter') {
