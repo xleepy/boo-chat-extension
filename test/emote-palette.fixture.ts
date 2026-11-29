@@ -2,7 +2,7 @@ import english from '@/shared/i18n/locales/en.json';
 import ukrainian from '@/shared/i18n/locales/uk.json';
 import { createLocaleStore } from '@/shared/i18n';
 import { defaults } from '@/entities/settings';
-import type { EmoteCatalog } from '@/entities/emote';
+import type { EmoteCatalog, EmoteCatalogSnapshot, EmoteSetStatus } from '@/entities/emote';
 import type { Emote } from '@/entities/emote';
 import type { TwitchEmoteSets } from '@/shared/lib/twitch';
 
@@ -98,10 +98,35 @@ async function exercisePicker(): Promise<void> {
       },
     ],
   };
+  const emptyCatalog: EmoteCatalog = {
+    byCode: new Map(),
+    groups: catalog.groups.map((group) => ({ ...group, emotes: [] })),
+  };
+  function snapshot(catalog: EmoteCatalog, channel: EmoteSetStatus): EmoteCatalogSnapshot {
+    return {
+      catalog,
+      channelLogin: 'fixture_channel',
+      status: {
+        sevenTV: { channel, global: 'ready' },
+        betterTTV: { channel: 'ready', global: 'ready' },
+      },
+    };
+  }
+  let current = snapshot(emptyCatalog, 'loading');
+  let setRetries = 0;
   const palette = new EmotePalette({
     locale,
     settings: () => settings,
-    catalog: () => catalog,
+    emotes: {
+      get current() {
+        return current;
+      },
+      retryFailed() {
+        setRetries++;
+        current = snapshot(emptyCatalog, 'loading');
+        palette.refresh();
+      },
+    },
     recentEmotes: () => ({ sevenTV: [], betterTTV: [] }),
     loadTwitch: () => new Promise((resolve, reject) => requests.push({ resolve, reject })),
     insert: () => {},
@@ -121,6 +146,33 @@ async function exercisePicker(): Promise<void> {
       search.value = query;
       search.dispatchEvent(new Event('input', { bubbles: true }));
     };
+
+    equal(status(), english.emoteLoading.message, 'A pending 7TV set should show loading');
+    type('Fixture29');
+    equal(status(), english.emoteLoading.message, 'A search should wait for pending sets');
+    current = snapshot(emptyCatalog, 'failed');
+    palette.refresh();
+    equal(status(), english.emoteLoadFailed.message, 'A failed 7TV set should show an error');
+    find<HTMLButtonElement>(root, '.catalog-actions button').click();
+    equal(setRetries, 1, 'Retry should call the external catalog loader');
+    equal(status(), english.emoteLoading.message, 'Retrying a 7TV set should show loading again');
+    equal(root.activeElement, search, 'Retrying a 7TV set should focus the search input');
+    equal(search.value, 'Fixture29', 'A retry should preserve the query');
+    current = snapshot(emptyCatalog, 'ready');
+    palette.refresh();
+    equal(
+      status(),
+      english.emoteNoMatches.message,
+      'An empty successful search should show no matches',
+    );
+    type('');
+    equal(
+      find(root, '.catalog .empty').textContent,
+      english.emoteUnavailable.message,
+      'An empty successful set should show its empty state',
+    );
+    current = snapshot(catalog, 'ready');
+    palette.refresh();
 
     equal(buttons().length, 24, 'The picker should render the first page');
     const firstButton = buttons()[0];

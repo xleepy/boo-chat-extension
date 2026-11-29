@@ -17,6 +17,19 @@ export interface EmoteCatalog {
   groups: readonly EmoteGroup[];
 }
 
+export type EmoteSetStatus = 'loading' | 'ready' | 'failed';
+
+export interface EmoteCatalogSnapshot {
+  readonly catalog: EmoteCatalog;
+  readonly status: EmoteSets<EmoteSetStatus>;
+  readonly channelLogin?: string;
+}
+
+export interface EmoteCatalogSource {
+  readonly current: EmoteCatalogSnapshot;
+  retryFailed(): void;
+}
+
 export function createEmoteCatalog(
   channelLogin: string | undefined,
   sets: EmoteSets<{ emotes: readonly Emote[] }>,

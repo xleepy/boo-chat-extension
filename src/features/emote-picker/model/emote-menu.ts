@@ -1,5 +1,5 @@
 import { EmotePalette } from './emote-palette';
-import type { EmoteCatalog } from '@/entities/emote';
+import type { EmoteCatalogSource } from '@/entities/emote';
 import { hasEmoteProvider } from '@/entities/emote';
 import type { EmoteSelection } from '@/entities/emote';
 import { emptyRecentEmotes, watchRecentEmotes } from '@/entities/emote';
@@ -19,11 +19,12 @@ interface OpenMenu {
   palette: EmotePalette;
   events: AbortController;
   placementFrame: number;
+  avatarLogin?: string;
 }
 
 interface EmoteMenuOptions {
   settings: () => Settings;
-  catalog: () => EmoteCatalog;
+  emotes: EmoteCatalogSource;
   locale: LocaleStore;
   insert: (emote: EmoteSelection) => void;
 }
@@ -106,6 +107,20 @@ export class EmoteMenu {
       return;
     }
     menu.palette.refresh();
+    this.refreshAvatar(menu);
+  }
+
+  private refreshAvatar(menu: OpenMenu): void {
+    const login = this.options.emotes.current.channelLogin;
+    if (!login || menu.avatarLogin === login || !hasEmoteProvider(this.options.settings())) return;
+
+    menu.avatarLogin = login;
+    const { signal } = menu.events;
+    void loadChannelAvatar(login, signal).then((avatar) => {
+      if (avatar && !signal.aborted && menu.avatarLogin === login) {
+        menu.palette.showChannelAvatar(avatar);
+      }
+    });
   }
 
   private toggle(root: HTMLElement, opener: HTMLButtonElement): boolean {
@@ -169,17 +184,10 @@ export class EmoteMenu {
       : document.body;
     container.append(palette.element);
     placeMenu(menu);
-    palette.refresh();
+    this.refresh();
     palette.focusSearch();
 
     const { signal } = menu.events;
-    if (hasEmoteProvider(this.options.settings())) {
-      void loadChannelAvatar(root, signal).then((avatar) => {
-        if (avatar && !signal.aborted) {
-          palette.showChannelAvatar(avatar);
-        }
-      });
-    }
     const dismissOutside = (event: Event) => {
       const { target } = event;
       if (

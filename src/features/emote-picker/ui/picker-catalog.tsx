@@ -1,25 +1,41 @@
 import { useLayoutEffect } from 'react';
 import { useI18n } from '@/shared/ui/i18n';
 import { availableRecentEmotes, emoteProviders } from '@/entities/emote';
-import type { EmoteScope, EmoteSelection } from '@/entities/emote';
+import type { EmoteGroup, EmoteScope, EmoteSelection } from '@/entities/emote';
 import { GROUP_PAGE_SIZE } from '../model/palette-types';
 import type { PickerGroup, PickerPage, PickerState, TwitchCatalog } from '../model/palette-types';
 import { CatalogPage } from './catalog-page';
 
-function sourceGroups(state: PickerState, scope: EmoteScope, searching: boolean): PickerGroup[] {
-  const { provider, catalog, recentEmotes } = state;
-  if (!provider || provider === 'twitch') return [];
+function sourceGroups(state: PickerState, scope: EmoteScope, searching: boolean) {
+  const {
+    provider,
+    emotes: { catalog, status },
+    recentEmotes,
+  } = state;
+  let groups: EmoteGroup[];
   if (searching) {
-    return emoteProviders.flatMap((source) =>
+    groups = emoteProviders.flatMap((source) =>
       catalog.groups.filter((group) => group.provider === source),
     );
+  } else {
+    groups = catalog.groups.filter((group) => group.provider === provider && group.scope === scope);
   }
-  const visible: PickerGroup[] = catalog.groups.filter(
-    (group) => group.provider === provider && group.scope === scope,
-  );
-  const recent = availableRecentEmotes(recentEmotes, provider, catalog.byCode);
-  if (recent.length) visible.unshift({ id: `${provider}-recent`, scope: 'recent', emotes: recent });
-  return visible;
+
+  let loading = false;
+  let failed = false;
+  const visible: PickerGroup[] = [];
+  for (const group of groups) {
+    const setStatus = status[group.provider][group.scope];
+    if (setStatus === 'loading') loading = true;
+    if (setStatus === 'failed') failed = true;
+    if (setStatus === 'ready' || group.emotes.length) visible.push(group);
+  }
+  if (!searching && provider && provider !== 'twitch') {
+    const recent = availableRecentEmotes(recentEmotes, provider, catalog.byCode);
+    if (recent.length)
+      visible.unshift({ id: `${provider}-recent`, scope: 'recent', emotes: recent });
+  }
+  return { groups: visible, loading, failed };
 }
 
 function catalogPages(
@@ -67,7 +83,8 @@ export function PickerCatalog({
   scope,
   needle,
   onInsert,
-  onRetry,
+  onRetryTwitch,
+  onRetrySets,
   observePageEnds,
   openNativeTwitch,
 }: {
@@ -75,12 +92,15 @@ export function PickerCatalog({
   scope: EmoteScope;
   needle: string;
   onInsert: (emote: EmoteSelection) => void;
-  onRetry: (previous: TwitchCatalog) => void;
+  onRetryTwitch: (previous: TwitchCatalog) => void;
+  onRetrySets: () => void;
   observePageEnds: () => (() => void) | undefined;
   openNativeTwitch: () => void;
 }) {
   const { message } = useI18n();
   let groups: readonly PickerGroup[];
+  let loading = false;
+  let failed = false;
   if (state.provider === 'twitch') {
     const catalog = state.twitchCatalog;
     if (!catalog || catalog.status === 'loading') {
@@ -97,7 +117,7 @@ export function PickerCatalog({
             {message('emoteTwitchLoadFailed')}
           </p>
           <div className="catalog-actions">
-            <button type="button" onClick={() => onRetry(catalog)}>
+            <button type="button" onClick={() => onRetryTwitch(catalog)}>
               {message('emoteRetry')}
             </button>
             <button type="button" onClick={openNativeTwitch}>
@@ -109,11 +129,11 @@ export function PickerCatalog({
     }
     groups = catalog.groups;
   } else {
-    groups = sourceGroups(state, scope, needle !== '');
+    ({ groups, loading, failed } = sourceGroups(state, scope, needle !== ''));
   }
 
   const pages = catalogPages(groups, needle, state.limits);
-  if (!pages.length) {
+  if (!pages.length && !loading && !failed) {
     let label = message('emoteUnavailable');
     if (needle) label = message('emoteNoMatches');
     return (
@@ -123,11 +143,30 @@ export function PickerCatalog({
     );
   }
   return (
-    <CatalogPages
-      pages={pages}
-      animated={state.settings.animatedEmotes}
-      onInsert={onInsert}
-      observePageEnds={observePageEnds}
-    />
+    <>
+      {loading && (
+        <p className="empty" role="status">
+          {message('emoteLoading')}
+        </p>
+      )}
+      {failed && (
+        <>
+          <p className="empty" role="status">
+            {message('emoteLoadFailed')}
+          </p>
+          <div className="catalog-actions">
+            <button type="button" onClick={onRetrySets}>
+              {message('emoteRetry')}
+            </button>
+          </div>
+        </>
+      )}
+      <CatalogPages
+        pages={pages}
+        animated={state.settings.animatedEmotes}
+        onInsert={onInsert}
+        observePageEnds={observePageEnds}
+      />
+    </>
   );
 }

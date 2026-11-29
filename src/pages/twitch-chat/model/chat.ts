@@ -18,9 +18,10 @@ class Chat {
   private route: ChatRoute = { key: '' };
   private settings = defaults;
   private readonly locale = createLocaleStore(defaults.language);
-  private readonly catalog = new EmoteCatalogLoader(({ catalogChanged }) => {
+  private readonly catalog = new EmoteCatalogLoader(({ catalogChanged, channelChanged }) => {
     if (catalogChanged) this.composer.refresh();
-    this.rows.invalidate();
+    else this.composer.refreshMenu();
+    if (catalogChanged || channelChanged) this.rows.invalidate();
   });
   private readonly composer: EmoteComposer;
   private readonly points = new ChannelPointCollector();
@@ -43,7 +44,7 @@ class Chat {
   constructor() {
     this.composer = new EmoteComposer({
       settings: () => this.settings,
-      catalog: () => this.catalog.current.catalog,
+      emotes: this.catalog,
       locale: this.locale,
     });
     this.rows = new ChatRows(this.locale, () => ({

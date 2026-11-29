@@ -1,6 +1,6 @@
 import { EDITOR, NATIVE_EMOTE, ROW } from '@/shared/lib/twitch';
 import { EMOTE_PICKER_BUTTON, EmoteMenu } from '@/features/emote-picker';
-import type { EmoteCatalog } from '@/entities/emote';
+import type { EmoteCatalogSource } from '@/entities/emote';
 import { EmoteSuggestions } from '@/features/emote-autocomplete';
 import type { EmoteSelection } from '@/entities/emote';
 import { recordRecentEmote } from '@/entities/emote';
@@ -137,7 +137,7 @@ function insertEmoteCode(editor: HTMLElement, code: string, replaceLength: numbe
 
 interface ComposerOptions {
   settings: () => Settings;
-  catalog: () => EmoteCatalog;
+  emotes: EmoteCatalogSource;
   locale: LocaleStore;
 }
 
@@ -191,8 +191,11 @@ export class EmoteComposer {
       },
       { signal },
     );
+    const { settings, emotes, locale } = this.options;
     this.suggestions = new EmoteSuggestions({
-      ...this.options,
+      settings,
+      catalog: () => emotes.current.catalog,
+      locale,
       root,
       editor,
       signal,
@@ -232,8 +235,12 @@ export class EmoteComposer {
   }
 
   refresh(): void {
-    this.menu.refresh();
+    this.refreshMenu();
     this.suggestions?.refresh();
+  }
+
+  refreshMenu(): void {
+    this.menu.refresh();
   }
 
   private insert(emote: EmoteSelection, replaceLength = 0, caret?: Caret): boolean {
@@ -256,7 +263,7 @@ export class EmoteComposer {
     const code =
       external?.dataset.tclCode ?? event.target.closest<HTMLImageElement>(NATIVE_EMOTE)?.alt;
     if (!code) return;
-    const emote = external && this.options.catalog().byCode.get(code);
+    const emote = external && this.options.emotes.current.catalog.byCode.get(code);
     const selection =
       emote && (external.src === emote.image || external.src === emote.stillImage)
         ? emote

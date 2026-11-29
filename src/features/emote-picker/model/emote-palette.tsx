@@ -8,7 +8,12 @@ import type { Settings } from '@/entities/settings';
 import { twitchEmoteSections } from '@/shared/lib/twitch';
 import type { TwitchEmoteSets } from '@/shared/lib/twitch';
 import { emoteProviders } from '@/entities/emote';
-import type { EmoteCatalog, EmoteScope, EmoteSelection, RecentEmotes } from '@/entities/emote';
+import type {
+  EmoteCatalogSource,
+  EmoteScope,
+  EmoteSelection,
+  RecentEmotes,
+} from '@/entities/emote';
 import { EmotePaletteView } from '../ui/emote-palette-view';
 import { GROUP_PAGE_SIZE } from './palette-types';
 import type {
@@ -53,7 +58,7 @@ function twitchGroups(sets: TwitchEmoteSets): PickerGroup[] {
 interface PaletteOptions {
   locale: LocaleStore;
   settings: () => Settings;
-  catalog: () => EmoteCatalog;
+  emotes: EmoteCatalogSource;
   recentEmotes: () => RecentEmotes;
   insert: (emote: EmoteSelection) => void;
   dismiss: () => void;
@@ -78,7 +83,7 @@ export class EmotePalette {
       query: '',
       limits: new Map(),
       settings: options.settings(),
-      catalog: options.catalog(),
+      emotes: options.emotes.current,
       recentEmotes: options.recentEmotes(),
     }));
   }
@@ -92,7 +97,7 @@ export class EmotePalette {
     this.updateProvider({
       settings,
       provider,
-      catalog: this.options.catalog(),
+      emotes: this.options.emotes.current,
       recentEmotes: this.options.recentEmotes(),
     });
   }
@@ -113,7 +118,8 @@ export class EmotePalette {
             onSelectScope={this.selectScope}
             onAvatarError={this.onAvatarError}
             onInsert={this.options.insert}
-            onRetry={this.retryTwitch}
+            onRetryTwitch={this.retryTwitch}
+            onRetrySets={this.retryFailedSets}
             observePageEnds={this.observePageEnds}
             dismiss={this.options.dismiss}
             openNativeTwitch={this.options.openNativeTwitch}
@@ -236,6 +242,11 @@ export class EmotePalette {
     const { provider, twitchCatalog } = this.store.getState();
     if (provider !== 'twitch' || twitchCatalog !== previous) return;
     this.beginTwitchCatalog({});
+    this.focusSearch();
+  };
+
+  private readonly retryFailedSets = (): void => {
+    this.options.emotes.retryFailed();
     this.focusSearch();
   };
 }

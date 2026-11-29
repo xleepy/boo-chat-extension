@@ -367,11 +367,17 @@
   "emoteTwitchLoading": {
     "message": "Загрузка смайлікаў Twitch…"
   },
+  "emoteLoading": {
+    "message": "Загрузка смайлікаў…"
+  },
+  "emoteLoadFailed": {
+    "message": "Не ўдалося загрузіць наборы смайлікаў."
+  },
   "emoteNoMatches": {
     "message": "Смайлікі не знойдзены"
   },
   "emoteUnavailable": {
-    "message": "Смайлікі пакуль недаступныя"
+    "message": "Няма даступных смайлікаў"
   },
   "emoteProviderDisabled": {
     "message": "Крыніца $PROVIDER$ адключана",
