@@ -15,7 +15,14 @@ export type {
   EmoteThumbnail,
 } from './model/emotes';
 export { createEmoteCatalog, sameEmoteCatalog } from './model/emote-catalog';
-export type { EmoteCatalog, EmoteCatalogSettings, EmoteGroup } from './model/emote-catalog';
+export type {
+  EmoteCatalog,
+  EmoteCatalogSettings,
+  EmoteCatalogSnapshot,
+  EmoteCatalogSource,
+  EmoteGroup,
+  EmoteSetStatus,
+} from './model/emote-catalog';
 export {
   availableRecentEmotes,
   emptyRecentEmotes,

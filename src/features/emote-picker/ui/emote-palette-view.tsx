@@ -21,7 +21,8 @@ interface EmotePaletteViewProps {
   onSelectScope: (scope: EmoteScope) => void;
   onAvatarError: (url: string) => void;
   onInsert: (emote: EmoteSelection) => void;
-  onRetry: (previous: TwitchCatalog) => void;
+  onRetryTwitch: (previous: TwitchCatalog) => void;
+  onRetrySets: () => void;
   observePageEnds: () => (() => void) | undefined;
   dismiss: () => void;
   openNativeTwitch: () => void;
@@ -35,7 +36,8 @@ export function EmotePaletteView({
   onSelectScope,
   onAvatarError,
   onInsert,
-  onRetry,
+  onRetryTwitch,
+  onRetrySets,
   observePageEnds,
   dismiss,
   openNativeTwitch,
@@ -123,7 +125,8 @@ export function EmotePaletteView({
             scope={scope}
             needle={needle}
             onInsert={onInsert}
-            onRetry={onRetry}
+            onRetryTwitch={onRetryTwitch}
+            onRetrySets={onRetrySets}
             observePageEnds={observePageEnds}
             openNativeTwitch={openNativeTwitch}
           />

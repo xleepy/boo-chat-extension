@@ -370,11 +370,17 @@
   "emoteTwitchLoading": {
     "message": "Loading Twitch emotes…"
   },
+  "emoteLoading": {
+    "message": "Loading emotes…"
+  },
+  "emoteLoadFailed": {
+    "message": "Couldn't load emote sets."
+  },
   "emoteNoMatches": {
     "message": "No emotes found"
   },
   "emoteUnavailable": {
-    "message": "No emotes available yet"
+    "message": "No emotes available"
   },
   "emoteProviderDisabled": {
     "message": "$PROVIDER$ is disabled",

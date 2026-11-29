@@ -84,6 +84,10 @@ testInBrowser(
   'emote-palette.fixture.ts',
 );
 testInBrowser(
+  'channel emotes and avatars recover while a Twitch navigation is settling',
+  'channel-transition.fixture.ts',
+);
+testInBrowser(
   'emote suggestions honor native priority and preserve independent Twitch tray controls',
   'emote-suggestions.fixture.ts',
 );

@@ -1,6 +1,6 @@
 import { emoteProviders } from '@/entities/emote';
 import type {
-  EmoteCatalog,
+  EmoteCatalogSnapshot,
   EmoteGroup,
   EmoteProvider,
   EmoteScope,
@@ -41,7 +41,7 @@ export interface PickerState {
   query: string;
   limits: ReadonlyMap<PickerGroup['id'], number>;
   settings: Settings;
-  catalog: EmoteCatalog;
+  emotes: EmoteCatalogSnapshot;
   recentEmotes: RecentEmotes;
   twitchCatalog?: TwitchCatalog;
 }
