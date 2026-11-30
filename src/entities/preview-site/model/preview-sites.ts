@@ -49,18 +49,20 @@ export function watchPreviewSites(
   let watching = true;
   const listener = (changes: Record<string, chrome.storage.StorageChange>) => {
     const change = changes[storageKey];
-    if (watching && change) {
-      receivedChange = true;
-      onChange(readSites(change.newValue));
+    if (!watching || !change) {
+      return;
     }
+    receivedChange = true;
+    onChange(readSites(change.newValue));
   };
   chrome.storage.local.onChanged.addListener(listener);
   void chrome.storage.local
     .get(storageKey)
     .then((stored) => {
-      if (watching && !receivedChange) {
-        onChange(readSites(stored[storageKey]));
+      if (!watching || receivedChange) {
+        return;
       }
+      onChange(readSites(stored[storageKey]));
     })
     .catch(() => {});
   return () => {
@@ -88,11 +90,11 @@ export async function storePreviewSite({
   const storageKey = storageKeys[purpose];
   const stored = await chrome.storage.local.get(storageKey);
   const sites = readSites(stored[storageKey]);
-  const allowed = action === 'allow';
-  if (sites.has(site) === allowed) {
+  const shouldAllowSite = action === 'allow';
+  if (sites.has(site) === shouldAllowSite) {
     return;
   }
-  if (allowed) {
+  if (shouldAllowSite) {
     sites.add(site);
   } else {
     sites.delete(site);

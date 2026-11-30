@@ -81,7 +81,8 @@ class LinkPreview {
   }
 
   mount(placement: PreviewPlacement): void {
-    if (this.purpose === 'link' && this.placement?.anchor !== placement.anchor) {
+    const anchorChanged = this.placement?.anchor !== placement.anchor;
+    if (this.purpose === 'link' && anchorChanged) {
       this.observer?.disconnect();
       this.observer = undefined;
     }
@@ -91,17 +92,21 @@ class LinkPreview {
   }
 
   sync(): void {
-    if (!this.placement) return;
+    const placement = this.placement;
+    if (!placement) {
+      return;
+    }
 
+    const hasStartedPreview = this.observer !== undefined || this.state.kind !== 'idle';
     if (!this.canLoad()) {
-      if (this.observer || this.state.kind !== 'idle') {
+      if (hasStartedPreview) {
         this.reset();
         this.notice = undefined;
       }
-    } else if (!this.observer && this.state.kind === 'idle') {
+    } else if (!hasStartedPreview) {
       let visibilityTarget: HTMLElement = this.element;
       if (this.purpose === 'link') {
-        visibilityTarget = this.placement.anchor;
+        visibilityTarget = placement.anchor;
       }
       this.observeVisibility(visibilityTarget);
     }
@@ -124,18 +129,21 @@ class LinkPreview {
     if (!this.placement) {
       return false;
     }
-    return this.once || this.isAllowed(this.purpose, this.requestUrl.origin);
+    if (this.once) {
+      return true;
+    }
+    return this.isAllowed(this.purpose, this.requestUrl.origin);
   }
 
   private observeVisibility(target: HTMLElement): void {
     const observer = new IntersectionObserver((entries) => {
-      if (
-        this.observer !== observer ||
-        !entries.some((entry) => entry.isIntersecting) ||
-        !this.canLoad() ||
-        !this.element.isConnected
-      )
+      if (this.observer !== observer || !this.element.isConnected) {
         return;
+      }
+      const isVisible = entries.some((entry) => entry.isIntersecting);
+      if (!isVisible || !this.canLoad()) {
+        return;
+      }
 
       observer.disconnect();
       this.observer = undefined;
@@ -146,8 +154,12 @@ class LinkPreview {
   }
 
   private get phase(): PreviewPhase {
-    if (this.state.kind !== 'idle') return this.state.kind;
-    if (this.observer || this.saving) return 'loading';
+    if (this.state.kind !== 'idle') {
+      return this.state.kind;
+    }
+    if (this.observer || this.saving) {
+      return 'loading';
+    }
     return 'waiting';
   }
 
@@ -174,9 +186,10 @@ class LinkPreview {
     const { state, placement } = this;
     const replacesSource = placement?.mode === 'preview' && state.kind === 'ready';
     const checksSilently = this.purpose === 'link' && !this.notice && !this.saving;
+    const shouldHidePreview = checksSilently && (phase === 'loading' || phase === 'failed');
     this.element.dataset.tclPhase = phase;
-    this.element.hidden = checksSilently && (phase === 'loading' || phase === 'failed');
-    if (this.element.hidden) {
+    this.element.hidden = shouldHidePreview;
+    if (shouldHidePreview) {
       this.root.render(null);
       if (placement) {
         placement.changes.setHidden(placement.anchor, false);
@@ -197,7 +210,7 @@ class LinkPreview {
           statusKey={statusKey}
           href={this.source.target.href}
           targetHost={this.source.target.host}
-          imageHost={this.requestUrl.host}
+          requestHost={this.requestUrl.host}
           imageUrl={imageUrl}
           showDestination={replacesSource}
           onChoose={this.choose}
@@ -206,7 +219,8 @@ class LinkPreview {
       </I18nProvider>
     );
 
-    if (replacesSource && document.activeElement === placement.anchor) {
+    const shouldMoveFocus = replacesSource && document.activeElement === placement.anchor;
+    if (shouldMoveFocus) {
       flushSync(() => this.root.render(view));
       this.element
         .querySelector<HTMLElement>('.tcl-preview-destination')
@@ -221,7 +235,9 @@ class LinkPreview {
   }
 
   private readonly clearTouchHint = (button?: HTMLButtonElement): void => {
-    if (button && this.touchHint !== button) return;
+    if (button && this.touchHint !== button) {
+      return;
+    }
     this.touchHint?.removeAttribute('data-tcl-touch-hint');
     this.touchHint = undefined;
   };
@@ -231,24 +247,27 @@ class LinkPreview {
     button: HTMLButtonElement,
     event: MouseEvent,
   ): void => {
-    if (
-      !event.isTrusted ||
-      !this.placement ||
-      !this.element.isConnected ||
-      this.saving ||
-      this.canLoad()
-    )
+    const placement = this.placement;
+    if (!event.isTrusted || !placement || !this.element.isConnected) {
       return;
+    }
+    if (this.saving || this.canLoad()) {
+      return;
+    }
 
-    const touch = event instanceof PointerEvent && event.pointerType === 'touch';
-    if (this.purpose === 'image' && touch && this.touchHint !== button) {
+    const isTouchClick = event instanceof PointerEvent && event.pointerType === 'touch';
+    const shouldShowTouchHint =
+      this.purpose === 'image' && isTouchClick && this.touchHint !== button;
+    if (shouldShowTouchHint) {
       this.clearTouchHint();
       this.touchHint = button;
       button.setAttribute('data-tcl-touch-hint', '');
       return;
     }
     this.clearTouchHint();
-    if (event.detail === 0) this.placement.anchor.focus({ preventScroll: true });
+    if (event.detail === 0) {
+      placement.anchor.focus({ preventScroll: true });
+    }
     if (action === 'once') {
       this.once = true;
       this.notice = 'shownOnce';

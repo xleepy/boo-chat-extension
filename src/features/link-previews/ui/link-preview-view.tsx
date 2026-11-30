@@ -55,18 +55,20 @@ function PreviewActionButton({
   }
 
   function dismissTooltip(event: KeyboardEvent<HTMLButtonElement>): void {
-    if (event.key !== 'Escape') return;
+    if (event.key !== 'Escape') {
+      return;
+    }
     event.currentTarget.setAttribute('data-tcl-tooltip-dismissed', '');
     onClearTouch();
   }
 
-  let content = (
+  let buttonContent = (
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path d={action.path} />
     </svg>
   );
   if (showLabel) {
-    content = <span>{label}</span>;
+    buttonContent = <span>{label}</span>;
   }
 
   return (
@@ -82,7 +84,7 @@ function PreviewActionButton({
       onBlur={clearTooltip}
       onKeyDown={dismissTooltip}
     >
-      {content}
+      {buttonContent}
     </button>
   );
 }
@@ -93,7 +95,7 @@ export function LinkPreviewView({
   statusKey,
   href,
   targetHost,
-  imageHost,
+  requestHost,
   imageUrl,
   showDestination,
   onChoose,
@@ -104,18 +106,17 @@ export function LinkPreviewView({
   statusKey?: MessageKey;
   href: string;
   targetHost: string;
-  imageHost: string;
+  requestHost: string;
   imageUrl?: string;
   showDestination: boolean;
 }) {
   const { message } = useI18n();
   const showActionLabels = purpose === 'link';
-  const actionsDisabled = phase !== 'waiting';
   return (
     <>
       <span className="tcl-preview-skeleton" hidden={phase === 'ready' || phase === 'failed'}>
         <span className="tcl-preview-consent">
-          <strong className="tcl-preview-site">{imageHost}</strong>
+          <strong className="tcl-preview-site">{requestHost}</strong>
           <span className="tcl-preview-actions">
             {actions.map((action) => (
               <PreviewActionButton
@@ -123,7 +124,7 @@ export function LinkPreviewView({
                 action={action}
                 label={message(action.labels[purpose])}
                 showLabel={showActionLabels}
-                disabled={actionsDisabled}
+                disabled={phase !== 'waiting'}
                 onChoose={onChoose}
                 onClearTouch={onClearTouch}
               />

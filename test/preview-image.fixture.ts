@@ -228,10 +228,10 @@ async function installPreviewStorage(origin: string): Promise<Record<string, unk
   ) => boolean;
   type StorageListener = Parameters<typeof chrome.storage.local.onChanged.addListener>[0];
   const extensionId = 'fixture-extension';
-  const sender = { id: extensionId, origin: 'https://www.twitch.tv' };
-  const stored: Record<string, unknown> = { previewSites: [origin] };
-  const listeners = new Set<StorageListener>();
-  let receive: MessageListener | undefined;
+  const twitchSender = { id: extensionId, origin: 'https://www.twitch.tv' };
+  const storedSettings: Record<string, unknown> = { previewSites: [origin] };
+  const storageListeners = new Set<StorageListener>();
+  let receiveMessage: MessageListener | undefined;
   Object.assign(globalThis, {
     chrome: {
       runtime: {
@@ -240,47 +240,48 @@ async function installPreviewStorage(origin: string): Promise<Record<string, unk
         getURL: (path: string) => `chrome-extension://${extensionId}/${path}`,
         onMessage: {
           addListener(listener: MessageListener) {
-            receive = listener;
+            receiveMessage = listener;
           },
         },
         sendMessage: (message: unknown) =>
           new Promise((resolve) => {
-            expect(receive, 'The worker should listen for permission changes');
-            if (!receive(message, sender, resolve)) {
+            expect(receiveMessage, 'The worker should listen for permission changes');
+            if (!receiveMessage(message, twitchSender, resolve)) {
               resolve(undefined);
             }
           }),
       },
       storage: {
         local: {
-          get: async () => structuredClone(stored),
+          get: async () => structuredClone(storedSettings),
           async set(patch: Record<string, unknown>) {
-            Object.assign(stored, structuredClone(patch));
+            Object.assign(storedSettings, structuredClone(patch));
             const changes = Object.fromEntries(
-              Object.keys(patch).map((key) => [key, { newValue: stored[key] }]),
+              Object.keys(patch).map((key) => [key, { newValue: storedSettings[key] }]),
             );
-            for (const listener of listeners) {
+            for (const listener of storageListeners) {
               listener(changes);
             }
           },
           onChanged: {
-            addListener: (listener: StorageListener) => listeners.add(listener),
-            removeListener: (listener: StorageListener) => listeners.delete(listener),
+            addListener: (listener: StorageListener) => storageListeners.add(listener),
+            removeListener: (listener: StorageListener) => storageListeners.delete(listener),
           },
         },
       },
     },
   });
   await import('../src/app/entrypoints/worker');
-  return stored;
+  return storedSettings;
 }
 
 async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<void> {
   const origin = 'https://images.example.test';
-  const stored = await installPreviewStorage(origin);
+  const storedSettings = await installPreviewStorage(origin);
   const knownImageUrl = origin + '/image.jpg';
   const manualImageUrl = origin + '/manual';
   const imageUrl = origin + '/images?q=thumbnail&s=10';
+  const jpegUrls = [knownImageUrl, manualImageUrl, imageUrl];
   const articleUrl = origin + '/blog/recent';
   const makeAnchor = (url: string) => {
     const anchor = document.createElement('a');
@@ -330,7 +331,7 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
     renderer.fragment(articleText, articleUrl);
     previews.finish();
   };
-  const previewButton = (link: HTMLAnchorElement, action: string) =>
+  const previewButton = (link: HTMLAnchorElement, action: 'once' | 'remember') =>
     link.nextElementSibling?.querySelector<HTMLButtonElement>(`[data-tcl-action="${action}"]`);
   const imagePreview = (link: HTMLAnchorElement) =>
     link.nextElementSibling?.querySelector<HTMLImageElement>('.tcl-preview-picture img[src]');
@@ -339,18 +340,14 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
   const originalFetch = window.fetch;
   const requests: { url: string; options?: RequestInit }[] = [];
   function expectRequests(expectedUrls: readonly string[], message: string): void {
-    expect(
-      requests
-        .map(({ url }) => url)
-        .sort()
-        .join('\n') === [...expectedUrls].sort().join('\n'),
-      message,
-    );
+    const requestedUrls = requests.map(({ url }) => url).sort();
+    const sortedExpectedUrls = [...expectedUrls].sort();
+    expect(requestedUrls.join('\n') === sortedExpectedUrls.join('\n'), message);
   }
   window.fetch = async (input, options) => {
     const url = String(input);
     requests.push({ url, options });
-    if ([knownImageUrl, manualImageUrl, imageUrl].includes(url)) {
+    if (jpegUrls.includes(url)) {
       return new Response(jpeg, { headers: { 'Content-Type': 'image/jpeg' } });
     }
     return new Response('<p>An ordinary web page</p>', {
@@ -364,26 +361,32 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
       () => imagePreview(knownImageLink)?.naturalWidth === 4,
       'Use the saved image permission for a recognized URL',
     );
-    const once = previewButton(manualImageLink, 'once');
-    const remember = previewButton(imageLink, 'remember');
-    expect(once?.textContent === 'Check link once', 'Offer an explicit one-time link check');
+    const checkOnceButton = previewButton(manualImageLink, 'once');
+    const rememberSiteButton = previewButton(imageLink, 'remember');
     expect(
-      remember?.textContent === 'Always check links from this site',
+      checkOnceButton?.textContent === 'Check link once',
+      'Offer an explicit one-time link check',
+    );
+    expect(
+      rememberSiteButton?.textContent === 'Always check links from this site',
       'Offer separate consent for automatic checks',
     );
     expectRequests([knownImageUrl], 'The saved image permission cannot start ordinary link checks');
     expect(!imageLink.classList.contains('tcl-source-hidden'), 'Keep the link while checking');
 
-    once.focus();
+    checkOnceButton.focus();
     result.dataset.previewConsent = 'once';
     await waitFor(
       () => imagePreview(manualImageLink)?.naturalWidth === 4,
       'Check the selected link',
     );
     expectRequests([knownImageUrl, manualImageUrl], 'A one-time check requests just its own URL');
-    expect(stored.linkCheckSites === undefined, 'A one-time check does not save a new permission');
+    expect(
+      storedSettings.linkCheckSites === undefined,
+      'A one-time check does not save a new permission',
+    );
 
-    remember.focus();
+    rememberSiteButton.focus();
     result.dataset.previewConsent = 'remember';
     await waitFor(() => sites.link.has(origin), 'Save the automatic link check permission');
     changes.clear();
@@ -413,31 +416,34 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
       [knownImageUrl, manualImageUrl, imageUrl, articleUrl],
       'Check each full URL exactly once',
     );
-    expect(
-      requests.every(
-        ({ options }) =>
-          options?.credentials === 'omit' &&
-          options.redirect === 'error' &&
-          options.referrerPolicy === 'no-referrer',
-      ),
-      'Check links without credentials, redirects, or a referrer',
+    const usesPrivateFetchOptions = requests.every(
+      ({ options }) =>
+        options?.credentials === 'omit' &&
+        options.redirect === 'error' &&
+        options.referrerPolicy === 'no-referrer',
     );
+    expect(usesPrivateFetchOptions, 'Check links without credentials, redirects, or a referrer');
 
     const { mountSettingsPanel } = await import('@/widgets/settings-panel');
     document.body.append(settingsPanel);
     mountSettingsPanel(settingsPanel, { locale, signal: settingsLifetime.signal });
     settingsPanel.querySelector<HTMLButtonElement>('#tab-media')?.click();
-    const permissionLists = settingsPanel.querySelectorAll('.tcl-preview-sites');
-    const forget = () => permissionLists[1]?.querySelector<HTMLButtonElement>('button');
-    await waitFor(forget, 'The Links tab should list the separately allowed link check site');
-    const hideMode = () =>
+    const [imagePermissionList, linkPermissionList] =
+      settingsPanel.querySelectorAll('.tcl-preview-sites');
+    const findForgetLinkButton = () =>
+      linkPermissionList?.querySelector<HTMLButtonElement>('button');
+    await waitFor(
+      findForgetLinkButton,
+      'The Links tab should list the separately allowed link check site',
+    );
+    const hideModeOption = () =>
       settingsPanel.querySelector('select[name="mediaMode"] option[value="hide"]');
     await waitFor(
-      () => hideMode()?.textContent === 'Hide image links recognized by URL',
+      () => hideModeOption()?.textContent === 'Hide image links recognized by URL',
       'Describe the hide mode in the Links tab',
     );
-    expect(permissionLists[0]?.textContent?.includes(origin), 'Show the saved image permission');
-    const forgetButton = forget();
+    expect(imagePermissionList?.textContent?.includes(origin), 'Show the saved image permission');
+    const forgetButton = findForgetLinkButton();
     expect(forgetButton, 'Offer a button to revoke the link check permission');
     forgetButton.focus();
     result.dataset.previewConsent = 'forget';
@@ -445,7 +451,8 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
       () => previewButton(imageLink, 'remember')?.disabled === false,
       'Revoking link checks restores the consent controls',
     );
-    expect(!forget(), 'Remove the revoked permission from the Links tab');
+    expect(!findForgetLinkButton(), 'Remove the revoked permission from the Links tab');
+    expect(settingsPanel.contains(document.activeElement), 'Keep keyboard focus in the Links tab');
     expect(!sites.link.has(origin), 'Revoke the automatic check permission in storage');
     expect(sites.image.has(origin), 'Keep the original image permission in storage');
     expect(!imageLink.classList.contains('tcl-source-hidden'), 'Restore the original link');

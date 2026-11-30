@@ -17,11 +17,10 @@ export function PreviewSiteList({
   forgetSite: (purpose: PreviewSitePurpose, site: string) => void;
 }) {
   const { message } = useI18n();
-  const isEmpty = sites.length === 0;
   return (
     <FieldGroup label={message(labels[purpose])}>
-      <p hidden={!isEmpty}>{message('settingsNoPreviewSites')}</p>
-      <ul className="tcl-preview-sites" hidden={isEmpty}>
+      <p hidden={sites.length !== 0}>{message('settingsNoPreviewSites')}</p>
+      <ul className="tcl-preview-sites" hidden={sites.length === 0}>
         {sites.map((site) => (
           <li key={site}>
             <span>{site}</span>
@@ -29,9 +28,10 @@ export function PreviewSiteList({
               type="button"
               aria-label={message('settingsForgetSiteName', site)}
               onClick={(event) => {
-                if (event.isTrusted) {
-                  forgetSite(purpose, site);
+                if (!event.isTrusted) {
+                  return;
                 }
+                forgetSite(purpose, site);
               }}
             >
               {message('settingsForgetSite')}

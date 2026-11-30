@@ -136,35 +136,36 @@ export function mountSettingsPanel(
     );
   }
 
+  function updatePreviewSites(purpose: PreviewSitePurpose, sites: ReadonlySet<string>): void {
+    const tree = container.getRootNode();
+    let focusedElement = document.activeElement;
+    if (tree instanceof ShadowRoot) {
+      focusedElement = tree.activeElement;
+    }
+    const focusedSiteList = focusedElement?.closest('.tcl-preview-sites');
+    const applySites = () =>
+      store.setState(({ previewSites }) => ({
+        previewSites: { ...previewSites, [purpose]: [...sites].sort() },
+      }));
+    if (!focusedSiteList || !container.contains(focusedSiteList)) {
+      applySites();
+      return;
+    }
+    flushSync(applySites);
+    if (focusedElement?.isConnected) {
+      return;
+    }
+    const nextFocusTarget =
+      focusedSiteList.querySelector<HTMLElement>('button') ??
+      container.querySelector<HTMLElement>('#media select:not(:disabled)') ??
+      container.querySelector<HTMLElement>('#tab-media');
+    nextFocusTarget?.focus();
+  }
+
   const { initial, stop } = watchSettings((patch) => {
     store.setState(({ settings }) => ({ settings: { ...(settings ?? defaults), ...patch } }));
   });
   const initialSettings = store.getState().loadSettings(initial);
-  function updatePreviewSites(purpose: PreviewSitePurpose, sites: ReadonlySet<string>): void {
-    const tree = container.getRootNode();
-    let focused = document.activeElement;
-    if (tree instanceof ShadowRoot) {
-      focused = tree.activeElement;
-    }
-    const focusedList = focused?.closest('.tcl-preview-sites');
-    const updateSites = () =>
-      store.setState(({ previewSites }) => ({
-        previewSites: { ...previewSites, [purpose]: [...sites].sort() },
-      }));
-    if (focusedList) {
-      flushSync(updateSites);
-    } else {
-      updateSites();
-    }
-    if (focusedList && !focused?.isConnected) {
-      (
-        focusedList.querySelector<HTMLElement>('button') ??
-        container.querySelector<HTMLElement>('#media select:not(:disabled)') ??
-        container.querySelector<HTMLElement>('#tab-media')
-      )?.focus();
-    }
-  }
-
   const unwatchImageSites = watchPreviewSites('image', (sites) =>
     updatePreviewSites('image', sites),
   );

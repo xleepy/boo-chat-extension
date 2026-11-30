@@ -50,9 +50,9 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, respond) => {
   } else if (type === 'change-preview-site' && (isOptions || isTwitch)) {
     const { action, purpose = 'image' } = raw;
     const site = previewSite(raw.site);
-    const isSiteAction = action === 'allow' || action === 'forget';
-    const isSitePurpose = purpose === 'image' || purpose === 'link';
-    if (!site || !isSiteAction || !isSitePurpose) {
+    const isValidAction = action === 'allow' || action === 'forget';
+    const isValidPurpose = purpose === 'image' || purpose === 'link';
+    if (!site || !isValidAction || !isValidPurpose) {
       return false;
     }
     result = queueWrite(() => storePreviewSite({ action, purpose, site }));

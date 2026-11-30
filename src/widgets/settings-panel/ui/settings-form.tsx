@@ -54,15 +54,6 @@ export function SettingsForm({
     if (id === 'about') {
       return { id, label: title, content: <AboutProject />, focusable: true };
     }
-    let siteLists;
-    if (id === 'media') {
-      siteLists = (
-        <>
-          <PreviewSiteList purpose="image" sites={previewSites.image} forgetSite={forgetSite} />
-          <PreviewSiteList purpose="link" sites={previewSites.link} forgetSite={forgetSite} />
-        </>
-      );
-    }
     return {
       id,
       label: title,
@@ -71,7 +62,12 @@ export function SettingsForm({
           <Suspense fallback={loading}>
             <SettingsTabFields tab={id} initialSettings={initialSettings} settings={settings} />
           </Suspense>
-          {siteLists}
+          {id === 'media' && (
+            <>
+              <PreviewSiteList purpose="image" sites={previewSites.image} forgetSite={forgetSite} />
+              <PreviewSiteList purpose="link" sites={previewSites.link} forgetSite={forgetSite} />
+            </>
+          )}
         </>
       ),
     };
