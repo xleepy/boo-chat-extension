@@ -1,0 +1,245 @@
+import { defaults } from '@/entities/settings';
+import { MessagePreviews } from '@/features/link-previews';
+import { createLocaleStore } from '@/shared/i18n';
+import { rasterPreviewPreparers } from '../src/features/link-previews/api/raster-metadata';
+import {
+  MessageChanges,
+  MessageRenderer,
+} from '../src/widgets/chat-messages/model/message-content';
+
+// 4×4 BMP and two-frame APNG, GIF and WebP samples.
+const samples = {
+  'image/apng':
+    'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAACXBIWXMAAAABAAAAAQBPJcTWAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAAEAAAABAAAAAAAAAAAAAEAAgAAWWFSWQAAACJJREFUeJxjYGBg+A/G/0EUiAVk/IcIInGARD2I8b+B4T8AyHYT7S92iioAAAAaZmNUTAAAAAEAAAAEAAAAAQAAAAAAAAADAAEAAgAAwH0cmwAAABlmZEFUAAAAAnicY/jfwMDwn4Gh/v9/hv8AI+wF+wUP+F8AAAAASUVORK5CYII=',
+  'image/bmp':
+    'Qk1mAAAAAAAAADYAAAAoAAAABAAAAAQAAAABABgAAAAAADAAAAAAAAAAAAAAAAAAAAAAAAAAAAD8AAD8AAD8AAD8AAD8AAD8AAD8AAD8AAD8AAD8AAD8AAD8AAD8AAD8AAD8AAD8',
+  'image/gif':
+    'R0lGODlhBAAEAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAMgAAACwAAAAABAAEAAAICQABCBxIsCCAgAAh+QQBMgABACwAAAAABAAEAIEAAP8AAAAAAAAAAAAICQABCBxIsCCAgAA7',
+  'image/webp':
+    'UklGRg4BAABXRUJQVlA4WAoAAAACAAAAAwAAAwAAQU5JTQYAAAD/////AABBTk1GcAAAAAAAAAAAAAMAAAMAAPQBAAJWUDggWAAAAPABAJ0BKgQABAACADQlsALsLQzBsACyCAD+3h1vzRY/3/dbZLegE5jtnkSoq//lyf9j/+bpeTv5opgQzJ///nFX5X/GBb/k3//5Gn/RgX5//1N/86gkgABBTk1GagAAAAAAAAEAAAMAAAEAAPQBAABWUDggUgAAAHQCAJ0BKgQAAgAAADQlqAJ0RwBkgH6AAt2suogA/k3f6/w9ddR3Cr8I7Zl80/9Rp/2MtVB///3Gf//I0/7GWqg//58S718ymfNTm+MMpioAAAA=',
+};
+
+function readBytes(base64: string): Uint8Array<ArrayBuffer> {
+  return Uint8Array.from(atob(base64), (byte) => byte.charCodeAt(0));
+}
+
+function canvasImage(type: string): Uint8Array<ArrayBuffer> {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 4;
+  canvas.getContext('2d')?.fillRect(0, 0, 4, 4);
+  const [metadata, data] = canvas.toDataURL(type).split(',', 2);
+  expect(metadata === 'data:' + type + ';base64', 'Canvas could not create ' + type);
+  return readBytes(data);
+}
+
+function expect(condition: unknown, message: string): asserts condition {
+  if (!condition) {
+    throw new Error(message);
+  }
+}
+
+function preparePreview(
+  type: string,
+  bytes: Uint8Array<ArrayBuffer>,
+): Uint8Array<ArrayBuffer> | undefined {
+  try {
+    return rasterPreviewPreparers.get(type)?.(bytes);
+  } catch {
+    return;
+  }
+}
+
+function joinBytes(chunks: Uint8Array[]): Uint8Array<ArrayBuffer> {
+  const bytes = new Uint8Array(chunks.reduce((length, chunk) => length + chunk.length, 0));
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return bytes;
+}
+
+function pngChunk(type: string, payload: Uint8Array): Uint8Array<ArrayBuffer> {
+  const chunk = new Uint8Array(12 + payload.length);
+  const view = new DataView(chunk.buffer);
+  view.setUint32(0, payload.length);
+  chunk.set(new TextEncoder().encode(type), 4);
+  chunk.set(payload, 8);
+  let crc = 0xffffffff;
+  for (const byte of chunk.subarray(4, -4)) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) {
+      if (crc & 1) {
+        crc = (crc >>> 1) ^ 0xedb88320;
+      } else {
+        crc >>>= 1;
+      }
+    }
+  }
+  view.setUint32(chunk.length - 4, crc ^ 0xffffffff);
+  return chunk;
+}
+
+function frameControl(sequence: number): Uint8Array<ArrayBuffer> {
+  const data = new Uint8Array(26);
+  const view = new DataView(data.buffer);
+  view.setUint32(0, sequence);
+  view.setUint32(4, 1);
+  view.setUint32(8, 1);
+  view.setUint16(20, 1);
+  view.setUint16(22, 30);
+  return pngChunk('fcTL', data);
+}
+
+function animatedPng(
+  frameCount: number,
+  defaultImage: 'first-frame' | 'poster',
+): Uint8Array<ArrayBuffer> {
+  const signature = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  const header = new Uint8Array([0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0]);
+  const control = new Uint8Array(8);
+  new DataView(control.buffer).setUint32(0, frameCount);
+  // Deflated RGB scanline for a single red pixel, with filter 0.
+  const pixels = readBytes('eJxj+M/AAAADAQEA');
+  const chunks = [signature, pngChunk('IHDR', header), pngChunk('acTL', control)];
+  let sequence = 0;
+  let firstExtraFrame = 0;
+  if (defaultImage === 'first-frame') {
+    chunks.push(frameControl(sequence++));
+    firstExtraFrame = 1;
+  }
+  chunks.push(pngChunk('IDAT', pixels));
+  for (let frame = firstExtraFrame; frame < frameCount; frame++) {
+    chunks.push(frameControl(sequence++));
+    const data = new Uint8Array(4 + pixels.length);
+    new DataView(data.buffer).setUint32(0, sequence++);
+    data.set(pixels, 4);
+    chunks.push(pngChunk('fdAT', data));
+  }
+  chunks.push(pngChunk('IEND', new Uint8Array()));
+  return joinBytes(chunks);
+}
+
+function checkApngFrameBudget(): void {
+  const cases = [
+    { frames: 512, defaultImage: 'first-frame', accepted: true },
+    { frames: 513, defaultImage: 'first-frame', accepted: false },
+    { frames: 511, defaultImage: 'poster', accepted: true },
+    { frames: 512, defaultImage: 'poster', accepted: false },
+  ] as const;
+  for (const { frames, defaultImage, accepted } of cases) {
+    const preview = preparePreview('image/apng', animatedPng(frames, defaultImage));
+    expect(
+      Boolean(preview) === accepted,
+      'APNG frame budget for ' + frames + ' and ' + defaultImage,
+    );
+  }
+}
+
+function jpegAppSegment(marker: number, contents: string): Uint8Array<ArrayBuffer> {
+  const data = new TextEncoder().encode(contents);
+  const segment = new Uint8Array(4 + data.length);
+  segment.set([0xff, marker]);
+  new DataView(segment.buffer).setUint16(2, data.length + 2);
+  segment.set(data, 4);
+  return segment;
+}
+
+function checkMultiPictureJpeg(jpeg: Uint8Array<ArrayBuffer>): void {
+  const xmp = jpegAppSegment(0xe1, 'http://ns.adobe.com/xap/1.0/\0');
+  const mpf = jpegAppSegment(0xe2, 'MPF\0');
+  const retained = jpegAppSegment(0xe1, 'Exif\0\0');
+  const signature = jpeg.subarray(0, 2);
+  const body = jpeg.subarray(2);
+  const preview = preparePreview(
+    'image/jpeg',
+    joinBytes([signature, xmp, mpf, retained, body, jpeg]),
+  );
+  expect(preview, 'Expected a preview for a multi-picture JPEG');
+  const expected = joinBytes([signature, retained, body]);
+  expect(
+    preview.length === expected.length && preview.every((byte, index) => byte === expected[index]),
+    'Keep the primary JPEG and its Exif data, then stop before the appended image',
+  );
+  expect(
+    !preparePreview('image/jpeg', joinBytes([signature, mpf, body.subarray(0, -2)])),
+    'Require the end of the primary JPEG in a multi-picture file',
+  );
+  const oversized = jpeg.slice();
+  const frameMarker = oversized.findIndex(
+    (byte, index) => byte === 0xff && oversized[index + 1] === 0xc0,
+  );
+  expect(frameMarker > 0, 'Expected a baseline JPEG frame from the canvas');
+  const frame = new DataView(oversized.buffer);
+  frame.setUint16(frameMarker + 5, 8192);
+  frame.setUint16(frameMarker + 7, 8192);
+  expect(
+    !preparePreview('image/jpeg', joinBytes([signature, mpf, oversized.subarray(2), jpeg])),
+    'Apply the pixel budget to the primary JPEG',
+  );
+}
+
+function checkAvifLinks(): void {
+  for (const mode of ['hide', 'both', 'preview', 'links'] as const) {
+    const wrapper = document.createElement('span');
+    const anchor = document.createElement('a');
+    anchor.href = 'https://example.invalid/image.AVIF?size=4';
+    wrapper.append(anchor);
+    document.body.append(wrapper);
+    const changes = new MessageChanges();
+    const previews = new MessagePreviews(() => false, createLocaleStore('en'));
+    const renderer = new MessageRenderer(
+      { ...defaults, mediaMode: mode },
+      new Map(),
+      changes,
+      previews,
+    );
+    try {
+      renderer.existingLink(anchor);
+      previews.finish();
+      expect(
+        anchor.classList.contains('tcl-source-hidden') === (mode === 'hide'),
+        'AVIF link in mode ' + mode,
+      );
+      expect(wrapper.childElementCount === 1, 'AVIF must stay free of preview UI in mode ' + mode);
+    } finally {
+      previews.clear();
+      changes.clear();
+      wrapper.remove();
+    }
+  }
+}
+
+function exercisePreviewMetadata(): void {
+  const png = canvasImage('image/png');
+  const jpeg = canvasImage('image/jpeg');
+  const images = new Map([
+    ['image/png', png],
+    ['image/jpeg', jpeg],
+    ['image/webp', canvasImage('image/webp')],
+  ]);
+  for (const [type, bytes] of [
+    ...images,
+    ...Object.entries(samples).map(([type, data]) => [type, readBytes(data)] as const),
+  ]) {
+    expect(preparePreview(type, bytes) === bytes, 'Keep an ordinary preview for ' + type);
+    expect(!preparePreview(type, bytes.subarray(0, 12)), 'Reject a truncated preview for ' + type);
+  }
+
+  expect(!preparePreview('image/jpeg', png), 'Require the declared format to match the bytes');
+  const dimensionsOnly = png.slice();
+  new DataView(dimensionsOnly.buffer).setUint32(16, 5_000_000);
+  expect(!preparePreview('image/png', dimensionsOnly), 'Reject dimensions beyond the pixel budget');
+  checkApngFrameBudget();
+  checkMultiPictureJpeg(jpeg);
+  checkAvifLinks();
+}
+
+const result = document.querySelector<HTMLOutputElement>('#result')!;
+try {
+  exercisePreviewMetadata();
+  result.dataset.status = 'passed';
+} catch (error) {
+  result.dataset.status = 'failed';
+  result.textContent = String(error);
+}

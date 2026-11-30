@@ -180,6 +180,10 @@ async function checkRecentEmoteHistory({ send, evaluate }) {
 }
 
 testInBrowser(
+  'image previews validate raster metadata and animation limits',
+  'preview-image.fixture.ts',
+);
+testInBrowser(
   'the emote picker preserves paging, search, focus and Twitch load state',
   'emote-palette.fixture.ts',
 );
