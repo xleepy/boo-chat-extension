@@ -67,7 +67,7 @@ async function exerciseLocale(): Promise<void> {
     anchor.href = image.href;
     anchor.textContent = 'Image';
     previews.add(
-      { node: anchor, target: image, image },
+      { target: image, image },
       {
         anchor,
         mode: 'preview',

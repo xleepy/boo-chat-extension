@@ -666,7 +666,7 @@ async function checkInlineActions(jpeg: Uint8Array<ArrayBuffer>): Promise<void> 
     const link = makeAnchor(url);
     body.append(link);
     row.append(body);
-    return { row, link };
+    return { row, body, link };
   }
 
   const once = chatLink('https://imgur.com/BooOnce');
@@ -683,7 +683,7 @@ async function checkInlineActions(jpeg: Uint8Array<ArrayBuffer>): Promise<void> 
   scroll.style.cssText = 'height: 100px; overflow: auto; overflow-anchor: none';
   once.row.style.minHeight = '250px';
   scroll.append(once.row);
-  root.append(scroll, duplicate.row, saved.row, ordinary.row);
+  root.append(scroll, saved.row, ordinary.row);
   document.body.append(root);
   const style = document.createElement('style');
   style.textContent = chatStyles;
@@ -717,19 +717,24 @@ async function checkInlineActions(jpeg: Uint8Array<ArrayBuffer>): Promise<void> 
       () => banner(once.row) && banner(saved.row),
       'Offer the first visible recognized link from each image origin',
     );
-    expect(
-      !banner(duplicate.row) && !banner(ordinary.row),
-      'Skip duplicate offers and ordinary links',
+    const replacementLink = makeAnchor(once.link.href);
+    once.body.replaceChildren(replacementLink);
+    rows.enqueue(once.row);
+    await waitFor(
+      () => primary(once.row),
+      'Keep the first preview offer when Twitch replaces its link',
     );
+    root.append(duplicate.row);
+    rows.enqueue(duplicate.row);
     expect(requests.length === 0, 'A local offer makes no preview request before consent');
 
     const onceButton = primary(once.row);
     expect(onceButton, 'Offer a one-time preview');
     onceButton.focus({ preventScroll: true });
     scroll.scrollTop =
-      once.link.getBoundingClientRect().bottom - scroll.getBoundingClientRect().top + 1;
+      replacementLink.getBoundingClientRect().bottom - scroll.getBoundingClientRect().top + 1;
     expect(
-      once.link.getBoundingClientRect().bottom < scroll.getBoundingClientRect().top &&
+      replacementLink.getBoundingClientRect().bottom < scroll.getBoundingClientRect().top &&
         onceButton.getBoundingClientRect().top >= scroll.getBoundingClientRect().top,
       'Leave the offer visible with the original link clipped',
     );
@@ -767,6 +772,10 @@ async function checkInlineActions(jpeg: Uint8Array<ArrayBuffer>): Promise<void> 
     expect(
       requests.join('\n') === [onceUrl, savedUrl, autoUrl].map((url) => 'GET ' + url).join('\n'),
       'Keep automatic and manual previews free of redundant requests',
+    );
+    expect(
+      !banner(duplicate.row) && !banner(ordinary.row),
+      'Skip duplicate offers and ordinary links',
     );
     expect(!banner(saved.row) && !banner(nextSaved.row), 'Leave only previews after authorization');
   } finally {

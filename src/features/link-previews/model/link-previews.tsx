@@ -17,7 +17,6 @@ type PreviewTask = PreviewRequest | 'offer';
 type LoadTrigger = 'visibility' | 'selection';
 
 interface PreviewSource {
-  readonly node: HTMLElement;
   readonly target: URL;
   // When the image URL is unknown, check the link target itself.
   readonly image?: URL;
@@ -66,12 +65,8 @@ class LinkPreview {
     }
   }
 
-  matches({ node, target, image }: PreviewSource): boolean {
-    return (
-      this.source.node === node &&
-      this.source.target.href === target.href &&
-      this.source.image?.href === image?.href
-    );
+  matches({ target, image }: PreviewSource): boolean {
+    return this.source.target.href === target.href && this.source.image?.href === image?.href;
   }
 
   mount(placement: PreviewPlacement): void {
@@ -357,6 +352,7 @@ export class MessagePreviews {
   ) {}
 
   add(source: PreviewSource, placement: PreviewPlacement): void {
+    // Twitch can replace a message's anchors. Match its URLs in message order.
     const existing = this.previous.find(
       (preview) => !this.current.has(preview) && preview.matches(source),
     );

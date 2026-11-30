@@ -190,7 +190,7 @@ export class MessageRenderer {
     this.currentEmote = undefined;
     const url = webUrl(anchor.href);
     if (url) {
-      this.addPreview(anchor, url, anchor);
+      this.addPreview(anchor, url);
     }
   }
 
@@ -232,7 +232,7 @@ export class MessageRenderer {
             const anchor = link(word.content, url.href);
             anchor.className = 'tcl-chat-link';
             replacement.append(anchor);
-            this.addPreview(anchor, url, source);
+            this.addPreview(anchor, url);
             this.currentEmote = undefined;
           }
         }
@@ -340,7 +340,7 @@ export class MessageRenderer {
     }
   }
 
-  private addPreview(anchor: HTMLAnchorElement, target: URL, node: HTMLElement): void {
+  private addPreview(anchor: HTMLAnchorElement, target: URL): void {
     const mode = this.settings.mediaMode;
     if (mode === 'links') {
       return;
@@ -365,6 +365,6 @@ export class MessageRenderer {
         return;
       }
     }
-    this.previews.add({ node, target, image }, { anchor, mode, changes: this.changes });
+    this.previews.add({ target, image }, { anchor, mode, changes: this.changes });
   }
 }
