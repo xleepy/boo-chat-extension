@@ -1,5 +1,6 @@
-import { useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { approveLegacyImport, watchLegacyImport } from '@/entities/settings';
 import type { LegacyImportResult, SettingKey, Settings } from '@/entities/settings';
 import type { MessageKey } from '@/shared/i18n';
@@ -42,7 +43,18 @@ export function LegacyImportReview() {
   const reviewId = useId();
   const [pending, setPending] = useState<Partial<Settings>>();
   const [review, setReview] = useState<Review>();
+  const reviewButton = useRef<HTMLButtonElement>(null);
+  const resultNotice = useRef<HTMLParagraphElement>(null);
   useEffect(() => watchLegacyImport(setPending), []);
+
+  const setReviewButton = useCallback((button: HTMLButtonElement | null) => {
+    const previousButton = reviewButton.current;
+    const notice = resultNotice.current;
+    if (!button && previousButton?.matches(':focus') && notice?.textContent) {
+      notice.focus();
+    }
+    reviewButton.current = button;
+  }, []);
 
   let reviewed: Partial<Settings> | undefined;
   if (review && 'settings' in review) {
@@ -69,13 +81,24 @@ export function LegacyImportReview() {
     if (!event.isTrusted || !reviewed || saving) {
       return;
     }
+    const confirmButton = event.currentTarget;
     setReview({ status: 'saving', settings: reviewed });
+    let result: LegacyImportResult;
     try {
-      const result = await approveLegacyImport(reviewed);
-      setReview({ status: result });
+      result = await approveLegacyImport(reviewed);
     } catch {
       setReview({ status: 'failed', settings: reviewed });
+      return;
     }
+
+    if (confirmButton.ownerDocument.activeElement !== confirmButton) {
+      setReview({ status: result });
+      return;
+    }
+    flushSync(() => {
+      setReview({ status: result });
+    });
+    (reviewButton.current ?? resultNotice.current)?.focus();
   }
 
   let toggle;
@@ -83,6 +106,7 @@ export function LegacyImportReview() {
     toggle = (
       <button
         type="button"
+        ref={setReviewButton}
         onClick={toggleReview}
         aria-expanded={expanded}
         aria-controls={reviewId}
@@ -98,7 +122,7 @@ export function LegacyImportReview() {
       <>
         <p>{message('settingsLegacyImportHelp')}</p>
         <LegacyImportValues settings={reviewed} />
-        <button type="button" onClick={approve} disabled={saving}>
+        <button type="button" onClick={approve} aria-disabled={saving}>
           {message('settingsLegacyImportConfirm')}
         </button>
       </>
@@ -115,7 +139,9 @@ export function LegacyImportReview() {
       <div id={reviewId} hidden={!expanded}>
         {preview}
       </div>
-      <p role="status">{statusMessage}</p>
+      <p ref={resultNotice} role="status" tabIndex={-1}>
+        {statusMessage}
+      </p>
     </section>
   );
 }

@@ -1,4 +1,3 @@
-import { approveLegacyImport } from '@/entities/settings';
 import russian from '@/shared/i18n/locales/ru.json';
 
 const extensionId = 'fixture-extension';
@@ -129,6 +128,26 @@ async function exerciseImport(): Promise<void> {
 
   const reviewToggle = () =>
     container.querySelector<HTMLButtonElement>('.settings-legacy-import button[aria-expanded]');
+  const importStatus = () =>
+    container.querySelector<HTMLParagraphElement>('.settings-legacy-import [role="status"]');
+  const importMessages = {
+    empty: russian.settingsLegacyImportNoChanges.message,
+    imported: russian.settingsSaved.message,
+  };
+  async function confirmImport(outcome: keyof typeof importMessages): Promise<void> {
+    const button = container.querySelector<HTMLButtonElement>(
+      '.settings-legacy-import div[id] button',
+    );
+    expect(button, 'The open review should have a confirmation button');
+    button.focus();
+    result.dataset.confirmImport = outcome;
+    await waitFor(
+      () => importStatus()?.textContent === importMessages[outcome],
+      'Confirmation should display the expected import outcome',
+    );
+    delete result.dataset.confirmImport;
+  }
+
   function valueFor(label: string): string | null | undefined {
     const term = Array.from(container.querySelectorAll('.settings-legacy-import dt')).find(
       (element) => element.textContent === label,
@@ -157,17 +176,26 @@ async function exerciseImport(): Promise<void> {
     );
 
     await send({ type: 'save-settings', settings: { fontSize: 12 } }, options);
+    await send({ type: 'stage-legacy-settings', settings: { chatWidth: 360 } }, twitch);
+    await confirmImport('empty');
     expect(
-      (await approveLegacyImport(fontSizeProposal)) === 'empty',
-      'Approval should report when every reviewed setting has already been saved',
+      document.activeElement === toggle && toggle.getAttribute('aria-expanded') === 'false',
+      'An empty import should focus the button for the next proposal',
     );
     expect(local.data.fontSize === 12, 'An empty import should preserve the saved value');
     expect(
       !Object.hasOwn(local.data, 'rteSettingsImported'),
       'An empty import should leave the marker unset',
     );
-    toggle.click();
-    await waitFor(() => !reviewToggle(), 'Closing the review should clear the obsolete proposal');
+    await send({ type: 'save-settings', settings: { chatWidth: 420 } }, options);
+    await waitFor(
+      () => !reviewToggle(),
+      'Saving a proposed setting should clear the obsolete proposal',
+    );
+    expect(
+      document.activeElement === importStatus(),
+      'Focus should move to the result if the next proposal goes away',
+    );
 
     const reviewed = {
       reverseChat: true,
@@ -219,7 +247,11 @@ async function exerciseImport(): Promise<void> {
       valueFor(russian.settingsReverseChat.message) === russian.settingsLegacyImportEnabled.message,
       'The open preview should retain the value from when the review began',
     );
-    expect((await approveLegacyImport(reviewed)) === 'imported', 'Report a completed import');
+    await confirmImport('imported');
+    expect(
+      document.activeElement === importStatus(),
+      'A completed import should focus the result when no proposal remains',
+    );
     expect(local.data.reverseChat === true, 'Import the value the user reviewed');
     expect(local.data.copyMessages === true, 'Preserve a preference saved during review');
     expect(local.data.blurPreviews === true, 'Preserve preferences saved before staging');

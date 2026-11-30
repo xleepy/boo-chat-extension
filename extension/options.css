@@ -54,6 +54,7 @@ output { color: var(--gray); font-size: 11px; text-align: end; }
   overflow-wrap: anywhere;
 }
 .settings-legacy-import [role="status"]:empty { margin: 0; }
+.settings-legacy-import button[aria-disabled="true"] { color: var(--gray); }
 .boo-tabs {
   position: sticky;
   top: 0;
