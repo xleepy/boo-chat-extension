@@ -10,6 +10,7 @@ import {
   PINNED_MESSAGE,
   ROW,
   TEXT,
+  isTwitchGiantEmoteReward,
 } from '@/shared/lib/twitch';
 import { matchRule, readRules } from '../lib/filters';
 import type { MessageText } from '../lib/filters';
@@ -304,6 +305,9 @@ export class ChatRows {
       if (part instanceof HTMLAnchorElement) renderer.existingLink(part);
       else if (part instanceof HTMLImageElement) renderer.nativeEmote(part);
       else if (part.textContent) renderer.fragment(part, part.textContent);
+    }
+    if (body && isTwitchGiantEmoteReward(row)) {
+      renderer.showGiantEmote(body);
     }
     if (body && settings.hideNativeGifs) {
       for (const image of body.querySelectorAll<HTMLImageElement>(NATIVE_GIF)) {

@@ -180,6 +180,14 @@
   max-width: 100%;
   object-fit: contain;
 }
+.tcl-giant-emote {
+  display: block;
+  margin-block-start: 0.4rem;
+  --tcl-emote-scale: 4;
+  --tcl-emote-margin: 0;
+}
+.tcl-giant-emote .tcl-emote { max-width: 100%; }
+.tcl-giant-emote .tcl-emote-image { height: auto; }
 .tcl-overlay-host { position: relative; }
 .tcl-overlay-host > .tcl-emote-layer {
   position: absolute;
