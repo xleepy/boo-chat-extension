@@ -1,15 +1,21 @@
 import { fetchBetterTTVEmotes } from './betterttv';
 import { SET_REFRESH_MS } from '../model/emotes';
-import type { Emote, EmoteProvider } from '../model/emotes';
+import type { EmoteProvider, EmoteSet } from '../model/emotes';
 import { fetchSevenTVEmotes } from './seventv';
 
-const sources = { sevenTV: fetchSevenTVEmotes, betterTTV: fetchBetterTTVEmotes };
-const cache = new Map<string, { expiresAt: number; result: Promise<Emote[]> }>();
+const sources = {
+  sevenTV: fetchSevenTVEmotes,
+  betterTTV: async (channelId?: string) => ({ emotes: await fetchBetterTTVEmotes(channelId) }),
+};
+const cache = new Map<string, { expiresAt: number; result: Promise<EmoteSet> }>();
 
-export function loadEmotes(provider: EmoteProvider, channelId?: string): Promise<Emote[]> {
+export function loadEmotes(
+  provider: EmoteProvider,
+  { channelId, refresh = false }: { channelId?: string; refresh?: boolean },
+): Promise<EmoteSet> {
   const key = provider + ':' + (channelId ?? 'global');
   const cached = cache.get(key);
-  if (cached && cached.expiresAt > Date.now()) return cached.result;
+  if (!refresh && cached && cached.expiresAt > Date.now()) return cached.result;
 
   const result = sources[provider](channelId).catch((error) => {
     if (cache.get(key)?.result === result) cache.delete(key);

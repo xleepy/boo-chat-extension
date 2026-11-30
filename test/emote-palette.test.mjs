@@ -277,6 +277,11 @@ testInBrowser(
   'channel-transition.fixture.ts',
 );
 testInBrowser(
+  'channel emotes update through 7TV and BetterTTV events without reloading chat',
+  'live-channel-emotes.fixture.ts',
+  (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
+);
+testInBrowser(
   'emote suggestions combine Twitch, 7TV and BetterTTV in the Boo composer',
   'emote-suggestions.fixture.ts',
 );
