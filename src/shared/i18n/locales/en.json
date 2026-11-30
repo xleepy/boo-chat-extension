@@ -260,6 +260,18 @@
   "settingsLegacyImportConfirm": {
     "message": "Import settings"
   },
+  "settingsLegacyImportNoChanges": {
+    "message": "No settings left to import from this proposal."
+  },
+  "settingsLegacyImportEnabled": {
+    "message": "On"
+  },
+  "settingsLegacyImportDisabled": {
+    "message": "Off"
+  },
+  "settingsLegacyImportEmptyValue": {
+    "message": "Empty"
+  },
   "settingsSaved": {
     "message": "Saved"
   },

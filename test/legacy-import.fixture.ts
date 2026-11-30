@@ -1,4 +1,5 @@
-import { approveLegacyImport, readLegacyImport } from '@/entities/settings';
+import { approveLegacyImport } from '@/entities/settings';
+import russian from '@/shared/i18n/locales/ru.json';
 
 const extensionId = 'fixture-extension';
 const optionsPage = 'chrome-extension://' + extensionId + '/options.html';
@@ -15,10 +16,31 @@ type Listener = (
   respond: (reply: unknown) => void,
 ) => boolean;
 
-function storage(initial: Record<string, unknown> = {}) {
+type Changes = Record<string, chrome.storage.StorageChange>;
+
+function event<Args extends unknown[]>() {
+  const listeners = new Set<(...args: Args) => void>();
+  return {
+    addListener: (listener: (...args: Args) => void) => listeners.add(listener),
+    removeListener: (listener: (...args: Args) => void) => listeners.delete(listener),
+    dispatch(...args: Args) {
+      for (const listener of listeners) {
+        listener(...args);
+      }
+    },
+  };
+}
+
+function storage(publish: (changes: Changes) => void, initial: Record<string, unknown> = {}) {
   const data = { ...initial };
+  const onChanged = event<[Changes]>();
+  function notify(changes: Changes) {
+    onChanged.dispatch(changes);
+    publish(changes);
+  }
   return {
     data,
+    onChanged,
     async get(keys: string | string[]) {
       return structuredClone(
         Object.fromEntries(
@@ -30,10 +52,17 @@ function storage(initial: Record<string, unknown> = {}) {
       );
     },
     async set(changes: Record<string, unknown>) {
-      Object.assign(data, structuredClone(changes));
+      const patch = structuredClone(changes);
+      const events = Object.fromEntries(
+        Object.entries(patch).map(([key, newValue]) => [key, { oldValue: data[key], newValue }]),
+      );
+      Object.assign(data, patch);
+      notify(events);
     },
     async remove(key: string) {
+      const oldValue = data[key];
       delete data[key];
+      notify({ [key]: { oldValue } });
     },
   };
 }
@@ -44,10 +73,28 @@ function expect(condition: unknown, message: string): asserts condition {
   }
 }
 
+async function waitFor<Value>(
+  read: () => Value | null | undefined,
+  message: string,
+): Promise<Value> {
+  const deadline = performance.now() + 800;
+  let value = read();
+  while (!value && performance.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 16));
+    value = read();
+  }
+  expect(value, message);
+  return value;
+}
+
 async function exerciseImport(): Promise<void> {
   let receive: Listener | undefined;
-  const local = storage({ blurPreviews: true });
-  const session = storage();
+  const onChanged = event<[Changes, string]>();
+  const local = storage((changes) => onChanged.dispatch(changes, 'local'), {
+    blurPreviews: true,
+    language: 'ru',
+  });
+  const session = storage((changes) => onChanged.dispatch(changes, 'session'));
   function send(message: unknown, sender: chrome.runtime.MessageSender): Promise<unknown> {
     return new Promise((resolve) => {
       expect(receive, 'The extension worker should have registered a message listener');
@@ -58,10 +105,12 @@ async function exerciseImport(): Promise<void> {
   }
   Object.assign(globalThis, {
     chrome: {
-      storage: { local, session },
+      i18n: { getMessage: () => 'en' },
+      storage: { local, session, onChanged },
       runtime: {
         id: extensionId,
         getURL: () => optionsPage,
+        getManifest: () => ({ name: 'Boo Chat Extension' }),
         onMessage: {
           addListener(listener: Listener) {
             receive = listener;
@@ -72,29 +121,117 @@ async function exerciseImport(): Promise<void> {
     },
   });
   await import('../src/app/entrypoints/worker');
+  const { mountSettingsPanel } = await import('@/widgets/settings-panel');
+  const container = document.createElement('div');
+  document.body.append(container);
+  const lifetime = new AbortController();
+  mountSettingsPanel(container, { showLegacyImport: true, signal: lifetime.signal });
 
-  const proposed = { reverseChat: true, copyMessages: true, blurPreviews: false };
-  await send({ type: 'stage-legacy-settings', settings: proposed }, twitch);
-  expect(Object.keys(local.data).length === 1, 'Staging should leave saved settings unchanged');
-  const reviewed = await readLegacyImport();
-  expect(reviewed?.reverseChat === true, 'Show the proposed value for review');
-  expect(reviewed.blurPreviews === undefined, 'Leave saved preferences out of the proposal');
-  expect(
-    (await send({ type: 'import-settings', settings: reviewed }, twitch)) === undefined,
-    'Only the options page may confirm an import',
-  );
+  const reviewToggle = () =>
+    container.querySelector<HTMLButtonElement>('.settings-legacy-import button[aria-expanded]');
+  function valueFor(label: string): string | null | undefined {
+    const term = Array.from(container.querySelectorAll('.settings-legacy-import dt')).find(
+      (element) => element.textContent === label,
+    );
+    return term?.nextElementSibling?.textContent;
+  }
 
-  await send({ type: 'stage-legacy-settings', settings: { reverseChat: false } }, twitch);
-  await send({ type: 'save-settings', settings: { copyMessages: false } }, options);
-  await approveLegacyImport(reviewed);
-  expect(local.data.reverseChat === true, 'Import the value the user reviewed');
-  expect(local.data.copyMessages === false, 'Preserve a preference saved during review');
-  expect(local.data.blurPreviews === true, 'Preserve preferences saved before staging');
-  expect(local.data.rteSettingsImported === true, 'Persist the one-time import marker');
-  expect((await readLegacyImport()) === undefined, 'Clear the reviewed proposal after import');
+  try {
+    await waitFor(
+      () => container.lang === 'ru',
+      'Options should load before Twitch stages a proposal',
+    );
+    expect(!reviewToggle(), 'There should be no import UI without a proposal');
 
-  await send({ type: 'stage-legacy-settings', settings: { sevenTV: false } }, twitch);
-  expect((await readLegacyImport()) === undefined, 'Respect the marker on a later Twitch load');
+    const fontSizeProposal = { fontSize: 0 };
+    await send({ type: 'stage-legacy-settings', settings: fontSizeProposal }, twitch);
+    expect(Object.keys(local.data).length === 2, 'Staging should leave saved settings unchanged');
+    const toggle = await waitFor(
+      reviewToggle,
+      'An open options page should display a new proposal',
+    );
+    toggle.click();
+    await waitFor(
+      () => valueFor(russian.settingsFontSize.message) === '0',
+      'The preview should include a value of zero',
+    );
+
+    await send({ type: 'save-settings', settings: { fontSize: 12 } }, options);
+    expect(
+      (await approveLegacyImport(fontSizeProposal)) === 'empty',
+      'Approval should report when every reviewed setting has already been saved',
+    );
+    expect(local.data.fontSize === 12, 'An empty import should preserve the saved value');
+    expect(
+      !Object.hasOwn(local.data, 'rteSettingsImported'),
+      'An empty import should leave the marker unset',
+    );
+    toggle.click();
+    await waitFor(() => !reviewToggle(), 'Closing the review should clear the obsolete proposal');
+
+    const reviewed = {
+      reverseChat: true,
+      copyMessages: false,
+      mediaMode: 'hide',
+      hideNativeGifs: false,
+      fontFamily: '',
+      hideRules: '=first\n=second',
+    } as const;
+    await send(
+      { type: 'stage-legacy-settings', settings: { ...reviewed, blurPreviews: false } },
+      twitch,
+    );
+    const nextToggle = await waitFor(reviewToggle, 'A new proposal should appear');
+    nextToggle.click();
+    await waitFor(
+      () => valueFor(russian.settingsMediaMode.message) === russian.settingsMediaHide.message,
+      'The preview should show the same localized choice as the settings form',
+    );
+    expect(
+      valueFor(russian.settingsHideNativeGifs.message) ===
+        russian.settingsLegacyImportDisabled.message,
+      'False should have a localized value',
+    );
+    expect(
+      valueFor(russian.settingsFontFamily.message) === russian.settingsTwitchDefault.message,
+      'An empty font family should show the default placeholder',
+    );
+    expect(
+      valueFor(russian.settingsHideRules.message) === reviewed.hideRules,
+      'Keep filter lines intact',
+    );
+    expect(
+      valueFor(russian.settingsBlurPreviews.message) === undefined,
+      'Omit previously saved preferences',
+    );
+    expect(
+      (await send({ type: 'import-settings', settings: reviewed }, twitch)) === undefined,
+      'Only the options page may confirm an import',
+    );
+
+    await send({ type: 'stage-legacy-settings', settings: { reverseChat: false } }, twitch);
+    await send({ type: 'save-settings', settings: { copyMessages: true } }, options);
+    await waitFor(
+      () => container.querySelector<HTMLInputElement>('input[name="copyMessages"]')?.checked,
+      'The regular form should update when a preference is saved during review',
+    );
+    expect(
+      valueFor(russian.settingsReverseChat.message) === russian.settingsLegacyImportEnabled.message,
+      'The open preview should retain the value from when the review began',
+    );
+    expect((await approveLegacyImport(reviewed)) === 'imported', 'Report a completed import');
+    expect(local.data.reverseChat === true, 'Import the value the user reviewed');
+    expect(local.data.copyMessages === true, 'Preserve a preference saved during review');
+    expect(local.data.blurPreviews === true, 'Preserve preferences saved before staging');
+    expect(local.data.rteSettingsImported === true, 'Persist the one-time import marker');
+    expect(Object.keys(session.data).length === 0, 'Clear the pending proposal after import');
+
+    await send({ type: 'stage-legacy-settings', settings: { sevenTV: false } }, twitch);
+    expect(Object.keys(session.data).length === 0, 'Respect the marker on a later Twitch load');
+  } finally {
+    lifetime.abort();
+    container.remove();
+  }
 }
 
 const result = document.querySelector<HTMLOutputElement>('#result')!;

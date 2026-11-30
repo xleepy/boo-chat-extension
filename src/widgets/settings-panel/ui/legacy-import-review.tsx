@@ -1,46 +1,121 @@
-import { use, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { MouseEvent } from 'react';
-import { approveLegacyImport } from '@/entities/settings';
-import type { Settings } from '@/entities/settings';
+import { approveLegacyImport, watchLegacyImport } from '@/entities/settings';
+import type { LegacyImportResult, SettingKey, Settings } from '@/entities/settings';
+import type { MessageKey } from '@/shared/i18n';
 import { useI18n } from '@/shared/ui/i18n';
+import { settingLabel, settingValueLabel } from '../model/setting-labels';
 
-export function LegacyImportReview({
-  pending,
-}: {
-  pending: Promise<Partial<Settings> | undefined>;
-}) {
-  const settings = use(pending);
+type Review =
+  | { status: 'ready' | 'saving' | 'failed'; settings: Partial<Settings> }
+  | { status: LegacyImportResult };
+
+const notices: Partial<Record<Review['status'], MessageKey>> = {
+  failed: 'settingsSaveFailed',
+  imported: 'settingsSaved',
+  empty: 'settingsLegacyImportNoChanges',
+};
+
+function LegacyImportValues({ settings }: { settings: Partial<Settings> }) {
   const { message } = useI18n();
-  const [status, setStatus] = useState<'ready' | 'saving' | 'saved' | 'failed'>('ready');
-  if (!settings) {
+  const keys = Object.keys(settings) as SettingKey[];
+  return (
+    <dl tabIndex={0}>
+      {keys.map((name) => {
+        const value = settings[name];
+        if (value === undefined) {
+          return null;
+        }
+        return (
+          <div key={name}>
+            <dt>{settingLabel(name, message)}</dt>
+            <dd>{settingValueLabel(name, value, message)}</dd>
+          </div>
+        );
+      })}
+    </dl>
+  );
+}
+
+export function LegacyImportReview() {
+  const { message } = useI18n();
+  const reviewId = useId();
+  const [pending, setPending] = useState<Partial<Settings>>();
+  const [review, setReview] = useState<Review>();
+  useEffect(() => watchLegacyImport(setPending), []);
+
+  let reviewed: Partial<Settings> | undefined;
+  if (review && 'settings' in review) {
+    reviewed = review.settings;
+  }
+  const status = review?.status ?? 'ready';
+  const expanded = reviewed !== undefined;
+  const saving = status === 'saving';
+  const canReview = expanded || (pending !== undefined && status !== 'imported');
+  const notice = notices[status];
+  if (!canReview && !notice) {
     return null;
   }
-  if (status === 'saved') {
-    return <p role="status">{message('settingsSaved')}</p>;
+
+  function toggleReview(): void {
+    if (expanded) {
+      setReview(undefined);
+    } else if (pending) {
+      setReview({ status: 'ready', settings: pending });
+    }
   }
 
   async function approve(event: MouseEvent<HTMLButtonElement>): Promise<void> {
-    if (!event.isTrusted || !settings || status === 'saving') {
+    if (!event.isTrusted || !reviewed || saving) {
       return;
     }
-    setStatus('saving');
+    setReview({ status: 'saving', settings: reviewed });
     try {
-      await approveLegacyImport(settings);
-      setStatus('saved');
+      const result = await approveLegacyImport(reviewed);
+      setReview({ status: result });
     } catch {
-      setStatus('failed');
+      setReview({ status: 'failed', settings: reviewed });
     }
   }
 
-  return (
-    <details className="settings-legacy-import">
-      <summary>{message('settingsLegacyImportTitle')}</summary>
-      <p>{message('settingsLegacyImportHelp')}</p>
-      <pre>{JSON.stringify(settings, null, 2)}</pre>
-      <button type="button" onClick={approve} disabled={status === 'saving'}>
-        {message('settingsLegacyImportConfirm')}
+  let toggle;
+  if (canReview) {
+    toggle = (
+      <button
+        type="button"
+        onClick={toggleReview}
+        aria-expanded={expanded}
+        aria-controls={reviewId}
+        disabled={saving}
+      >
+        {message('settingsLegacyImportTitle')}
       </button>
-      {status === 'failed' && <p role="status">{message('settingsSaveFailed')}</p>}
-    </details>
+    );
+  }
+  let preview;
+  if (reviewed) {
+    preview = (
+      <>
+        <p>{message('settingsLegacyImportHelp')}</p>
+        <LegacyImportValues settings={reviewed} />
+        <button type="button" onClick={approve} disabled={saving}>
+          {message('settingsLegacyImportConfirm')}
+        </button>
+      </>
+    );
+  }
+  let statusMessage = '';
+  if (notice) {
+    statusMessage = message(notice);
+  }
+
+  return (
+    <section className="settings-legacy-import">
+      {toggle}
+      <div id={reviewId} hidden={!expanded}>
+        {preview}
+      </div>
+      <p role="status">{statusMessage}</p>
+    </section>
   );
 }

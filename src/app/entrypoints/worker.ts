@@ -4,9 +4,9 @@ import { loadEmotes } from '@/entities/emote';
 import { parseRecentSelection, saveRecentEmote } from '@/entities/emote';
 import { isRecord } from '@/shared/lib/validation';
 
-let pendingWrite: Promise<void> = Promise.resolve();
+let pendingWrite: Promise<unknown> = Promise.resolve();
 
-function queueWrite(write: () => Promise<void>): Promise<void> {
+function queueWrite<Result>(write: () => Promise<Result>): Promise<Result> {
   const operation = pendingWrite.then(write);
   pendingWrite = operation.catch(() => {});
   return operation;

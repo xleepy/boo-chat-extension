@@ -18,7 +18,7 @@ interface PanelOptions {
   signal?: AbortSignal;
   dismiss?: () => void;
   languageRoot?: HTMLElement;
-  legacyImport?: Promise<Partial<Settings> | undefined>;
+  showLegacyImport?: boolean;
 }
 
 function readControl(control: Control): Settings[SettingKey] {
@@ -44,7 +44,7 @@ export function mountSettingsPanel(
     signal,
     dismiss,
     languageRoot = container,
-    legacyImport,
+    showLegacyImport,
   }: PanelOptions = {},
 ): void {
   if (signal?.aborted) return;
@@ -177,7 +177,7 @@ export function mountSettingsPanel(
           selectTab={selectTab}
           forgetSite={forgetSite}
           dismiss={dismiss}
-          legacyImport={legacyImport}
+          showLegacyImport={showLegacyImport}
         />
       </I18nProvider>,
     ),

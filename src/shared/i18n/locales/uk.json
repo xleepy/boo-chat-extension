@@ -260,6 +260,18 @@
   "settingsLegacyImportConfirm": {
     "message": "Імпортувати налаштування"
   },
+  "settingsLegacyImportNoChanges": {
+    "message": "У перевіреному наборі більше немає налаштувань для імпорту."
+  },
+  "settingsLegacyImportEnabled": {
+    "message": "Увімкнено"
+  },
+  "settingsLegacyImportDisabled": {
+    "message": "Вимкнено"
+  },
+  "settingsLegacyImportEmptyValue": {
+    "message": "Порожньо"
+  },
   "settingsSaved": {
     "message": "Збережено"
   },

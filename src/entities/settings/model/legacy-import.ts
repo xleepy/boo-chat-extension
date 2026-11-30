@@ -1,9 +1,11 @@
 import { isRecord } from '@/shared/lib/validation';
-import { normalizeSettings } from './settings';
+import { defaults, normalizeSettings } from './settings';
 import type { SettingKey, Settings } from './settings';
 
 const importMarker = 'rteSettingsImported';
 const pendingKey = 'pendingLegacySettings';
+
+export type LegacyImportResult = 'imported' | 'empty';
 
 async function unimportedSettings(input: unknown): Promise<Partial<Settings>> {
   const settings = normalizeSettings(input);
@@ -27,7 +29,7 @@ export async function stageLegacyImport(input: unknown): Promise<void> {
   }
 }
 
-export async function readLegacyImport(): Promise<Partial<Settings> | undefined> {
+async function readLegacyImport(): Promise<Partial<Settings> | undefined> {
   const pending = await chrome.storage.session.get(pendingKey);
   const settings = await unimportedSettings(pending[pendingKey]);
   if (Object.keys(settings).length) {
@@ -35,18 +37,64 @@ export async function readLegacyImport(): Promise<Partial<Settings> | undefined>
   }
 }
 
-export async function approveLegacyImport(settings: Partial<Settings>): Promise<void> {
-  const reply: unknown = await chrome.runtime.sendMessage({ type: 'import-settings', settings });
-  if (!isRecord(reply) || reply.ok !== true) {
-    throw new Error('Legacy import unavailable');
+export function watchLegacyImport(
+  onChange: (proposal: Partial<Settings> | undefined) => void,
+): () => void {
+  let latestRead = 0;
+
+  function refresh(): void {
+    const read = ++latestRead;
+    void readLegacyImport().then(
+      (proposal) => {
+        if (read === latestRead) {
+          onChange(proposal);
+        }
+      },
+      () => {},
+    );
   }
+
+  function onStorageChanged(
+    changes: Record<string, chrome.storage.StorageChange>,
+    area: string,
+  ): void {
+    const proposalChanged = area === 'session' && Object.hasOwn(changes, pendingKey);
+    const settingsChanged =
+      area === 'local' &&
+      (Object.hasOwn(changes, importMarker) ||
+        Object.keys(changes).some((key) => Object.hasOwn(defaults, key)));
+    if (proposalChanged || settingsChanged) {
+      refresh();
+    }
+  }
+
+  chrome.storage.onChanged.addListener(onStorageChanged);
+  refresh();
+  return () => {
+    latestRead++;
+    chrome.storage.onChanged.removeListener(onStorageChanged);
+  };
+}
+
+export async function approveLegacyImport(
+  settings: Partial<Settings>,
+): Promise<LegacyImportResult> {
+  const reply: unknown = await chrome.runtime.sendMessage({ type: 'import-settings', settings });
+  if (isRecord(reply) && reply.ok === true) {
+    if (reply.value === 'imported' || reply.value === 'empty') {
+      return reply.value;
+    }
+  }
+  throw new Error('Legacy import unavailable');
 }
 
 // The worker accepts this write from the options page and serializes it with other settings writes.
-export async function applyLegacyImport(input: unknown): Promise<void> {
+export async function applyLegacyImport(input: unknown): Promise<LegacyImportResult> {
   const settings = await unimportedSettings(input);
-  if (Object.keys(settings).length) {
-    await chrome.storage.local.set({ ...settings, [importMarker]: true });
-    await chrome.storage.session.remove(pendingKey).catch(() => {});
+  if (!Object.keys(settings).length) {
+    return 'empty';
   }
+  await chrome.storage.local.set({ ...settings, [importMarker]: true });
+  await chrome.storage.session.remove(pendingKey).catch(() => {});
+  return 'imported';
 }

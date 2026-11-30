@@ -5,6 +5,7 @@ export { readLegacySettings } from './model/legacy-settings';
 export {
   applyLegacyImport,
   approveLegacyImport,
-  readLegacyImport,
   stageLegacyImport,
+  watchLegacyImport,
 } from './model/legacy-import';
+export type { LegacyImportResult } from './model/legacy-import';

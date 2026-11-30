@@ -260,6 +260,18 @@
   "settingsLegacyImportConfirm": {
     "message": "Перенести настройки"
   },
+  "settingsLegacyImportNoChanges": {
+    "message": "В проверенном наборе больше нет настроек для переноса."
+  },
+  "settingsLegacyImportEnabled": {
+    "message": "Вкл."
+  },
+  "settingsLegacyImportDisabled": {
+    "message": "Выкл."
+  },
+  "settingsLegacyImportEmptyValue": {
+    "message": "Пусто"
+  },
   "settingsSaved": {
     "message": "Сохранено"
   },

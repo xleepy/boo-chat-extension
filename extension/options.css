@@ -36,12 +36,24 @@ header { min-height: 32px; display: flex; align-items: baseline; gap: 12px; just
 h1 { font-size: 19px; letter-spacing: -0.025em; margin: 0; }
 output { color: var(--gray); font-size: 11px; text-align: end; }
 .settings-legacy-import { margin-block: 8px; }
-.settings-legacy-import pre {
+.settings-legacy-import dl {
   max-height: 180px;
   overflow: auto;
+  margin-block: 8px;
+}
+.settings-legacy-import dl > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+.settings-legacy-import dd {
+  margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.settings-legacy-import [role="status"]:empty { margin: 0; }
 .boo-tabs {
   position: sticky;
   top: 0;
