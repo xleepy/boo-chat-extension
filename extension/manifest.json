@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Boo Chat Extension",
-  "version": "0.2.3",
+  "version": "0.2.12",
   "description": "__MSG_extensionDescription__",
   "default_locale": "en",
   "minimum_chrome_version": "111",
@@ -11,8 +11,13 @@
     "48": "icons/icon-48.png",
     "128": "icons/icon-128.png"
   },
-  "permissions": ["storage"],
-  "host_permissions": ["https://api.7tv.app/*", "https://api.betterttv.net/*"],
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://api.7tv.app/*",
+    "https://api.betterttv.net/*"
+  ],
   "background": {
     "service_worker": "generated/worker.js"
   },
@@ -31,22 +36,38 @@
   },
   "web_accessible_resources": [
     {
-      "resources": ["icons/icon-128.png", "icons/settings-mascot.gif", "icons/settings-mascot.png"],
-      "matches": ["https://www.twitch.tv/*"]
+      "resources": [
+        "icons/icon-128.png",
+        "icons/settings-mascot.gif",
+        "icons/settings-mascot.png"
+      ],
+      "matches": [
+        "https://www.twitch.tv/*"
+      ]
     }
   ],
   "content_scripts": [
     {
-      "matches": ["https://www.twitch.tv/*"],
-      "js": ["generated/twitch-channel.js"],
+      "matches": [
+        "https://www.twitch.tv/*"
+      ],
+      "js": [
+        "generated/twitch-channel.js"
+      ],
       "run_at": "document_start",
       "all_frames": true,
       "world": "MAIN"
     },
     {
-      "matches": ["https://www.twitch.tv/*"],
-      "js": ["generated/chat.js"],
-      "css": ["chat.css"],
+      "matches": [
+        "https://www.twitch.tv/*"
+      ],
+      "js": [
+        "generated/chat.js"
+      ],
+      "css": [
+        "chat.css"
+      ],
       "run_at": "document_idle",
       "all_frames": true
     }
