@@ -33,7 +33,6 @@ async function exerciseDialogKeyboard(
   const keyEvents = ['keydown', 'keypress', 'keyup'];
   const keyEvent = (type: string, key: string) =>
     new KeyboardEvent(type, { key, bubbles: true, composed: true, cancelable: true });
-  opener.focus();
   const shadow = openDialogAndGetShadow(openDialog);
   const dialog = shadow.querySelector('dialog');
   const lifetime = new AbortController();
@@ -67,11 +66,17 @@ async function exerciseDialogKeyboard(
       }
     }
 
+    const closeEvent = new Promise<Event>((resolve) => {
+      dialog.addEventListener('close', resolve, { once: true, signal: lifetime.signal });
+    });
     dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
-    await waitFor(
-      () => !dialog.isConnected && document.activeElement === opener,
-      'Expected focus to return to Twitch settings',
-    );
+    const closed = await closeEvent;
+    if (!closed.isTrusted || dialog.isConnected) {
+      throw new Error('Expected Chrome to close and unmount the settings dialog');
+    }
+    if (document.activeElement !== opener) {
+      throw new Error('Expected focus to return to Twitch settings');
+    }
     if (opener.dispatchEvent(keyEvent('keydown', 'f'))) {
       throw new Error('Expected page shortcuts to receive keys after the dialog closes');
     }
@@ -97,10 +102,6 @@ async function exerciseChatSettings(): Promise<void> {
       },
     },
   });
-  // The headless virtual clock advances timers even when it does not paint a frame.
-  window.requestAnimationFrame = (callback) =>
-    window.setTimeout(() => callback(performance.now()), 16);
-  window.cancelAnimationFrame = window.clearTimeout;
   const { installChatSettingsEntry } = await import('@/widgets/settings-panel');
   const { openSettingsDialog } = await import('../src/widgets/settings-panel/lib/settings-dialog');
   const locale = createLocaleStore('en');
@@ -127,6 +128,17 @@ async function exerciseChatSettings(): Promise<void> {
     await waitFor(hasButton, 'Expected the Boo settings button when Twitch reuses the same menu');
     if (content.querySelectorAll('.tcl-chat-options-host').length !== 1) {
       throw new Error('Expected one settings button container after reopening the menu');
+    }
+    const booButton = content.querySelector<HTMLButtonElement>('.tcl-chat-options');
+    if (!booButton) {
+      throw new Error('Expected the Boo settings button');
+    }
+    // Chrome restores focus to the element that was focused before showModal().
+    booButton.focus();
+    if (document.activeElement !== booButton) {
+      throw new Error(
+        'Expected the Boo settings button to receive focus before opening the dialog',
+      );
     }
     await exerciseDialogKeyboard(opener, () => openSettingsDialog(opener, locale));
   } finally {

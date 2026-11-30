@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { build } from 'esbuild';
 import { reactBuildOptions } from '../scripts/react-build.mjs';
+import { runRenderedFixture } from './run-rendered-fixture.mjs';
 
 const runBrowser = promisify(execFile);
 const defaultBrowser =
@@ -19,7 +20,17 @@ const defaultBrowser =
     darwin: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   }[process.platform] ?? 'google-chrome';
 
-function testInBrowser(name, entry) {
+async function runVirtualFixture({ executable, args, url }) {
+  const { stdout } = await runBrowser(
+    executable,
+    [...args, '--virtual-time-budget=2000', '--dump-dom', url],
+    { timeout: 15_000, windowsHide: true },
+  );
+  const result = stdout.match(/<output id="result" data-status="([^"]+)">([^<]*)<\/output>/);
+  return { status: result?.[1], message: result?.[2] };
+}
+
+function testInBrowser(name, entry, runFixture = runVirtualFixture) {
   const fixture = fileURLToPath(new URL(entry, import.meta.url));
   test(name, { timeout: 25_000 }, async () => {
     const tempRoot = await realpath(tmpdir());
@@ -40,9 +51,9 @@ function testInBrowser(name, entry) {
         ].join('\n'),
       );
 
-      const { stdout } = await runBrowser(
-        process.env.CHROME_BIN ?? defaultBrowser,
-        [
+      const { status, message } = await runFixture({
+        executable: process.env.CHROME_BIN ?? defaultBrowser,
+        args: [
           '--headless',
           '--disable-gpu',
           '--disable-extensions',
@@ -50,26 +61,19 @@ function testInBrowser(name, entry) {
           '--disable-component-update',
           '--no-first-run',
           '--renderer-process-limit=2',
-          '--virtual-time-budget=2000',
-          '--dump-dom',
           '--user-data-dir=' + join(directory, 'profile'),
-          pathToFileURL(page).href,
         ],
-        { timeout: 15_000, windowsHide: true },
-      ).catch((error) => {
-        if (error.code === 'ENOENT')
+        url: pathToFileURL(page).href,
+      }).catch((error) => {
+        if (error.code === 'ENOENT') {
           throw new Error('Set CHROME_BIN to the path of Chrome or another Chromium browser.', {
             cause: error,
           });
+        }
         throw error;
       });
 
-      const result = stdout.match(/<output id="result" data-status="([^"]+)">([^<]*)<\/output>/);
-      assert.equal(
-        result?.[1],
-        'passed',
-        result?.[2] || 'The browser did not report a test result.',
-      );
+      assert.equal(status, 'passed', message || 'The browser did not report a test result.');
     } finally {
       const resolved = await realpath(directory);
       assert.equal(dirname(resolved), tempRoot);
@@ -98,6 +102,7 @@ testInBrowser(
 testInBrowser(
   'the Boo settings button remounts and the dialog keeps keys away from Twitch shortcuts',
   'chat-settings.fixture.ts',
+  runRenderedFixture,
 );
 testInBrowser(
   'locale updates reach separate React roots and keep the options page independent',
