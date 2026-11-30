@@ -35,6 +35,13 @@ main { max-width: 480px; margin: 0 auto; padding: 14px 16px 16px; }
 header { min-height: 32px; display: flex; align-items: baseline; gap: 12px; justify-content: space-between; }
 h1 { font-size: 19px; letter-spacing: -0.025em; margin: 0; }
 output { color: var(--gray); font-size: 11px; text-align: end; }
+.settings-legacy-import { margin-block: 8px; }
+.settings-legacy-import pre {
+  max-height: 180px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .boo-tabs {
   position: sticky;
   top: 0;

@@ -248,6 +248,15 @@
   "settingsLoading": {
     "message": "Загрузка налад…"
   },
+  "settingsLegacyImportTitle": {
+    "message": "Праверыць налады з RTE"
+  },
+  "settingsLegacyImportHelp": {
+    "message": "Гэтыя значэнні атрыманы з Twitch. Boo імпартуе толькі налады, якія вы яшчэ не захоўвалі."
+  },
+  "settingsLegacyImportConfirm": {
+    "message": "Імпартаваць налады"
+  },
   "settingsSaved": {
     "message": "Захавана"
   },

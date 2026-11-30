@@ -18,6 +18,7 @@ interface PanelOptions {
   signal?: AbortSignal;
   dismiss?: () => void;
   languageRoot?: HTMLElement;
+  legacyImport?: Promise<Partial<Settings> | undefined>;
 }
 
 function readControl(control: Control): Settings[SettingKey] {
@@ -38,7 +39,13 @@ function writeControl(control: Control, key: SettingKey, value: Settings[Setting
 
 export function mountSettingsPanel(
   container: HTMLElement,
-  { locale: chatLocale, signal, dismiss, languageRoot = container }: PanelOptions = {},
+  {
+    locale: chatLocale,
+    signal,
+    dismiss,
+    languageRoot = container,
+    legacyImport,
+  }: PanelOptions = {},
 ): void {
   if (signal?.aborted) return;
 
@@ -170,6 +177,7 @@ export function mountSettingsPanel(
           selectTab={selectTab}
           forgetSite={forgetSite}
           dismiss={dismiss}
+          legacyImport={legacyImport}
         />
       </I18nProvider>,
     ),

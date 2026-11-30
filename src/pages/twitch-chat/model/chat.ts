@@ -68,12 +68,15 @@ class Chat {
       if (this.settings.language === 'auto') this.locale.getState().setLanguage('auto');
     });
 
-    try {
-      const legacy = readLegacySettings(window.localStorage);
-      if (Object.keys(legacy).length)
-        await chrome.runtime.sendMessage({ type: 'import-settings', settings: legacy });
-    } catch {
-      // Chrome can restrict site storage in embedded or private contexts.
+    if (window === window.top) {
+      try {
+        const legacy = readLegacySettings(window.localStorage);
+        if (Object.keys(legacy).length) {
+          await chrome.runtime.sendMessage({ type: 'stage-legacy-settings', settings: legacy });
+        }
+      } catch {
+        // Chrome can restrict site storage in private contexts.
+      }
     }
   }
 

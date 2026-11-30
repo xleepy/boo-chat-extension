@@ -107,3 +107,7 @@ testInBrowser(
   'copy actions survive chat edits, follow the locale, and report clipboard outcomes',
   'chat-copy-actions.fixture.ts',
 );
+testInBrowser(
+  'legacy preferences stay pending until the extension options page approves them',
+  'legacy-import.fixture.ts',
+);
