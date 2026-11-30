@@ -1,6 +1,7 @@
 import { TextareaField } from '@/shared/ui/form-fields';
 import { useI18n } from '@/shared/ui/i18n';
 import type { SettingsFields } from '../model/form';
+import { settingLabel } from '../model/setting-labels';
 import { SettingColor } from './setting-color';
 import { SettingNumber } from './setting-number';
 
@@ -31,7 +32,7 @@ export function FilterFields(fields: SettingsFields) {
     <>
       <FilterHelp />
       <TextareaField
-        label={message('settingsHideRules')}
+        label={settingLabel('hideRules', message)}
         name="hideRules"
         rows={4}
         maxLength={12000}
@@ -40,7 +41,7 @@ export function FilterFields(fields: SettingsFields) {
         disabled={fields.disabled}
       />
       <TextareaField
-        label={message('settingsHighlightRules')}
+        label={settingLabel('highlightRules', message)}
         name="highlightRules"
         rows={4}
         maxLength={12000}
@@ -48,13 +49,8 @@ export function FilterFields(fields: SettingsFields) {
         value={fields.settings.highlightRules}
         disabled={fields.disabled}
       />
-      <SettingColor {...fields} label={message('settingsHighlightColor')} name="highlightColor" />
-      <SettingNumber
-        {...fields}
-        label={message('settingsHighlightOpacity')}
-        name="highlightOpacity"
-        step={5}
-      />
+      <SettingColor {...fields} name="highlightColor" />
+      <SettingNumber {...fields} name="highlightOpacity" step={5} />
     </>
   );
 }

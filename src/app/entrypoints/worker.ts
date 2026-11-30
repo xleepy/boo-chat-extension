@@ -1,37 +1,24 @@
-import { defaults, normalizeSettings } from '@/entities/settings';
+import { applyLegacyImport, normalizeSettings, stageLegacyImport } from '@/entities/settings';
 import { previewSite, storePreviewSite } from '@/entities/preview-site';
 import { loadEmotes } from '@/entities/emote';
 import { parseRecentSelection, saveRecentEmote } from '@/entities/emote';
 import { isRecord } from '@/shared/lib/validation';
 
-const importMarker = 'rteSettingsImported';
-let pendingWrite: Promise<void> = Promise.resolve();
+let pendingWrite: Promise<unknown> = Promise.resolve();
 
-function queueWrite(write: () => Promise<void>): Promise<void> {
+function queueWrite<Result>(write: () => Promise<Result>): Promise<Result> {
   const operation = pendingWrite.then(write);
   pendingWrite = operation.catch(() => {});
   return operation;
 }
 
-function writeSettings(type: 'save-settings' | 'import-settings', input: unknown): Promise<void> {
+function writeSettings(input: unknown): Promise<void> {
   const changes = normalizeSettings(input);
-  const keys = Object.keys(changes);
   return queueWrite(async () => {
-    if (type !== 'import-settings') {
-      if (!keys.length) throw new Error('Invalid option');
-      await chrome.storage.local.set(changes);
-      return;
+    if (!Object.keys(changes).length) {
+      throw new Error('Invalid option');
     }
-
-    if (!keys.length) return;
-    const stored = await chrome.storage.local.get([importMarker, ...keys]);
-    if (stored[importMarker]) return;
-    const unset = Object.fromEntries(
-      keys
-        .filter((key) => !(key in stored) && key in defaults)
-        .map((key) => [key, changes[key as keyof typeof changes]]),
-    );
-    await chrome.storage.local.set({ ...unset, [importMarker]: true });
+    await chrome.storage.local.set(changes);
   });
 }
 
@@ -52,11 +39,12 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, respond) => {
     const emote = parseRecentSelection(raw.emote);
     if (!emote) return false;
     result = queueWrite(() => saveRecentEmote(emote));
-  } else if (
-    (type === 'save-settings' && (isOptions || isTwitch)) ||
-    (type === 'import-settings' && isTwitch)
-  ) {
-    result = writeSettings(type, raw.settings);
+  } else if (type === 'save-settings' && (isOptions || isTwitch)) {
+    result = writeSettings(raw.settings);
+  } else if (type === 'stage-legacy-settings' && isTwitch && sender.frameId === 0) {
+    result = queueWrite(() => stageLegacyImport(raw.settings));
+  } else if (type === 'import-settings' && isOptions) {
+    result = queueWrite(() => applyLegacyImport(raw.settings));
   } else if (type === 'open-options' && isTwitch) {
     result = chrome.runtime.openOptionsPage();
   } else if (type === 'change-preview-site' && (isOptions || isTwitch)) {

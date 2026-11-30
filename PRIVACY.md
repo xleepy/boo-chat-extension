@@ -8,7 +8,7 @@ This policy describes how Boo Chat Extension handles data to provide emotes, ima
 
 On Twitch, the extension reads chat content displayed on your device, including chat text, links, display names, badges, and information about the current channel. It uses the text you enter in the chat composer to suggest emotes. These features run locally. The extension keeps text from previously visible chat messages in memory while that chat page is open so it can optionally display the text after a message is removed. If you use the copy button, the selected text is copied to your device’s clipboard.
 
-The extension stores preferences, filter rules you enter, recently used emote identifiers and names, and the origins you allow for previews in your Chrome profile. If you already have supported legacy preferences on Twitch, the extension can import them once. Chrome retains these extension settings until you change them, clear the extension’s data, or remove the extension. You can forget an allowed preview site from the Links tab.
+The extension stores preferences, filter rules you enter, recently used emote identifiers and names, and the origins you allow for previews in your Chrome profile. If you already have supported legacy preferences on Twitch, the extension keeps a proposal in browser-session memory for you to review on its Chrome options page. The extension imports those preferences once after you confirm. Chrome retains the saved settings until you change them, clear the extension’s data, or remove the extension. You can forget an allowed preview site from the Links tab.
 
 ## External requests
 

@@ -9,6 +9,7 @@ import { settingsNotices, settingsTabs } from '../model/form';
 import type { SettingsTab } from '../model/form';
 import type { SettingsPanelStore } from '../model/settings-panel-store';
 import { AboutProject } from './about-project';
+import { LegacyImportReview } from './legacy-import-review';
 import { PreviewSiteList } from './preview-site-list';
 import { SettingsTabFields } from './settings-tab-fields';
 
@@ -20,6 +21,7 @@ interface SettingsFormProps {
   selectTab: (tab: SettingsTab) => void;
   forgetSite: (site: string) => void;
   dismiss?: () => void;
+  showLegacyImport?: boolean;
 }
 
 function commitFocusedField(event: FormEvent<HTMLFormElement>): void {
@@ -33,12 +35,17 @@ export function SettingsForm({
   selectTab,
   forgetSite,
   dismiss,
+  showLegacyImport,
 }: SettingsFormProps) {
   const { settings, tab, notice, previewSites } = useStore(store);
   const { message } = useI18n();
   const loading = <p role="status">{message('settingsLoading')}</p>;
   let status = '';
   if (notice) status = message(settingsNotices[notice]);
+  let legacyImportReview;
+  if (showLegacyImport) {
+    legacyImportReview = <LegacyImportReview />;
+  }
 
   const items = settingsTabs.map(({ id, label }) => {
     let title = '7TV';
@@ -75,6 +82,7 @@ export function SettingsForm({
           />
         )}
       </header>
+      {legacyImportReview}
       <TabList label={message('settings')} items={items} active={tab} onSelect={selectTab} />
       <form onSubmit={commitFocusedField}>
         <TabPanels items={items} active={tab} />

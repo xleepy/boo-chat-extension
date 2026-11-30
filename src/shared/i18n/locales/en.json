@@ -251,6 +251,27 @@
   "settingsLoading": {
     "message": "Loading settings…"
   },
+  "settingsLegacyImportTitle": {
+    "message": "Review settings from RTE"
+  },
+  "settingsLegacyImportHelp": {
+    "message": "These values come from Twitch. Boo imports only settings you have yet to save."
+  },
+  "settingsLegacyImportConfirm": {
+    "message": "Import settings"
+  },
+  "settingsLegacyImportNoChanges": {
+    "message": "No settings left to import from this proposal."
+  },
+  "settingsLegacyImportEnabled": {
+    "message": "On"
+  },
+  "settingsLegacyImportDisabled": {
+    "message": "Off"
+  },
+  "settingsLegacyImportEmptyValue": {
+    "message": "Empty"
+  },
   "settingsSaved": {
     "message": "Saved"
   },

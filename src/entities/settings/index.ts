@@ -2,3 +2,10 @@ export { defaults, normalizeSettings, ranges, saveSettings, watchSettings } from
 export type { SettingKey, Settings } from './model/settings';
 export { emotePreferences, emoteSettingKeys } from './model/emote-preferences';
 export { readLegacySettings } from './model/legacy-settings';
+export {
+  applyLegacyImport,
+  approveLegacyImport,
+  stageLegacyImport,
+  watchLegacyImport,
+} from './model/legacy-import';
+export type { LegacyImportResult } from './model/legacy-import';

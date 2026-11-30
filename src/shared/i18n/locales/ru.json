@@ -251,6 +251,27 @@
   "settingsLoading": {
     "message": "Загрузка настроек…"
   },
+  "settingsLegacyImportTitle": {
+    "message": "Проверить настройки из RTE"
+  },
+  "settingsLegacyImportHelp": {
+    "message": "Эти значения получены из Twitch. Boo перенесёт только настройки, которые вы ещё не сохраняли."
+  },
+  "settingsLegacyImportConfirm": {
+    "message": "Перенести настройки"
+  },
+  "settingsLegacyImportNoChanges": {
+    "message": "В проверенном наборе больше нет настроек для переноса."
+  },
+  "settingsLegacyImportEnabled": {
+    "message": "Вкл."
+  },
+  "settingsLegacyImportDisabled": {
+    "message": "Выкл."
+  },
+  "settingsLegacyImportEmptyValue": {
+    "message": "Пусто"
+  },
   "settingsSaved": {
     "message": "Сохранено"
   },

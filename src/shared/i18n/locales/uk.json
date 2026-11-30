@@ -251,6 +251,27 @@
   "settingsLoading": {
     "message": "Завантаження налаштувань…"
   },
+  "settingsLegacyImportTitle": {
+    "message": "Перевірити налаштування з RTE"
+  },
+  "settingsLegacyImportHelp": {
+    "message": "Ці значення отримано з Twitch. Boo імпортує лише налаштування, які ви ще не зберігали."
+  },
+  "settingsLegacyImportConfirm": {
+    "message": "Імпортувати налаштування"
+  },
+  "settingsLegacyImportNoChanges": {
+    "message": "У перевіреному наборі більше немає налаштувань для імпорту."
+  },
+  "settingsLegacyImportEnabled": {
+    "message": "Увімкнено"
+  },
+  "settingsLegacyImportDisabled": {
+    "message": "Вимкнено"
+  },
+  "settingsLegacyImportEmptyValue": {
+    "message": "Порожньо"
+  },
   "settingsSaved": {
     "message": "Збережено"
   },

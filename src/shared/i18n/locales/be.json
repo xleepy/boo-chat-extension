@@ -248,6 +248,27 @@
   "settingsLoading": {
     "message": "Загрузка налад…"
   },
+  "settingsLegacyImportTitle": {
+    "message": "Праверыць налады з RTE"
+  },
+  "settingsLegacyImportHelp": {
+    "message": "Гэтыя значэнні атрыманы з Twitch. Boo імпартуе толькі налады, якія вы яшчэ не захоўвалі."
+  },
+  "settingsLegacyImportConfirm": {
+    "message": "Імпартаваць налады"
+  },
+  "settingsLegacyImportNoChanges": {
+    "message": "У правераным наборы больш няма налад для імпарту."
+  },
+  "settingsLegacyImportEnabled": {
+    "message": "Уключана"
+  },
+  "settingsLegacyImportDisabled": {
+    "message": "Выключана"
+  },
+  "settingsLegacyImportEmptyValue": {
+    "message": "Пуста"
+  },
   "settingsSaved": {
     "message": "Захавана"
   },

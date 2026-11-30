@@ -98,6 +98,39 @@ async function checkRenderedFixtureOutput({ evaluate }) {
   assert.fail('The browser did not report a test result.');
 }
 
+async function checkLegacyImport({ send, evaluate }) {
+  const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
+  for (const outcome of ['empty', 'imported']) {
+    const deadline = Date.now() + 4_000;
+    let confirmation;
+    while (Date.now() < deadline) {
+      const { status, message, confirmImport } = await evaluate(`(() => {
+        const output = document.getElementById('result');
+        return {
+          status: output?.dataset.status,
+          message: output?.textContent,
+          confirmImport: output?.dataset.confirmImport,
+        };
+      })()`);
+      assert.notEqual(status, 'failed', message);
+      confirmation = confirmImport;
+      if (confirmation === outcome) {
+        break;
+      }
+      await delay(20);
+    }
+    assert.equal(confirmation, outcome, 'The browser should reach the import confirmation.');
+    await send('Input.dispatchKeyEvent', {
+      ...enter,
+      type: 'keyDown',
+      text: '\r',
+      unmodifiedText: '\r',
+    });
+    await send('Input.dispatchKeyEvent', { ...enter, type: 'keyUp' });
+  }
+  await checkRenderedFixtureOutput({ evaluate });
+}
+
 async function checkRecentEmoteHistory({ send, evaluate }) {
   const deadline = Date.now() + 4_000;
   while (!(await evaluate('Boolean(globalThis.recentEmotesFixture)'))) {
@@ -216,4 +249,9 @@ testInBrowser(
 testInBrowser(
   'copy actions survive chat edits, follow the locale, and report clipboard outcomes',
   'chat-copy-actions.fixture.ts',
+);
+testInBrowser(
+  'legacy preferences stay pending until the extension options page approves them',
+  'legacy-import.fixture.ts',
+  (launch) => withChromeInput(launch, checkLegacyImport),
 );
