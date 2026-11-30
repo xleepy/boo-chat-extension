@@ -14,7 +14,7 @@ The extension stores preferences, filter rules you enter, recently used emote id
 
 The extension requests public emote catalogs and images from 7TV and, if enabled, BetterTTV. A channel catalog request includes the public Twitch channel ID. Twitch can also serve native emote images and the public channel avatar. These HTTPS requests let the extension show the emotes and their source. Catalog providers and CDNs receive the requests under their own privacy practices.
 
-A link recognized by its URL can show a preview prompt once per image origin in the current chat. **Show once** authorizes downloading the selected image. **Always show from** authorizes automatic previews for links recognized by URL that load an image from the named origin. The prompt can name an image host that differs from the host in the original chat link.
+A visible link recognized as an image by its URL can show its own preview prompt. **Show once** authorizes downloading the selected image. **Always show from** authorizes automatic previews for links recognized by URL that load an image from the named origin. The prompt can name an image host that differs from the host in the original chat link.
 
 You can allow preview header checks for an HTTPS site in the Links tab. For eligible visible links, the extension sends a HEAD request to that site. When the response headers indicate a supported image, you can show the preview once. For links without a file extension, **Always check links from** separately authorizes automatic checks as those links become visible. A one-time preview or an automatic check uses a GET request, and the extension checks the response headers before reading the body. Link checks can reach ordinary web pages and can use up one-time links.
 

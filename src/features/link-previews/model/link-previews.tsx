@@ -56,7 +56,6 @@ class LinkPreview {
     readonly source: PreviewSource,
     private readonly isAllowed: (purpose: PreviewSitePurpose, site: string) => boolean,
     private readonly locale: LocaleStore,
-    private readonly offerOnce: (site: string) => boolean,
   ) {
     if (source.image) {
       this.purpose = 'image';
@@ -137,11 +136,7 @@ class LinkPreview {
       observer.disconnect();
       this.observer = undefined;
       if (task === 'offer') {
-        if (this.offerOnce(this.requestUrl.origin)) {
-          this.state = { kind: 'consent' };
-        } else {
-          this.state = { kind: 'failed' };
-        }
+        this.state = { kind: 'consent' };
         this.refresh();
       } else {
         void this.load(task, 'visibility');
@@ -348,7 +343,6 @@ export class MessagePreviews {
   constructor(
     private readonly isAllowed: (purpose: PreviewSitePurpose, site: string) => boolean,
     private readonly locale: LocaleStore,
-    private readonly offerOnce: (site: string) => boolean = () => false,
   ) {}
 
   add(source: PreviewSource, placement: PreviewPlacement): void {
@@ -356,8 +350,7 @@ export class MessagePreviews {
     const existing = this.previous.find(
       (preview) => !this.current.has(preview) && preview.matches(source),
     );
-    const preview =
-      existing ?? new LinkPreview(source, this.isAllowed, this.locale, this.offerOnce);
+    const preview = existing ?? new LinkPreview(source, this.isAllowed, this.locale);
     this.current.add(preview);
     preview.mount(placement);
   }
