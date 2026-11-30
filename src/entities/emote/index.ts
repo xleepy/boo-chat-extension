@@ -11,9 +11,11 @@ export type {
   EmoteProvider,
   EmoteScope,
   EmoteSelection,
+  EmoteSet,
   EmoteSets,
   EmoteThumbnail,
 } from './model/emotes';
+export { ChatEmoteSets } from './model/chat-emote-sets';
 export { createEmoteCatalog, sameEmoteCatalog } from './model/emote-catalog';
 export type {
   EmoteCatalog,

@@ -1,5 +1,9 @@
-export async function fetchPublicJson(url: string): Promise<unknown> {
+export async function fetchPublicJson(
+  url: string,
+  { cache = 'default' }: { cache?: RequestCache } = {},
+): Promise<unknown> {
   const response = await fetch(url, {
+    cache,
     credentials: 'omit',
     redirect: 'error',
     signal: AbortSignal.timeout(8000),

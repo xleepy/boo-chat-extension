@@ -1,4 +1,4 @@
-import type { Emote, EmoteProvider } from '@/entities/emote';
+import type { Emote, EmoteProvider, EmoteSet } from '@/entities/emote';
 import { defaults } from '@/entities/settings';
 import { EmoteCatalogLoader } from '@/pages/twitch-chat/model/emote-catalog-loader';
 import {
@@ -10,7 +10,7 @@ import {
 
 interface Reply {
   ok: boolean;
-  value?: Emote[];
+  value?: EmoteSet;
 }
 
 interface SetRequest {
@@ -85,7 +85,7 @@ async function exerciseCatalog(): Promise<void> {
       'The new channel should start loading before the global request completes',
     );
 
-    oldChannel.resolve({ ok: true, value: [emote('OldChannel')] });
+    oldChannel.resolve({ ok: true, value: { emotes: [emote('OldChannel')] } });
     forChannel('2')[0].resolve({ ok: false });
     await waitFor(() => channelStatus() === 'failed', 'A failed request should publish failure');
     expect(
@@ -102,13 +102,13 @@ async function exerciseCatalog(): Promise<void> {
     expect(channelStatus() === 'loading', 'Retry should publish loading');
     expect(forChannel('2').length === 2, 'Retry should start only one channel request');
     expect(forChannel().length === 1, 'Retry should keep the pending global request');
-    forChannel('2')[1].resolve({ ok: true, value: [] });
+    forChannel('2')[1].resolve({ ok: true, value: { emotes: [] } });
     await waitFor(
       () => channelStatus() === 'ready',
       'An empty response should be a successful load',
     );
 
-    global.resolve({ ok: true, value: [emote('Global')] });
+    global.resolve({ ok: true, value: { emotes: [emote('Global')] } });
     await waitFor(
       () => loader.current.catalog.byCode.has('Global'),
       'The global set should survive navigation',

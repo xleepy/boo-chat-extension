@@ -34,7 +34,18 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, respond) => {
     if (provider !== 'sevenTV' && provider !== 'betterTTV') return false;
     if (channelId !== undefined && (typeof channelId !== 'string' || !/^\d{1,20}$/.test(channelId)))
       return false;
-    result = loadEmotes(provider, channelId);
+    const { refreshAfter } = raw;
+    if (
+      refreshAfter !== undefined &&
+      (!channelId ||
+        typeof refreshAfter !== 'number' ||
+        !Number.isSafeInteger(refreshAfter) ||
+        refreshAfter < 0 ||
+        refreshAfter > Date.now())
+    ) {
+      return false;
+    }
+    result = loadEmotes(provider, { channelId, refreshAfter });
   } else if (type === 'record-recent-emote' && isTwitch) {
     const emote = parseRecentSelection(raw.emote);
     if (!emote) return false;

@@ -31,6 +31,16 @@ export interface Emote extends EmoteIdentity {
   overlay: boolean;
 }
 
+export interface SevenTVChannel {
+  userId?: string;
+  setId?: string;
+}
+
+export interface EmoteSet {
+  emotes: Emote[];
+  sevenTVChannel?: SevenTVChannel;
+}
+
 export type EmoteThumbnail = Pick<Emote, 'code' | 'image' | 'stillImage' | 'width' | 'height'>;
 
 export function emoteSource(emote: Pick<Emote, 'image' | 'stillImage'>, animated: boolean): string {
