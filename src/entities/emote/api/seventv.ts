@@ -52,9 +52,15 @@ function normalizeEmote(value: unknown): Emote | undefined {
   };
 }
 
+function normalizeEmotes(emotes: unknown[]): Emote[] {
+  return emotes.map(normalizeEmote).filter((emote): emote is Emote => emote !== undefined);
+}
+
 function parseEmoteSet(set: unknown): Emote[] {
-  if (!isRecord(set) || !Array.isArray(set.emotes)) throw new Error('Invalid 7TV emote set');
-  return set.emotes.map(normalizeEmote).filter((emote): emote is Emote => emote !== undefined);
+  if (!isRecord(set) || !Array.isArray(set.emotes)) {
+    throw new Error('Invalid 7TV emote set');
+  }
+  return normalizeEmotes(set.emotes);
 }
 
 export async function fetchSevenTVEmotes(channelId?: string): Promise<EmoteSet> {
@@ -70,21 +76,26 @@ export async function fetchSevenTVEmotes(channelId?: string): Promise<EmoteSet> 
   if (!isRecord(connection)) throw new Error('Invalid 7TV connection');
 
   const channel: SevenTVChannel = {};
-  let set = connection.emote_set;
+  const embeddedSet = connection.emote_set;
   if (isRecord(connection.user) && isSevenTVId(connection.user.id)) {
     channel.userId = connection.user.id;
   }
   if (isSevenTVId(connection.emote_set_id)) {
     channel.setId = connection.emote_set_id;
-  } else if (isRecord(set) && isSevenTVId(set.id)) {
-    channel.setId = set.id;
+  } else if (isRecord(embeddedSet) && isSevenTVId(embeddedSet.id)) {
+    channel.setId = embeddedSet.id;
   }
   const sevenTVChannel = channel.userId || channel.setId ? channel : undefined;
 
-  if (!isRecord(set) || !Array.isArray(set.emotes)) {
-    if (!channel.setId) return { emotes: [], sevenTVChannel };
-    set = await fetchPublicJson(API + `/emote-sets/${channel.setId}`, { cache: 'no-store' });
-    if (set === null) return { emotes: [], sevenTVChannel };
+  if (isRecord(embeddedSet) && Array.isArray(embeddedSet.emotes)) {
+    return { emotes: normalizeEmotes(embeddedSet.emotes), sevenTVChannel };
+  }
+  if (!channel.setId) {
+    return { emotes: [], sevenTVChannel };
+  }
+  const set = await fetchPublicJson(API + `/emote-sets/${channel.setId}`, { cache: 'no-store' });
+  if (set === null) {
+    return { emotes: [], sevenTVChannel };
   }
   return { emotes: parseEmoteSet(set), sevenTVChannel };
 }

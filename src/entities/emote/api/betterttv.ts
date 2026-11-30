@@ -66,17 +66,32 @@ function readEmoteChange(
   { name, data }: Record<string, unknown>,
   channel: string,
 ): BetterTTVEmoteChange | undefined {
-  if (!isRecord(data) || data.channel !== channel) return;
-  if (name === 'emote_create') {
-    const emote = normalizeEmote(data.emote);
-    if (emote) return { kind: 'add', id: emote.id, emote };
+  if (!isRecord(data) || data.channel !== channel) {
+    return;
   }
-  if (name === 'emote_update' && isRecord(data.emote)) {
-    const { id, code } = data.emote;
-    if (isEmoteId(id) && isEmoteCode(code)) return { kind: 'rename', id, code };
-  }
-  if (name === 'emote_delete' && isEmoteId(data.emoteId)) {
-    return { kind: 'remove', id: data.emoteId };
+  switch (name) {
+    case 'emote_create': {
+      const emote = normalizeEmote(data.emote);
+      if (!emote) {
+        return;
+      }
+      return { kind: 'add', id: emote.id, emote };
+    }
+    case 'emote_update': {
+      if (!isRecord(data.emote)) {
+        return;
+      }
+      const { id, code } = data.emote;
+      if (!isEmoteId(id) || !isEmoteCode(code)) {
+        return;
+      }
+      return { kind: 'rename', id, code };
+    }
+    case 'emote_delete':
+      if (!isEmoteId(data.emoteId)) {
+        return;
+      }
+      return { kind: 'remove', id: data.emoteId };
   }
 }
 
@@ -84,17 +99,17 @@ export function watchBetterTTVChannel(
   channelId: string,
   {
     onChange,
-    onReconnect,
+    onJoin,
   }: {
     onChange: (change: BetterTTVEmoteChange) => void;
-    onReconnect: () => void;
+    onJoin: () => void;
   },
 ): () => void {
   const channel = 'twitch:' + channelId;
   return watchEmoteSocket(EVENT_API, {
-    onOpen(socket, reconnected) {
+    onOpen(socket) {
       socket.send(JSON.stringify({ name: 'join_channel', data: { name: channel } }));
-      if (reconnected) onReconnect();
+      onJoin();
     },
     onMessage(message) {
       const change = readEmoteChange(message, channel);

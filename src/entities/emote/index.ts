@@ -14,10 +14,8 @@ export type {
   EmoteSet,
   EmoteSets,
   EmoteThumbnail,
-  SevenTVChannel,
 } from './model/emotes';
-export { BetterTTVChannelChanges } from './model/betterttv-channel-changes';
-export type { BetterTTVEmoteChange } from './model/betterttv-channel-changes';
+export { ChatEmoteSets } from './model/chat-emote-sets';
 export { createEmoteCatalog, sameEmoteCatalog } from './model/emote-catalog';
 export type {
   EmoteCatalog,
@@ -39,5 +37,3 @@ export type { RecentEmotes } from './model/recent-emotes';
 export { emoteImage } from './lib/image';
 export { isSevenTVId, sevenTVImageUrl, sevenTVLargeImageUrl } from './api/seventv-format';
 export { loadEmotes } from './api/emote-sets';
-export { watchBetterTTVChannel } from './api/betterttv';
-export { watchSevenTVChannel } from './api/seventv-events';

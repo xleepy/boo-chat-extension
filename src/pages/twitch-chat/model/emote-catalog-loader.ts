@@ -2,19 +2,15 @@ import { defaults } from '@/entities/settings';
 import { getChatChannel } from '@/shared/lib/twitch';
 import type { ChatChannel, ChatRoute } from '@/shared/lib/twitch';
 import {
-  BetterTTVChannelChanges,
+  ChatEmoteSets,
   createEmoteCatalog,
   emoteProviders,
   emoteScopes,
   hasEmoteProvider,
   sameEmoteCatalog,
   SET_REFRESH_MS,
-  watchBetterTTVChannel,
-  watchSevenTVChannel,
 } from '@/entities/emote';
 import type {
-  BetterTTVEmoteChange,
-  Emote,
   EmoteCatalogSettings,
   EmoteCatalogSnapshot,
   EmoteCatalogSource,
@@ -23,7 +19,6 @@ import type {
   EmoteSet,
   EmoteSets,
   EmoteSetStatus,
-  SevenTVChannel,
 } from '@/entities/emote';
 
 const RETRY_MS = 30_000;
@@ -32,11 +27,11 @@ const CHANNEL_SETUP_MS = 8_000;
 const CHANNEL_CHANGE_BATCH_MS = 500;
 
 interface EmoteSlot {
-  emotes: Emote[];
   status: EmoteSetStatus;
   due: number;
   pending: boolean;
-  refreshRequested: boolean;
+  // The worker can share a read if it began after this notification.
+  refreshAfter?: number;
 }
 
 interface RequestedSet {
@@ -53,7 +48,7 @@ interface ChannelLookup {
 }
 
 function emptySlot(): EmoteSlot {
-  return { emotes: [], status: 'loading', due: 0, pending: false, refreshRequested: false };
+  return { status: 'loading', due: 0, pending: false };
 }
 
 function startChannelLookup(): ChannelLookup {
@@ -63,7 +58,7 @@ function startChannelLookup(): ChannelLookup {
 async function askEmotes(request: {
   provider: EmoteProvider;
   channelId?: string;
-  refresh: boolean;
+  refreshAfter?: number;
 }): Promise<EmoteSet | undefined> {
   const reply: { ok?: boolean; value?: EmoteSet } | undefined = await chrome.runtime.sendMessage({
     type: 'load-emotes',
@@ -77,16 +72,21 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
   private route: ChatRoute = { key: '' };
   private channel?: ChatChannel;
   private channelLookup = startChannelLookup();
-  private sevenTVChannel?: SevenTVChannel;
-  private betterTTVChanges = new BetterTTVChannelChanges();
-  private readonly channelWatches: Partial<Record<EmoteProvider, () => void>> = {};
   private settings: EmoteCatalogSettings = defaults;
-  private readonly sets: EmoteSets<EmoteSlot> = {
+  private readonly emoteSets = new ChatEmoteSets({
+    onChannelRefresh: (provider) => this.queueChannelRefresh(provider),
+    onLiveChange: () => {
+      if (this.root?.isConnected) {
+        this.publishCatalog();
+      }
+    },
+  });
+  private readonly slots: EmoteSets<EmoteSlot> = {
     sevenTV: { channel: emptySlot(), global: emptySlot() },
     betterTTV: { channel: emptySlot(), global: emptySlot() },
   };
   private snapshot: EmoteCatalogSnapshot = {
-    catalog: createEmoteCatalog(undefined, this.sets, defaults),
+    catalog: createEmoteCatalog(undefined, this.emoteSets.current, defaults),
     status: this.readStatus(),
   };
   private refreshTimer = 0;
@@ -108,11 +108,9 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
     this.route = route;
     if (routeChanged) {
       this.channel = undefined;
-      this.sevenTVChannel = undefined;
-      this.betterTTVChanges = new BetterTTVChannelChanges();
+      this.emoteSets.resetChannel();
       for (const provider of emoteProviders) {
-        this.stopChannelWatch(provider);
-        this.sets[provider].channel = emptySlot();
+        this.slots[provider].channel = emptySlot();
       }
     }
     if (!this.channel) this.channelLookup = startChannelLookup();
@@ -153,12 +151,12 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
   private *availableSets(): Iterable<RequestedSet> {
     for (const provider of emoteProviders) {
       if (!this.settings[provider]) continue;
-      yield { provider, scope: 'global', slot: this.sets[provider].global };
+      yield { provider, scope: 'global', slot: this.slots[provider].global };
       if (this.channel) {
         yield {
           provider,
           scope: 'channel',
-          slot: this.sets[provider].channel,
+          slot: this.slots[provider].channel,
           channelId: this.channel.id,
         };
       }
@@ -176,7 +174,11 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
       if (this.channelLogin !== this.snapshot.channelLogin) this.publishCatalog();
       else this.publish();
     }
-    this.syncChannelWatches();
+    let activeChannelId: string | undefined;
+    if (this.root?.isConnected) {
+      activeChannelId = this.channel?.id;
+    }
+    this.emoteSets.watchChannel(activeChannelId, this.settings);
     this.scheduleRefresh();
   };
 
@@ -193,86 +195,42 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
   private async loadSet({ provider, scope, slot, channelId }: RequestedSet): Promise<void> {
     const hasChannelSnapshot = scope === 'channel' && slot.status === 'ready';
     if (!hasChannelSnapshot) slot.status = 'loading';
-    const refresh = slot.refreshRequested;
-    slot.refreshRequested = false;
+    const { refreshAfter } = slot;
+    slot.refreshAfter = undefined;
     slot.pending = true;
     slot.due = Infinity;
-    const result = await askEmotes({ provider, channelId, refresh }).catch(() => undefined);
+    const result = await askEmotes({ provider, channelId, refreshAfter }).catch(() => undefined);
     // Channel slots are replaced on navigation. Global requests can finish across routes.
-    if (this.sets[provider][scope] !== slot) return;
+    if (this.slots[provider][scope] !== slot) {
+      return;
+    }
 
     slot.pending = false;
-    if (result) {
-      slot.emotes = result.emotes;
-      slot.status = 'ready';
-      slot.due = Math.min(slot.due, Date.now() + SET_REFRESH_MS);
-      if (scope === 'channel') {
-        if (provider === 'sevenTV') {
-          this.setSevenTVChannel(result.sevenTVChannel);
-        } else {
-          slot.emotes = this.betterTTVChanges.reconcile(result.emotes);
-        }
-      }
-      if (this.settings[provider]) this.publishCatalog();
-    } else {
+    if (!result) {
       if (!hasChannelSnapshot) slot.status = 'failed';
       slot.due = Math.min(slot.due, Date.now() + RETRY_MS);
       if (this.settings[provider]) this.publish();
+      this.scheduleRefresh();
+      return;
     }
+    this.emoteSets.replace(provider, scope, result);
+    slot.status = 'ready';
+    slot.due = Math.min(slot.due, Date.now() + SET_REFRESH_MS);
+    if (this.settings[provider]) this.publishCatalog();
     this.scheduleRefresh();
-  }
-
-  private setSevenTVChannel(next: SevenTVChannel | undefined): void {
-    const previous = this.sevenTVChannel;
-    if (previous?.userId === next?.userId && previous?.setId === next?.setId) return;
-    this.sevenTVChannel = next;
-    this.stopChannelWatch('sevenTV');
-    this.syncChannelWatches();
-  }
-
-  private syncChannelWatches(): void {
-    const { channel, sevenTVChannel } = this;
-    const activeChannel = this.root?.isConnected && channel;
-    for (const provider of emoteProviders) {
-      if (!activeChannel || !this.settings[provider]) this.stopChannelWatch(provider);
-    }
-    if (!activeChannel) return;
-
-    if (this.settings.sevenTV && sevenTVChannel && !this.channelWatches.sevenTV) {
-      this.channelWatches.sevenTV = watchSevenTVChannel(sevenTVChannel, () => {
-        this.queueChannelRefresh('sevenTV');
-      });
-    }
-    if (this.settings.betterTTV && !this.channelWatches.betterTTV) {
-      this.channelWatches.betterTTV = watchBetterTTVChannel(activeChannel.id, {
-        onChange: this.applyBetterTTVChange,
-        onReconnect: () => this.queueChannelRefresh('betterTTV'),
-      });
-      if (this.sets.betterTTV.channel.status === 'ready') {
-        this.queueChannelRefresh('betterTTV');
-      }
-    }
-  }
-
-  private stopChannelWatch(provider: EmoteProvider): void {
-    this.channelWatches[provider]?.();
-    delete this.channelWatches[provider];
   }
 
   private queueChannelRefresh(provider: EmoteProvider): void {
-    const slot = this.sets[provider].channel;
-    if (slot.refreshRequested) return;
-    slot.refreshRequested = true;
-    slot.due = Math.min(slot.due, Date.now() + CHANNEL_CHANGE_BATCH_MS);
+    const slot = this.slots[provider].channel;
+    const now = Date.now();
+    const alreadyQueued = slot.refreshAfter !== undefined;
+    slot.refreshAfter = now;
+    if (alreadyQueued) {
+      return;
+    }
+    slot.due = Math.min(slot.due, now + CHANNEL_CHANGE_BATCH_MS);
     this.scheduleRefresh();
   }
-
-  private applyBetterTTVChange = (change: BetterTTVEmoteChange): void => {
-    if (!this.root?.isConnected) return;
-    const slot = this.sets.betterTTV.channel;
-    slot.emotes = this.betterTTVChanges.record(slot.emotes, change);
-    this.publishCatalog();
-  };
 
   private scheduleRefresh(): void {
     window.clearTimeout(this.refreshTimer);
@@ -299,11 +257,13 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
       else if (!this.channel) channel = this.channelLookup.status;
       return { channel, global: slots.global.status };
     };
-    return { sevenTV: status(this.sets.sevenTV), betterTTV: status(this.sets.betterTTV) };
+    return { sevenTV: status(this.slots.sevenTV), betterTTV: status(this.slots.betterTTV) };
   }
 
   private publishCatalog(): boolean {
-    return this.publish(createEmoteCatalog(this.channelLogin, this.sets, this.settings));
+    return this.publish(
+      createEmoteCatalog(this.channelLogin, this.emoteSets.current, this.settings),
+    );
   }
 
   private publish(catalog = this.snapshot.catalog): boolean {

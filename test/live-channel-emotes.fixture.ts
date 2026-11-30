@@ -1,3 +1,4 @@
+import type { EmoteSet } from '@/entities/emote';
 import { defaults } from '@/entities/settings';
 import { EmoteCatalogLoader } from '@/pages/twitch-chat/model/emote-catalog-loader';
 import { CHANNEL_REQUEST, CHANNEL_RESPONSE, chatRoute } from '@/shared/lib/twitch';
@@ -8,6 +9,8 @@ const firstSet = '01H215QZJR000CVRT9DGWRABE5';
 const secondSet = '01H215QZJR000CVRT9DGWRABE6';
 const addedId = '5f1b0186cf6d2144653d2970';
 const removedId = '5f1b0186cf6d2144653d2971';
+const existingId = '5f1b0186cf6d2144653d2972';
+const caughtUpId = '5f1b0186cf6d2144653d2973';
 const bttvChannel = `twitch:${channelId}`;
 
 const sockets: FixtureSocket[] = [];
@@ -68,6 +71,19 @@ function sevenTVSet(id: string, name: string) {
       emotes: [{ id: addedId, name, data: { host: { url: `//cdn.7tv.app/emote/${addedId}` } } }],
     },
   };
+}
+
+function betterTTVSet(...channelEmotes: Array<{ id: string; code: string }>) {
+  return { channelEmotes, sharedEmotes: [] };
+}
+
+function refreshSevenTV(refreshAfter: number): Promise<{ ok: boolean; value?: EmoteSet }> {
+  return chrome.runtime.sendMessage({
+    type: 'load-emotes',
+    provider: 'sevenTV',
+    channelId,
+    refreshAfter,
+  });
 }
 
 function expect(condition: unknown, message: string): asserts condition {
@@ -136,7 +152,8 @@ async function exercise(): Promise<void> {
   });
   const loader = new EmoteCatalogLoader(() => {});
   const has = (code: string) => loader.current.catalog.byCode.has(code);
-  const staleBetterTTV = { channelEmotes: [{ id: removedId, code: 'RemoveMe' }], sharedEmotes: [] };
+  const removed = { id: removedId, code: 'RemoveMe' };
+  const existing = { id: existingId, code: 'Existing' };
 
   try {
     loader.mount(root, route);
@@ -145,13 +162,34 @@ async function exercise(): Promise<void> {
       'Both initial channel requests should start',
     );
     sevenTVRequests[0].respond(sevenTVSet(firstSet, 'InitialSeven'));
+    betterTTVRequests[0].respond(betterTTVSet(removed, existing));
+    await waitFor(() => has('Existing'), 'The initial BetterTTV response should arrive');
 
     const betterTTV = latestSocket('sockets.betterttv.net');
-    expect(betterTTV, 'BetterTTV should connect during the initial request');
+    expect(betterTTV, 'BetterTTV should start connecting before the first snapshot');
     betterTTV.open();
     expect(
       betterTTV.sent[0] === JSON.stringify({ name: 'join_channel', data: { name: bttvChannel } }),
       'BetterTTV should join the mounted Twitch channel',
+    );
+
+    const sevenTV = await waitFor(
+      () => latestSocket('events.7tv.io'),
+      '7TV should watch the channel set',
+    );
+    sevenTV.open();
+    sevenTV.receive({ op: 1, d: {} });
+    expect(sevenTV.sent.length === 2, '7TV should subscribe to the set and the user');
+    expect(
+      sevenTV.sent[0].includes(firstSet) && sevenTV.sent[1].includes(userId),
+      '7TV should subscribe by the REST IDs',
+    );
+    const subscribedAt = Date.now();
+    sevenTV.receive({ op: 5, d: { command: 'SUBSCRIBE' } });
+
+    const betterTTVJoin = await waitFor(
+      () => betterTTVRequests[1],
+      'BetterTTV should recheck the set after the first join',
     );
     betterTTV.receive({
       name: 'emote_create',
@@ -167,28 +205,21 @@ async function exercise(): Promise<void> {
       name: 'emote_update',
       data: { channel: bttvChannel, emote: { id: addedId, code: 'Renamed' } },
     });
-    betterTTVRequests[0].respond(staleBetterTTV);
-    await waitFor(() => has('RemoveMe'), 'The initial BetterTTV response should arrive');
+    betterTTVJoin.respond(betterTTVSet(removed, existing, { id: caughtUpId, code: 'CaughtUp' }));
+    await waitFor(() => has('CaughtUp'), 'The first join should recover changes made before it');
     expect(
       has('Renamed') && !has('Added'),
       'A stale response must preserve BetterTTV additions and aliases',
     );
     betterTTV.receive({ name: 'emote_delete', data: { channel: bttvChannel, emoteId: removedId } });
     expect(!has('RemoveMe'), 'BetterTTV should remove an emote immediately');
+    betterTTV.receive({
+      name: 'emote_update',
+      data: { channel: bttvChannel, emote: { id: existingId, code: 'RenamedExisting' } },
+    });
+    expect(has('RenamedExisting') && !has('Existing'), 'BetterTTV should rename an existing emote');
     betterTTV.close();
 
-    const sevenTV = await waitFor(
-      () => latestSocket('events.7tv.io'),
-      '7TV should watch the channel set',
-    );
-    sevenTV.open();
-    sevenTV.receive({ op: 1, d: {} });
-    expect(sevenTV.sent.length === 2, '7TV should subscribe to the set and the user');
-    expect(
-      sevenTV.sent[0].includes(firstSet) && sevenTV.sent[1].includes(userId),
-      '7TV should subscribe by the REST IDs',
-    );
-    sevenTV.receive({ op: 5, d: { command: 'SUBSCRIBE' } });
     const catchUp = await waitFor(
       () => sevenTVRequests[1],
       'The 7TV subscription should bypass the worker cache',
@@ -198,10 +229,18 @@ async function exercise(): Promise<void> {
       loader.current.status.sevenTV.channel === 'ready',
       '7TV should keep its ready state during a refresh',
     );
+    const sharedCatchUp = refreshSevenTV(subscribedAt);
+    const changedAt = Date.now();
     sevenTV.receive({ op: 0, d: { type: 'emote_set.update', body: { id: firstSet } } });
+    const sharedRefreshes = [refreshSevenTV(changedAt), refreshSevenTV(changedAt)];
     await new Promise((resolve) => setTimeout(resolve, 550));
     expect(sevenTVRequests.length === 2, 'The same channel set should not be fetched concurrently');
-    catchUp.respond(sevenTVSet(firstSet, 'InitialSeven'));
+    catchUp.respond(sevenTVSet(firstSet, 'CaughtUpSeven'));
+    const catchUpReply = await sharedCatchUp;
+    expect(
+      catchUpReply.value?.emotes[0]?.code === 'CaughtUpSeven',
+      'Tabs should share the in-flight catch-up',
+    );
     const refresh = await waitFor(
       () => sevenTVRequests[2],
       'A 7TV event during a fetch should queue another read',
@@ -211,7 +250,12 @@ async function exercise(): Promise<void> {
       () => has('NewSeven'),
       '7TV should publish the changed emotes without navigation',
     );
-    expect(!has('InitialSeven'), 'The old 7TV emote should be removed');
+    expect(!has('CaughtUpSeven'), 'The old 7TV emote should be removed');
+    const replies = await Promise.all([...sharedRefreshes, refreshSevenTV(changedAt)]);
+    expect(
+      replies.every((reply) => reply.value?.emotes[0]?.code === 'NewSeven'),
+      'Tabs should share a new read for later events, including after the response arrives',
+    );
 
     const reconnected = await waitFor(
       () => latestSocket('sockets.betterttv.net'),
@@ -233,23 +277,48 @@ async function exercise(): Promise<void> {
     );
 
     const betterTTVRefresh = await waitFor(
-      () => betterTTVRequests[1],
+      () => betterTTVRequests[2],
       'BetterTTV should recheck the set after reconnecting',
     );
-    betterTTVRefresh.respond(staleBetterTTV);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    betterTTVRefresh.respond(
+      betterTTVSet(
+        removed,
+        { id: addedId, code: 'Added' },
+        { id: caughtUpId, code: 'Reconnected' },
+      ),
+    );
+    await waitFor(() => has('Reconnected'), 'The refreshed BetterTTV response should arrive');
     expect(
       has('Renamed') && !has('RemoveMe'),
       'Reconnection must preserve changes the cached API has yet to reflect',
     );
+    expect(!has('RenamedExisting'), 'Renaming an existing emote must not undo a later removal');
 
     loader.updateSettings({ ...defaults, betterTTV: false });
     expect(
       reconnected.closed && !has('Renamed'),
       'Disabling BetterTTV should close its subscription',
     );
+    loader.updateSettings(defaults);
+    const reenabled = latestSocket('sockets.betterttv.net');
+    expect(reenabled, 'Enabling BetterTTV should restart its subscription');
+    reenabled.open();
+    const reenabledRefresh = await waitFor(
+      () => betterTTVRequests[3],
+      'BetterTTV should recheck the set when the provider is reenabled',
+    );
+    reenabledRefresh.respond(betterTTVSet({ id: caughtUpId, code: 'Latest' }));
+    await waitFor(() => has('Latest'), 'The BetterTTV refresh after reenabling should arrive');
+    expect(
+      !has('Renamed'),
+      'An alias must not restore an emote whose addition the API already confirmed',
+    );
+
     loader.mount(undefined, route);
-    expect(newSubscription.closed, 'Unmounting chat should close the 7TV subscription');
+    expect(
+      newSubscription.closed && reenabled.closed,
+      'Unmounting chat should close subscriptions',
+    );
   } finally {
     loader.mount(undefined, route);
     root.remove();

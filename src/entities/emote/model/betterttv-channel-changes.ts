@@ -32,13 +32,15 @@ export class BetterTTVChannelChanges {
   private readonly pending = new Map<string, { change: BetterTTVEmoteChange; expiresAt: number }>();
 
   record(emotes: Emote[], change: BetterTTVEmoteChange): Emote[] {
+    const now = Date.now();
     const next = indexEmotes(emotes);
-    const previous = next.get(change.id);
-    if (change.kind === 'rename' && previous) {
-      change = { kind: 'add', id: change.id, emote: { ...previous, code: change.code } };
+    const pending = this.pending.get(change.id);
+    let pendingChange = change;
+    if (change.kind === 'rename' && pending?.change.kind === 'add' && pending.expiresAt > now) {
+      pendingChange = { ...pending.change, emote: { ...pending.change.emote, code: change.code } };
     }
-    this.pending.set(change.id, { change, expiresAt: Date.now() + MAX_CACHE_AGE_MS });
-    applyChange(next, change);
+    this.pending.set(change.id, { change: pendingChange, expiresAt: now + MAX_CACHE_AGE_MS });
+    applyChange(next, pendingChange);
     return [...next.values()];
   }
 
@@ -48,11 +50,19 @@ export class BetterTTVChannelChanges {
     const next = indexEmotes(emotes);
     const now = Date.now();
     for (const [id, { change, expiresAt }] of this.pending) {
-      if (now >= expiresAt || includesChange(next.get(id), change)) {
+      const emote = next.get(id);
+      if (now >= expiresAt || includesChange(emote, change)) {
         this.pending.delete(id);
-      } else {
-        applyChange(next, change);
+        continue;
       }
+      if (change.kind === 'add' && emote) {
+        // The API now includes the emote. Only its alias still needs to be reconciled.
+        const rename: BetterTTVEmoteChange = { kind: 'rename', id, code: change.emote.code };
+        this.pending.set(id, { change: rename, expiresAt });
+        applyChange(next, rename);
+        continue;
+      }
+      applyChange(next, change);
     }
     return [...next.values()];
   }

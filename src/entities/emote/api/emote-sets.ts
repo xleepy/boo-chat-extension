@@ -7,25 +7,57 @@ const sources = {
   sevenTV: fetchSevenTVEmotes,
   betterTTV: async (channelId?: string) => ({ emotes: await fetchBetterTTVEmotes(channelId) }),
 };
-const cache = new Map<string, { expiresAt: number; result: Promise<EmoteSet> }>();
+const cache = new Map<string, { startedAt: number; emoteSet: EmoteSet }>();
+const inFlight = new Map<
+  string,
+  { startedAt: number; result: Promise<EmoteSet>; followUp?: Promise<EmoteSet> }
+>();
+
+function coversRefresh(startedAt: number, refreshAfter: number | undefined): boolean {
+  return refreshAfter === undefined || startedAt > refreshAfter;
+}
 
 export function loadEmotes(
   provider: EmoteProvider,
-  { channelId, refresh = false }: { channelId?: string; refresh?: boolean },
+  { channelId, refreshAfter }: { channelId?: string; refreshAfter?: number },
 ): Promise<EmoteSet> {
   const key = provider + ':' + (channelId ?? 'global');
-  const cached = cache.get(key);
-  if (!refresh && cached && cached.expiresAt > Date.now()) return cached.result;
-
-  const result = sources[provider](channelId).catch((error) => {
-    if (cache.get(key)?.result === result) cache.delete(key);
-    throw error;
-  });
-  cache.delete(key);
-  cache.set(key, { expiresAt: Date.now() + SET_REFRESH_MS, result });
-  if (cache.size > 24) {
-    const oldest = cache.keys().next().value;
-    if (oldest !== undefined) cache.delete(oldest);
+  const pending = inFlight.get(key);
+  if (pending) {
+    if (coversRefresh(pending.startedAt, refreshAfter)) {
+      return pending.result;
+    }
+    // All notifications received while this read is pending can share the next read.
+    if (!pending.followUp) {
+      const readAgain = () => loadEmotes(provider, { channelId, refreshAfter });
+      pending.followUp = pending.result.then(readAgain, readAgain);
+    }
+    return pending.followUp;
   }
+
+  const startedAt = Date.now();
+  const cached = cache.get(key);
+  if (
+    cached &&
+    cached.startedAt + SET_REFRESH_MS > startedAt &&
+    coversRefresh(cached.startedAt, refreshAfter)
+  ) {
+    return Promise.resolve(cached.emoteSet);
+  }
+  cache.delete(key);
+
+  const result = sources[provider](channelId)
+    .then((emoteSet) => {
+      cache.set(key, { startedAt, emoteSet });
+      if (cache.size > 24) {
+        const oldest = cache.keys().next().value;
+        if (oldest !== undefined) {
+          cache.delete(oldest);
+        }
+      }
+      return emoteSet;
+    })
+    .finally(() => inFlight.delete(key));
+  inFlight.set(key, { startedAt, result });
   return result;
 }

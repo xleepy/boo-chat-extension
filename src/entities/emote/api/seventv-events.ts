@@ -3,6 +3,7 @@ import type { SevenTVChannel } from '../model/emotes';
 import { watchEmoteSocket } from './emote-socket';
 
 const EVENT_API = 'wss://events.7tv.io/v3';
+const Opcode = { DISPATCH: 0, HELLO: 1, RECONNECT: 4, ACK: 5, SUBSCRIBE: 35 } as const;
 
 export function watchSevenTVChannel(
   { setId, userId }: SevenTVChannel,
@@ -14,27 +15,44 @@ export function watchSevenTVChannel(
 
   return watchEmoteSocket(EVENT_API, {
     onMessage({ op, d }, socket) {
-      if (op === 4) {
-        socket.close();
-        return;
-      }
-      if (!isRecord(d)) return;
-      if (op === 1) {
-        for (const [type, objectId] of subscriptions) {
-          socket.send(JSON.stringify({ op: 35, d: { type, condition: { object_id: objectId } } }));
+      switch (op) {
+        case Opcode.HELLO:
+          if (!isRecord(d)) {
+            return;
+          }
+          for (const [type, objectId] of subscriptions) {
+            socket.send(
+              JSON.stringify({
+                op: Opcode.SUBSCRIBE,
+                d: { type, condition: { object_id: objectId } },
+              }),
+            );
+          }
+          return;
+        case Opcode.ACK:
+          if (isRecord(d) && d.command === 'SUBSCRIBE') {
+            // Catch changes between the REST snapshot and the subscription, including reconnects.
+            onChange();
+          }
+          return;
+        case Opcode.DISPATCH: {
+          if (!isRecord(d) || !isRecord(d.body)) {
+            return;
+          }
+          const setChanged =
+            setId &&
+            d.body.id === setId &&
+            (d.type === 'emote_set.update' || d.type === 'emote_set.delete');
+          const connectionChanged = userId && d.body.id === userId && d.type === 'user.update';
+          if (setChanged || connectionChanged) {
+            onChange();
+          }
+          return;
         }
+        case Opcode.RECONNECT:
+          socket.close();
+          return;
       }
-      if (op === 5 && d.command === 'SUBSCRIBE') {
-        // Catch changes between the REST snapshot and the subscription, including reconnects.
-        onChange();
-      }
-      if (op !== 0 || !isRecord(d.body)) return;
-      const setChanged =
-        setId &&
-        d.body.id === setId &&
-        (d.type === 'emote_set.update' || d.type === 'emote_set.delete');
-      const connectionChanged = userId && d.body.id === userId && d.type === 'user.update';
-      if (setChanged || connectionChanged) onChange();
     },
   });
 }

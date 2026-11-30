@@ -18,14 +18,13 @@ export function watchEmoteSocket(
     onOpen,
     onMessage,
   }: {
-    onOpen?: (socket: WebSocket, reconnected: boolean) => void;
+    onOpen?: (socket: WebSocket) => void;
     onMessage: (message: Record<string, unknown>, socket: WebSocket) => void;
   },
 ): () => void {
   let socket: WebSocket | undefined;
   let retryTimer: number | undefined;
   let retryDelay = 1000;
-  let hasOpened = false;
 
   function retry(): void {
     retryTimer = window.setTimeout(connect, retryDelay);
@@ -45,8 +44,7 @@ export function watchEmoteSocket(
     connection.onopen = () => {
       if (socket !== connection) return;
       openedAt = Date.now();
-      onOpen?.(connection, hasOpened);
-      hasOpened = true;
+      onOpen?.(connection);
     };
     connection.onmessage = ({ data }) => {
       if (socket !== connection) return;
