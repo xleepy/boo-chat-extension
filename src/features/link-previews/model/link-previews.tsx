@@ -1,23 +1,20 @@
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import type { LocaleStore, MessageKey } from '@/shared/i18n';
 import { I18nProvider } from '@/shared/ui/i18n';
 import { changePreviewSite } from '@/entities/preview-site';
 import type { PreviewSitePurpose } from '@/entities/preview-site';
 import { LinkPreviewView } from '../ui/link-preview-view';
 import type { PreviewAction, PreviewPhase } from '../ui/link-preview-view';
-import { fetchPreviewImage } from '../api/preview-image';
+import { fetchPreviewImage, hasPreviewHeaders } from '../api/preview-image';
 import { maxPreviewPixels } from '../api/raster-budget';
 
 const timeoutMs = 8_000;
 
-const notices = {
-  shownOnce: 'previewShownOnce',
-  remembered: 'previewSiteRemembered',
-  saveUnconfirmed: 'previewSaveUnconfirmed',
-} as const;
-
-type PreviewNotice = keyof typeof notices;
+type PreviewRequest = 'headers' | 'image';
+type PreviewTask = PreviewRequest | 'offer';
+type LoadTrigger = 'visibility' | 'selection';
 
 interface PreviewSource {
   readonly node: HTMLElement;
@@ -38,37 +35,34 @@ interface PreviewPlacement {
 interface LoadingPreview {
   readonly kind: 'loading';
   readonly controller: AbortController;
+  readonly trigger: LoadTrigger;
   deadline?: number;
-  objectUrl?: string;
+  decoding?: { decoder: HTMLImageElement; objectUrl: string };
 }
 
-type PreviewState =
-  { kind: 'idle' } | LoadingPreview | { kind: 'ready'; objectUrl: string } | { kind: 'failed' };
+type PreviewResult = { kind: 'consent' } | { kind: 'ready'; objectUrl: string };
+type PreviewState = { kind: 'idle' } | LoadingPreview | PreviewResult | { kind: 'failed' };
 
 class LinkPreview {
-  private readonly element = document.createElement('span');
-  private readonly root = createRoot(this.element);
-  private readonly decoder = new Image();
-  private readonly purpose: PreviewSitePurpose;
+  private readonly purpose: 'image' | 'link';
   private placement?: PreviewPlacement;
+  private view?: { element: HTMLSpanElement; root: Root };
   private observer?: IntersectionObserver;
-  private touchHint?: HTMLButtonElement;
+  private task?: PreviewTask;
   private state: PreviewState = { kind: 'idle' };
   private once = false;
-  private saving = false;
-  private notice?: PreviewNotice;
+  private saving?: 'pending' | 'unconfirmed';
 
   constructor(
     readonly source: PreviewSource,
     private readonly isAllowed: (purpose: PreviewSitePurpose, site: string) => boolean,
     private readonly locale: LocaleStore,
+    private readonly offerOnce: (site: string) => boolean,
   ) {
-    this.element.className = 'tcl-preview';
     if (source.image) {
       this.purpose = 'image';
     } else {
       this.purpose = 'link';
-      this.element.classList.add('tcl-preview-check');
     }
   }
 
@@ -81,13 +75,11 @@ class LinkPreview {
   }
 
   mount(placement: PreviewPlacement): void {
-    const anchorChanged = this.placement?.anchor !== placement.anchor;
-    if (this.purpose === 'link' && anchorChanged) {
+    if (this.placement?.anchor !== placement.anchor) {
       this.observer?.disconnect();
       this.observer = undefined;
     }
     this.placement = placement;
-    placement.changes.insertAfter(placement.anchor, this.element);
     this.sync();
   }
 
@@ -97,113 +89,119 @@ class LinkPreview {
       return;
     }
 
-    const hasStartedPreview = this.observer !== undefined || this.state.kind !== 'idle';
-    if (!this.canLoad()) {
-      if (hasStartedPreview) {
-        this.reset();
-        this.notice = undefined;
-      }
-    } else if (!hasStartedPreview) {
-      let visibilityTarget: HTMLElement = this.element;
-      if (this.purpose === 'link') {
-        visibilityTarget = placement.anchor;
-      }
-      this.observeVisibility(visibilityTarget);
+    const task = this.allowedTask();
+    if (task !== this.task) {
+      this.reset();
+      this.task = task;
     }
-
+    if (task && !this.observer && this.state.kind === 'idle') {
+      if (task === 'image' && (this.once || this.saving === 'pending')) {
+        this.saving = undefined;
+        void this.load(task, 'selection');
+      } else {
+        this.observeVisibility(placement.anchor, task);
+      }
+    }
     this.refresh();
   }
 
   dispose(): void {
     this.placement = undefined;
     this.reset();
-    this.root.unmount();
-    this.element.remove();
+    this.view?.root.unmount();
+    this.view?.element.remove();
   }
 
   private get requestUrl(): URL {
     return this.source.image ?? this.source.target;
   }
 
-  private canLoad(): boolean {
-    if (!this.placement) {
-      return false;
+  private allowedTask(): PreviewTask | undefined {
+    const origin = this.requestUrl.origin;
+    if (this.once || this.isAllowed(this.purpose, origin)) {
+      return 'image';
     }
-    if (this.once) {
-      return true;
+    if (this.isAllowed('headers', origin)) {
+      return 'headers';
     }
-    return this.isAllowed(this.purpose, this.requestUrl.origin);
+    if (this.source.image) {
+      return 'offer';
+    }
   }
 
-  private observeVisibility(target: HTMLElement): void {
+  private observeVisibility(anchor: HTMLAnchorElement, task: PreviewTask): void {
     const observer = new IntersectionObserver((entries) => {
-      if (this.observer !== observer || !this.element.isConnected) {
+      if (this.observer !== observer || !anchor.isConnected) {
         return;
       }
       const isVisible = entries.some((entry) => entry.isIntersecting);
-      if (!isVisible || !this.canLoad()) {
+      if (!isVisible || this.allowedTask() !== task) {
         return;
       }
 
       observer.disconnect();
       this.observer = undefined;
-      void this.load();
+      if (task === 'offer') {
+        if (this.offerOnce(this.requestUrl.origin)) {
+          this.state = { kind: 'consent' };
+        } else {
+          this.state = { kind: 'failed' };
+        }
+        this.refresh();
+      } else {
+        void this.load(task, 'visibility');
+      }
     });
     this.observer = observer;
-    observer.observe(target);
-  }
-
-  private get phase(): PreviewPhase {
-    if (this.state.kind !== 'idle') {
-      return this.state.kind;
-    }
-    if (this.observer || this.saving) {
-      return 'loading';
-    }
-    return 'waiting';
-  }
-
-  private statusKey(phase: PreviewPhase): MessageKey | undefined {
-    if (phase === 'loading') {
-      if (this.saving && !this.canLoad()) {
-        return 'previewSaving';
-      }
-      return 'previewLoading';
-    }
-    if (phase === 'failed') {
-      if (this.notice === 'remembered') {
-        return 'previewRememberedButUnavailable';
-      }
-      return 'previewUnavailable';
-    }
-    if (this.notice) {
-      return notices[this.notice];
-    }
+    observer.observe(anchor);
   }
 
   private refresh(): void {
-    const phase = this.phase;
     const { state, placement } = this;
-    const replacesSource = placement?.mode === 'preview' && state.kind === 'ready';
-    const checksSilently = this.purpose === 'link' && !this.notice && !this.saving;
-    const shouldHidePreview = checksSilently && (phase === 'loading' || phase === 'failed');
-    this.element.dataset.tclPhase = phase;
-    this.element.hidden = shouldHidePreview;
-    if (shouldHidePreview) {
-      this.root.render(null);
-      if (placement) {
-        placement.changes.setHidden(placement.anchor, false);
+    if (!placement) {
+      return;
+    }
+    const { anchor, changes, mode } = placement;
+    const isSelectedLoading = state.kind === 'loading' && state.trigger === 'selection';
+    if (state.kind !== 'ready' && state.kind !== 'consent' && !isSelectedLoading) {
+      const view = this.view;
+      const hadFocus = view?.element.contains(document.activeElement);
+      view?.root.render(null);
+      view?.element.remove();
+      changes.setHidden(anchor, false);
+      if (hadFocus) {
+        anchor.focus();
       }
       return;
     }
 
+    let phase: PreviewPhase = 'waiting';
     let imageUrl: string | undefined;
+    let statusKey: MessageKey | undefined;
     if (state.kind === 'ready') {
+      phase = 'ready';
       imageUrl = state.objectUrl;
+    } else if (isSelectedLoading) {
+      phase = 'loading';
+    } else if (this.saving === 'pending') {
+      phase = 'saving';
     }
-    const statusKey = this.statusKey(phase);
-    const view = (
-      <I18nProvider store={this.locale} languageRoot={this.element}>
+    if (this.saving === 'unconfirmed' && phase === 'waiting') {
+      statusKey = 'previewSaveUnconfirmed';
+    }
+
+    if (!this.view) {
+      const element = document.createElement('span');
+      element.className = 'tcl-preview';
+      this.view = { element, root: createRoot(element) };
+    }
+    const { element, root } = this.view;
+    if (element.previousSibling !== anchor) {
+      changes.insertAfter(anchor, element);
+    }
+    const replacesSource = mode === 'preview' && state.kind === 'ready';
+    const content = (
+      <I18nProvider store={this.locale} languageRoot={element}>
         <LinkPreviewView
           phase={phase}
           purpose={this.purpose}
@@ -214,63 +212,37 @@ class LinkPreview {
           imageUrl={imageUrl}
           showDestination={replacesSource}
           onChoose={this.choose}
-          onClearTouch={this.clearTouchHint}
         />
       </I18nProvider>
     );
 
-    const shouldMoveFocus = replacesSource && document.activeElement === placement.anchor;
+    const shouldMoveFocus =
+      state.kind === 'ready' &&
+      (element.contains(document.activeElement) ||
+        (replacesSource && document.activeElement === anchor));
     if (shouldMoveFocus) {
-      flushSync(() => this.root.render(view));
-      this.element
-        .querySelector<HTMLElement>('.tcl-preview-destination')
-        ?.focus({ preventScroll: true });
+      flushSync(() => root.render(content));
+      element.querySelector<HTMLElement>('.tcl-preview-link')?.focus({ preventScroll: true });
     } else {
-      this.root.render(view);
+      root.render(content);
     }
-    if (placement) {
-      const { anchor, changes } = placement;
-      changes.setHidden(anchor, replacesSource);
-    }
+    changes.setHidden(anchor, replacesSource);
   }
 
-  private readonly clearTouchHint = (button?: HTMLButtonElement): void => {
-    if (button && this.touchHint !== button) {
-      return;
-    }
-    this.touchHint?.removeAttribute('data-tcl-touch-hint');
-    this.touchHint = undefined;
-  };
-
-  private readonly choose = (
-    action: PreviewAction,
-    button: HTMLButtonElement,
-    event: MouseEvent,
-  ): void => {
+  private readonly choose = (action: PreviewAction, event: MouseEvent): void => {
     const placement = this.placement;
-    if (!event.isTrusted || !placement || !this.element.isConnected) {
+    if (!event.isTrusted || !placement?.anchor.isConnected) {
       return;
     }
-    if (this.saving || this.canLoad()) {
+    if (
+      this.saving === 'pending' ||
+      this.state.kind !== 'consent' ||
+      this.allowedTask() === 'image'
+    ) {
       return;
-    }
-
-    const isTouchClick = event instanceof PointerEvent && event.pointerType === 'touch';
-    const shouldShowTouchHint =
-      this.purpose === 'image' && isTouchClick && this.touchHint !== button;
-    if (shouldShowTouchHint) {
-      this.clearTouchHint();
-      this.touchHint = button;
-      button.setAttribute('data-tcl-touch-hint', '');
-      return;
-    }
-    this.clearTouchHint();
-    if (event.detail === 0) {
-      placement.anchor.focus({ preventScroll: true });
     }
     if (action === 'once') {
       this.once = true;
-      this.notice = 'shownOnce';
       this.sync();
     } else {
       void this.remember();
@@ -278,7 +250,7 @@ class LinkPreview {
   };
 
   private async remember(): Promise<void> {
-    this.saving = true;
+    this.saving = 'pending';
     this.sync();
     try {
       await changePreviewSite({
@@ -286,17 +258,16 @@ class LinkPreview {
         purpose: this.purpose,
         site: this.requestUrl.origin,
       });
-      this.notice = 'remembered';
     } catch {
-      this.notice = 'saveUnconfirmed';
-    } finally {
-      this.saving = false;
+      if (this.saving === 'pending') {
+        this.saving = 'unconfirmed';
+      }
     }
     this.sync();
   }
 
-  private async load(): Promise<void> {
-    const pending: LoadingPreview = { kind: 'loading', controller: new AbortController() };
+  private async load(request: PreviewRequest, trigger: LoadTrigger): Promise<void> {
+    const pending: LoadingPreview = { kind: 'loading', controller: new AbortController(), trigger };
     this.state = pending;
     const fail = () => {
       if (this.state !== pending) return;
@@ -306,26 +277,20 @@ class LinkPreview {
     };
     pending.deadline = window.setTimeout(fail, timeoutMs);
     try {
-      const blob = await fetchPreviewImage(this.requestUrl, pending.controller.signal);
-      if (this.state !== pending) return;
-
-      const objectUrl = URL.createObjectURL(blob);
-      pending.objectUrl = objectUrl;
-      this.decoder.src = objectUrl;
-      await this.decoder.decode();
-      if (this.state !== pending) return;
-
-      if (!this.canLoad() || !this.element.isConnected) {
-        this.reset();
+      const result = await this.readPreview(request, pending);
+      if (this.state !== pending) {
         return;
       }
-      const pixels = this.decoder.naturalWidth * this.decoder.naturalHeight;
-      if (pixels === 0 || pixels > maxPreviewPixels) {
+      if (!result) {
         fail();
         return;
       }
-      this.decoder.removeAttribute('src');
-      this.state = { kind: 'ready', objectUrl };
+      const stillAllowed = this.allowedTask() === request;
+      if (!stillAllowed || !this.placement?.anchor.isConnected) {
+        this.reset();
+        return;
+      }
+      this.state = result;
       this.refresh();
     } catch {
       fail();
@@ -334,18 +299,48 @@ class LinkPreview {
     }
   }
 
+  private async readPreview(
+    request: PreviewRequest,
+    pending: LoadingPreview,
+  ): Promise<PreviewResult | undefined> {
+    const { signal } = pending.controller;
+    if (request === 'headers') {
+      if (await hasPreviewHeaders(this.requestUrl, signal)) {
+        return { kind: 'consent' };
+      }
+      return;
+    }
+
+    const blob = await fetchPreviewImage(this.requestUrl, signal);
+    if (this.state !== pending) {
+      return;
+    }
+    const decoder = new Image();
+    const objectUrl = URL.createObjectURL(blob);
+    pending.decoding = { decoder, objectUrl };
+    decoder.src = objectUrl;
+    await decoder.decode();
+    const pixels = decoder.naturalWidth * decoder.naturalHeight;
+    if (pixels === 0 || pixels > maxPreviewPixels) {
+      return;
+    }
+    decoder.removeAttribute('src');
+    return { kind: 'ready', objectUrl };
+  }
+
   private reset(): void {
     this.observer?.disconnect();
     this.observer = undefined;
-    this.clearTouchHint();
     const state = this.state;
     this.state = { kind: 'idle' };
     if (state.kind === 'loading') {
       window.clearTimeout(state.deadline);
       state.controller.abort();
-    }
-    if ((state.kind === 'ready' || state.kind === 'loading') && state.objectUrl) {
-      this.decoder.removeAttribute('src');
+      if (state.decoding) {
+        state.decoding.decoder.removeAttribute('src');
+        URL.revokeObjectURL(state.decoding.objectUrl);
+      }
+    } else if (state.kind === 'ready') {
       URL.revokeObjectURL(state.objectUrl);
     }
   }
@@ -358,13 +353,15 @@ export class MessagePreviews {
   constructor(
     private readonly isAllowed: (purpose: PreviewSitePurpose, site: string) => boolean,
     private readonly locale: LocaleStore,
+    private readonly offerOnce: (site: string) => boolean = () => false,
   ) {}
 
   add(source: PreviewSource, placement: PreviewPlacement): void {
     const existing = this.previous.find(
       (preview) => !this.current.has(preview) && preview.matches(source),
     );
-    const preview = existing ?? new LinkPreview(source, this.isAllowed, this.locale);
+    const preview =
+      existing ?? new LinkPreview(source, this.isAllowed, this.locale, this.offerOnce);
     this.current.add(preview);
     preview.mount(placement);
   }

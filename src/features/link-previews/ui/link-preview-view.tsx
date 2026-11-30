@@ -1,91 +1,119 @@
-import type { FocusEvent, KeyboardEvent, MouseEvent, PointerEvent } from 'react';
-import type { PreviewSitePurpose } from '@/entities/preview-site';
+import { useId, useRef, useState } from 'react';
+import type { FocusEvent, KeyboardEvent, MouseEvent } from 'react';
+import { flushSync } from 'react-dom';
 import type { MessageKey } from '@/shared/i18n';
 import { useI18n } from '@/shared/ui/i18n';
 
-const actions = [
-  {
-    id: 'once',
-    labels: { image: 'previewShowOnce', link: 'previewCheckLinkOnce' },
-    path: 'M2.5 12c2.1-4 5.5-6 9.5-6s7.4 2 9.5 6c-2.1 4-5.5 6-9.5 6s-7.4-2-9.5-6Z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
-  },
-  {
-    id: 'remember',
-    labels: { image: 'previewRememberSite', link: 'previewRememberLinkSite' },
-    path: 'M12 3 20 6v5c0 4.6-2.8 7.8-8 10-5.2-2.2-8-5.4-8-10V6Z M9 12l2 2 4-4',
-  },
-] as const;
+export type PreviewAction = 'once' | 'remember';
+export type PreviewPhase = 'waiting' | 'saving' | 'loading' | 'ready';
 
-export type PreviewAction = (typeof actions)[number]['id'];
-export type PreviewPhase = 'waiting' | 'loading' | 'ready' | 'failed';
-
-interface PreviewActions {
-  onChoose: (
-    action: PreviewAction,
-    button: HTMLButtonElement,
-    event: MouseEvent['nativeEvent'],
-  ) => void;
-  onClearTouch: (button?: HTMLButtonElement) => void;
+interface PreviewControlsProps {
+  phase: Exclude<PreviewPhase, 'ready'>;
+  purpose: 'image' | 'link';
+  requestHost: string;
+  onChoose: (action: PreviewAction, event: MouseEvent['nativeEvent']) => void;
 }
 
-function PreviewActionButton({
-  action,
-  label,
-  showLabel,
-  disabled,
-  onChoose,
-  onClearTouch,
-}: PreviewActions & {
-  action: (typeof actions)[number];
-  label: string;
-  showLabel: boolean;
-  disabled: boolean;
-}) {
-  function choose(event: MouseEvent<HTMLButtonElement>): void {
-    onChoose(action.id, event.currentTarget, event.nativeEvent);
+const primaryLabels = {
+  waiting: 'previewShowOnce',
+  saving: 'previewSaving',
+  loading: 'previewLoading',
+} as const;
+const rememberLabels = {
+  image: 'previewRememberSite',
+  link: 'previewRememberLinkSite',
+} as const;
+
+function PreviewControls({ phase, purpose, requestHost, onChoose }: PreviewControlsProps) {
+  const { message } = useI18n();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuId = useId();
+  const primary = useRef<HTMLButtonElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const remember = useRef<HTMLButtonElement>(null);
+  const isBusy = phase !== 'waiting';
+  const controlsId = (menuOpen && menuId) || undefined;
+
+  function chooseOnce(event: MouseEvent<HTMLButtonElement>): void {
+    onChoose('once', event.nativeEvent);
   }
 
-  function restoreTooltip(event: PointerEvent<HTMLButtonElement>): void {
-    event.currentTarget.removeAttribute('data-tcl-tooltip-dismissed');
-  }
-
-  function clearTooltip(event: FocusEvent<HTMLButtonElement>): void {
-    event.currentTarget.removeAttribute('data-tcl-tooltip-dismissed');
-    onClearTouch(event.currentTarget);
-  }
-
-  function dismissTooltip(event: KeyboardEvent<HTMLButtonElement>): void {
-    if (event.key !== 'Escape') {
+  function chooseRemember(event: MouseEvent<HTMLButtonElement>): void {
+    if (!event.isTrusted) {
       return;
     }
-    event.currentTarget.setAttribute('data-tcl-tooltip-dismissed', '');
-    onClearTouch();
+    primary.current?.focus({ preventScroll: true });
+    setMenuOpen(false);
+    onChoose('remember', event.nativeEvent);
   }
 
-  let buttonContent = (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d={action.path} />
-    </svg>
-  );
-  if (showLabel) {
-    buttonContent = <span>{label}</span>;
+  function toggleMenu(): void {
+    if (menuOpen) {
+      setMenuOpen(false);
+      return;
+    }
+    flushSync(() => setMenuOpen(true));
+    remember.current?.focus({ preventScroll: true });
+  }
+
+  function closeOnBlur(event: FocusEvent<HTMLSpanElement>): void {
+    if (!event.currentTarget.contains(event.relatedTarget)) {
+      setMenuOpen(false);
+    }
+  }
+
+  function closeOnEscape(event: KeyboardEvent<HTMLSpanElement>): void {
+    if (!menuOpen || event.key !== 'Escape') {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    setMenuOpen(false);
+    toggle.current?.focus({ preventScroll: true });
   }
 
   return (
-    <button
-      type="button"
-      className="tcl-preview-action"
-      data-tcl-action={action.id}
-      aria-label={label}
-      data-tcl-tooltip={label}
-      disabled={disabled}
-      onClick={choose}
-      onPointerEnter={restoreTooltip}
-      onBlur={clearTooltip}
-      onKeyDown={dismissTooltip}
-    >
-      {buttonContent}
-    </button>
+    <span className="tcl-preview-banner" onBlur={closeOnBlur} onKeyDown={closeOnEscape}>
+      <span className="tcl-preview-label">{message('previewLabel')}</span>
+      <button
+        ref={primary}
+        type="button"
+        className="tcl-preview-action"
+        data-tcl-action="once"
+        aria-disabled={isBusy}
+        onClick={chooseOnce}
+      >
+        {message(primaryLabels[phase])}
+      </button>
+      {!isBusy && (
+        <>
+          <button
+            ref={toggle}
+            type="button"
+            className="tcl-preview-action tcl-preview-more"
+            aria-label={message('previewMoreOptions')}
+            aria-expanded={menuOpen}
+            aria-controls={controlsId}
+            onClick={toggleMenu}
+          >
+            ⋯
+          </button>
+          {menuOpen && (
+            <span className="tcl-preview-menu" id={menuId}>
+              <button
+                ref={remember}
+                type="button"
+                className="tcl-preview-action"
+                data-tcl-action="remember"
+                onClick={chooseRemember}
+              >
+                {message(rememberLabels[purpose], [requestHost])}
+              </button>
+            </span>
+          )}
+        </>
+      )}
+    </span>
   );
 }
 
@@ -99,59 +127,53 @@ export function LinkPreviewView({
   imageUrl,
   showDestination,
   onChoose,
-  onClearTouch,
-}: PreviewActions & {
+}: Omit<PreviewControlsProps, 'phase'> & {
   phase: PreviewPhase;
-  purpose: PreviewSitePurpose;
   statusKey?: MessageKey;
   href: string;
   targetHost: string;
-  requestHost: string;
   imageUrl?: string;
   showDestination: boolean;
 }) {
   const { message } = useI18n();
-  const showActionLabels = purpose === 'link';
-  return (
-    <>
-      <span className="tcl-preview-skeleton" hidden={phase === 'ready' || phase === 'failed'}>
-        <span className="tcl-preview-consent">
-          <strong className="tcl-preview-site">{requestHost}</strong>
-          <span className="tcl-preview-actions">
-            {actions.map((action) => (
-              <PreviewActionButton
-                key={action.id}
-                action={action}
-                label={message(action.labels[purpose])}
-                showLabel={showActionLabels}
-                disabled={phase !== 'waiting'}
-                onChoose={onChoose}
-                onClearTouch={onClearTouch}
-              />
-            ))}
-          </span>
-        </span>
-      </span>
-      <span className="tcl-preview-picture" hidden={phase !== 'ready'}>
-        <img
-          src={imageUrl}
-          alt={message('previewImageAlt')}
-          decoding="async"
-          referrerPolicy="no-referrer"
-        />
-      </span>
-      <span className="tcl-preview-status" role="status">
-        {statusKey && message(statusKey)}
-      </span>
+
+  if (phase === 'ready') {
+    const destination = message('previewOpenSite', [targetHost]);
+    return (
       <a
-        className="tcl-chat-link tcl-preview-destination"
+        className="tcl-preview-link"
         href={href}
+        aria-label={destination}
         target="_blank"
         rel="noopener noreferrer"
-        hidden={!showDestination}
       >
-        {message('previewOpenSite', targetHost)}
+        <span className="tcl-preview-picture">
+          <img
+            src={imageUrl}
+            alt={message('previewImageAlt')}
+            decoding="async"
+            referrerPolicy="no-referrer"
+          />
+        </span>
+        {showDestination && (
+          <span className="tcl-chat-link tcl-preview-destination">{destination}</span>
+        )}
       </a>
+    );
+  }
+  return (
+    <>
+      <PreviewControls
+        phase={phase}
+        purpose={purpose}
+        requestHost={requestHost}
+        onChoose={onChoose}
+      />
+      {statusKey && (
+        <span className="tcl-preview-status" role="status">
+          {message(statusKey)}
+        </span>
+      )}
     </>
   );
 }

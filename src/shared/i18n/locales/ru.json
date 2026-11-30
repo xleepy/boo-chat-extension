@@ -118,6 +118,15 @@
   "settingsLinkCheckSites": {
     "message": "Сайты для автоматической проверки ссылок"
   },
+  "settingsPreviewHeaderSites": {
+    "message": "Сайты для проверки заголовков ссылок"
+  },
+  "settingsPreviewSiteAddress": {
+    "message": "Адрес HTTPS-сайта"
+  },
+  "settingsAllowPreviewHeaderSite": {
+    "message": "Разрешить проверку"
+  },
   "settingsNoPreviewSites": {
     "message": "Список пуст"
   },
@@ -305,35 +314,36 @@
   "previewShowOnce": {
     "message": "Показать один раз"
   },
-  "previewRememberSite": {
-    "message": "Запомнить сайт для автопоказа"
+  "previewLabel": {
+    "message": "Превью"
   },
-  "previewCheckLinkOnce": {
-    "message": "Проверить ссылку один раз"
+  "previewMoreOptions": {
+    "message": "Ещё варианты превью"
+  },
+  "previewRememberSite": {
+    "message": "Всегда показывать с $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
   },
   "previewRememberLinkSite": {
-    "message": "Всегда проверять ссылки с этого сайта"
+    "message": "Всегда проверять ссылки с $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
   },
-  "previewShownOnce": {
-    "message": "Показано один раз"
-  },
-  "previewSiteRemembered": {
-    "message": "Сайт запомнен"
+  "previewLoading": {
+    "message": "Загрузка превью…"
   },
   "previewSaveUnconfirmed": {
     "message": "Не удалось подтвердить сохранение"
   },
   "previewSaving": {
     "message": "Запоминаю сайт…"
-  },
-  "previewLoading": {
-    "message": "Загрузка превью…"
-  },
-  "previewUnavailable": {
-    "message": "Превью недоступно"
-  },
-  "previewRememberedButUnavailable": {
-    "message": "Сайт запомнен · Превью недоступно"
   },
   "previewImageAlt": {
     "message": "Превью изображения"

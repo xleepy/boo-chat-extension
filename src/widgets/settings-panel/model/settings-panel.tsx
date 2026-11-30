@@ -4,7 +4,7 @@ import { SettingsForm } from '../ui/settings-form';
 import { inputValue } from './form';
 import type { SettingsNotice, SettingsTab } from './form';
 import { createSettingsPanelStore } from './settings-panel-store';
-import { changePreviewSite, watchPreviewSites } from '@/entities/preview-site';
+import { changePreviewSite, previewSite, watchPreviewSites } from '@/entities/preview-site';
 import type { PreviewSitePurpose } from '@/entities/preview-site';
 import { defaults, normalizeSettings, saveSettings, watchSettings } from '@/entities/settings';
 import type { SettingKey, Settings } from '@/entities/settings';
@@ -136,6 +136,29 @@ export function mountSettingsPanel(
     );
   }
 
+  async function allowHeaderSite(input: string): Promise<boolean> {
+    if (signal?.aborted) {
+      return false;
+    }
+    const address = input.trim();
+    let site = previewSite(address);
+    if (!site && !address.includes('://')) {
+      site = previewSite('https://' + address);
+    }
+    if (!site) {
+      showStatus('invalid');
+      return false;
+    }
+    try {
+      await changePreviewSite({ action: 'allow', purpose: 'headers', site });
+      showStatus('saved');
+      return true;
+    } catch {
+      showStatus('saveFailed');
+      return false;
+    }
+  }
+
   function updatePreviewSites(purpose: PreviewSitePurpose, sites: ReadonlySet<string>): void {
     const tree = container.getRootNode();
     let focusedElement = document.activeElement;
@@ -157,6 +180,7 @@ export function mountSettingsPanel(
     }
     const nextFocusTarget =
       focusedSiteList.querySelector<HTMLElement>('button') ??
+      focusedSiteList.closest('fieldset')?.querySelector('input') ??
       container.querySelector<HTMLElement>('#media select:not(:disabled)') ??
       container.querySelector<HTMLElement>('#tab-media');
     nextFocusTarget?.focus();
@@ -170,6 +194,9 @@ export function mountSettingsPanel(
     updatePreviewSites('image', sites),
   );
   const unwatchLinkSites = watchPreviewSites('link', (sites) => updatePreviewSites('link', sites));
+  const unwatchHeaderSites = watchPreviewSites('headers', (sites) =>
+    updatePreviewSites('headers', sites),
+  );
   container.addEventListener('change', onChange, { signal });
   signal?.addEventListener(
     'abort',
@@ -177,6 +204,7 @@ export function mountSettingsPanel(
       stop();
       unwatchImageSites();
       unwatchLinkSites();
+      unwatchHeaderSites();
       unsubscribeLanguage?.();
       window.clearTimeout(noticeTimeout);
       root.unmount();
@@ -192,6 +220,7 @@ export function mountSettingsPanel(
           initialSettings={initialSettings}
           selectTab={selectTab}
           forgetSite={forgetSite}
+          allowHeaderSite={allowHeaderSite}
           dismiss={dismiss}
           showLegacyImport={showLegacyImport}
         />

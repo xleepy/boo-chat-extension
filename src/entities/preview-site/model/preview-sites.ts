@@ -3,6 +3,7 @@ import { isRecord } from '@/shared/lib/validation';
 const storageKeys = {
   image: 'previewSites',
   link: 'linkCheckSites',
+  headers: 'previewHeaderSites',
 } as const;
 
 export type PreviewSitePurpose = keyof typeof storageKeys;

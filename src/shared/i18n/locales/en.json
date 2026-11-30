@@ -118,6 +118,15 @@
   "settingsLinkCheckSites": {
     "message": "Sites allowed for automatic link checks"
   },
+  "settingsPreviewHeaderSites": {
+    "message": "Sites allowed for preview header checks"
+  },
+  "settingsPreviewSiteAddress": {
+    "message": "HTTPS site address"
+  },
+  "settingsAllowPreviewHeaderSite": {
+    "message": "Allow header checks"
+  },
   "settingsNoPreviewSites": {
     "message": "No saved sites"
   },
@@ -305,35 +314,36 @@
   "previewShowOnce": {
     "message": "Show once"
   },
-  "previewRememberSite": {
-    "message": "Remember site for automatic previews"
+  "previewLabel": {
+    "message": "Preview"
   },
-  "previewCheckLinkOnce": {
-    "message": "Check link once"
+  "previewMoreOptions": {
+    "message": "More preview options"
+  },
+  "previewRememberSite": {
+    "message": "Always show from $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
   },
   "previewRememberLinkSite": {
-    "message": "Always check links from this site"
+    "message": "Always check links from $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
   },
-  "previewShownOnce": {
-    "message": "Shown once"
-  },
-  "previewSiteRemembered": {
-    "message": "Site remembered"
+  "previewLoading": {
+    "message": "Loading preview…"
   },
   "previewSaveUnconfirmed": {
     "message": "Could not confirm that the site was saved"
   },
   "previewSaving": {
     "message": "Remembering site…"
-  },
-  "previewLoading": {
-    "message": "Loading preview…"
-  },
-  "previewUnavailable": {
-    "message": "Preview unavailable"
-  },
-  "previewRememberedButUnavailable": {
-    "message": "Site remembered · Preview unavailable"
   },
   "previewImageAlt": {
     "message": "Image preview"

@@ -115,6 +115,15 @@
   "settingsLinkCheckSites": {
     "message": "Сайты для аўтаматычнай праверкі спасылак"
   },
+  "settingsPreviewHeaderSites": {
+    "message": "Сайты для праверкі загалоўкаў спасылак"
+  },
+  "settingsPreviewSiteAddress": {
+    "message": "Адрас сайта HTTPS"
+  },
+  "settingsAllowPreviewHeaderSite": {
+    "message": "Дазволіць праверку"
+  },
   "settingsNoPreviewSites": {
     "message": "Няма захаваных сайтаў"
   },
@@ -302,35 +311,36 @@
   "previewShowOnce": {
     "message": "Паказаць адзін раз"
   },
-  "previewRememberSite": {
-    "message": "Запомніць сайт для аўтаматычнага паказу"
+  "previewLabel": {
+    "message": "Перадпрагляд"
   },
-  "previewCheckLinkOnce": {
-    "message": "Праверыць спасылку адзін раз"
+  "previewMoreOptions": {
+    "message": "Іншыя варыянты перадпрагляду"
+  },
+  "previewRememberSite": {
+    "message": "Заўсёды паказваць з $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
   },
   "previewRememberLinkSite": {
-    "message": "Заўсёды правяраць спасылкі з гэтага сайта"
+    "message": "Заўсёды правяраць спасылкі з $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
   },
-  "previewShownOnce": {
-    "message": "Паказана адзін раз"
-  },
-  "previewSiteRemembered": {
-    "message": "Сайт захаваны"
+  "previewLoading": {
+    "message": "Загрузка перадпрагляду…"
   },
   "previewSaveUnconfirmed": {
     "message": "Не ўдалося пацвердзіць захаванне сайта"
   },
   "previewSaving": {
     "message": "Захаванне сайта…"
-  },
-  "previewLoading": {
-    "message": "Перадпрагляд загружаецца…"
-  },
-  "previewUnavailable": {
-    "message": "Перадпрагляд недаступны"
-  },
-  "previewRememberedButUnavailable": {
-    "message": "Сайт захаваны · Перадпрагляд недаступны"
   },
   "previewImageAlt": {
     "message": "Перадпрагляд выявы"

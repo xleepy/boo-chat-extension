@@ -7,6 +7,7 @@ export {
   NATIVE_EMOTE,
   NATIVE_GIF,
   NOTICE,
+  PINNED_MESSAGE,
   ROW,
   TEXT,
   chatRoute,

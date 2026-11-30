@@ -67,6 +67,9 @@ section > p { margin: 0.6rem 0; color: var(--gray); }
 .settings-about p { margin: 0; }
 .settings-about .settings-version { margin-top: 4px; color: var(--gray); font-size: 12px; }
 .settings-about a { display: inline-block; margin-top: 8px; color: var(--accent); }
+.tcl-allow-preview-site { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-block: 6px; }
+.tcl-allow-preview-site .boo-field { flex: 1 1 180px; min-width: 0; padding: 0; }
+.tcl-allow-preview-site button[aria-disabled="true"] { color: var(--gray); }
 .tcl-preview-sites { list-style: none; padding: 0; margin: 4px 0 0; }
 .tcl-preview-sites li {
   display: flex;
@@ -77,7 +80,7 @@ section > p { margin: 0.6rem 0; color: var(--gray); }
   border-bottom: 1px solid var(--line);
   overflow-wrap: anywhere;
 }
-.tcl-preview-sites button {
+.tcl-preview-sites button, .tcl-allow-preview-site button {
   border: 1px solid var(--line);
   border-radius: 5px;
   padding: 3px 7px;

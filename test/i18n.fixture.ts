@@ -48,10 +48,12 @@ async function exerciseLocale(): Promise<void> {
   document.body.append(options, dialog, anchor);
   const locale = createLocaleStore('en');
   const lifetime = new AbortController();
+  const originalFetch = window.fetch;
+  window.fetch = async () => new Response(null, { headers: { 'Content-Type': 'image/jpeg' } });
   let permissionChecks = 0;
-  const previews = new MessagePreviews(() => {
+  const previews = new MessagePreviews((purpose) => {
     permissionChecks++;
-    return false;
+    return purpose === 'headers';
   }, locale);
 
   try {
@@ -62,6 +64,8 @@ async function exerciseLocale(): Promise<void> {
     mountSettingsPanel(dialog, { locale, signal: lifetime.signal });
 
     const image = new URL('https://example.com/image.jpg');
+    anchor.href = image.href;
+    anchor.textContent = 'Image';
     previews.add(
       { node: anchor, target: image, image },
       {
@@ -82,7 +86,7 @@ async function exerciseLocale(): Promise<void> {
     const tabName = (pane: HTMLElement) => pane.querySelector('#tab-general')?.textContent;
     const action = () => document.querySelector('.tcl-preview-action[data-tcl-action="once"]');
     await waitFor(
-      () => action()?.getAttribute('aria-label') === english.previewShowOnce.message,
+      () => action()?.textContent === english.previewShowOnce.message,
       'Expected the English preview consent action',
     );
     expect(reads.length === 2, 'Each panel should read its settings once');
@@ -99,7 +103,7 @@ async function exerciseLocale(): Promise<void> {
     await waitFor(
       () =>
         tabName(dialog) === ukrainian.settingsTabGeneral.message &&
-        action()?.getAttribute('aria-label') === ukrainian.previewShowOnce.message,
+        action()?.textContent === ukrainian.previewShowOnce.message,
       'A locale update should reach the settings dialog and the separate preview root',
     );
     expect(dialog.lang === 'uk', 'Expected the dialog language attribute to follow the labels');
@@ -139,6 +143,7 @@ async function exerciseLocale(): Promise<void> {
     expect(dialog.lang === 'uk', 'Expected the chat preference to stay scoped to the chat');
   } finally {
     previews.clear();
+    window.fetch = originalFetch;
     lifetime.abort();
     options.remove();
     dialog.remove();

@@ -7,6 +7,7 @@ import {
   NATIVE_EMOTE,
   NATIVE_GIF,
   NOTICE,
+  PINNED_MESSAGE,
   ROW,
   TEXT,
   isTwitchGiantEmoteReward,
@@ -135,12 +136,21 @@ export class ChatRows {
   private copyActions?: CopyActions;
   private readonly rowStates = new Map<HTMLElement, RowState>();
   private readonly queue = new Set<HTMLElement>();
+  private readonly offeredPreviewSites = new Set<string>();
   private readonly previewSites: Record<PreviewSitePurpose, ReadonlySet<string>> = {
     image: new Set(),
     link: new Set(),
+    headers: new Set(),
   };
   private readonly isPreviewSiteAllowed = (purpose: PreviewSitePurpose, site: string): boolean =>
     this.previewSites[purpose].has(site);
+  private readonly offerPreviewOnce = (site: string): boolean => {
+    if (this.offeredPreviewSites.has(site)) {
+      return false;
+    }
+    this.offeredPreviewSites.add(site);
+    return true;
+  };
   private frame = 0;
   private hideRules = readRules('');
   private highlightRules = readRules('');
@@ -157,6 +167,7 @@ export class ChatRows {
       this.releaseRow(row);
     }
     this.queue.clear();
+    this.offeredPreviewSites.clear();
     this.root = root;
     this.copyActions = root ? new CopyActions(root, this.locale) : undefined;
   }
@@ -238,7 +249,7 @@ export class ChatRows {
     this.clearRow(row);
     const state = this.rowStates.get(row) ?? {
       changes: new MessageChanges(),
-      previews: new MessagePreviews(this.isPreviewSiteAllowed, this.locale),
+      previews: new MessagePreviews(this.isPreviewSiteAllowed, this.locale, this.offerPreviewOnce),
     };
     this.rowStates.set(row, state);
     try {
@@ -283,7 +294,11 @@ export class ChatRows {
       if (highlight?.color) row.style.setProperty('--tcl-line-highlight', highlight.color);
     }
 
-    const renderer = new MessageRenderer(settings, emotes, changes, previews);
+    let messageSettings = settings;
+    if (row.closest(PINNED_MESSAGE)) {
+      messageSettings = { ...settings, mediaMode: 'links' };
+    }
+    const renderer = new MessageRenderer(messageSettings, emotes, changes, previews);
     if (notice && display !== message) {
       const restored = document.createElement('span');
       restored.className = 'tcl-deleted-copy';

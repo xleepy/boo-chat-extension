@@ -21,6 +21,7 @@ interface SettingsFormProps {
   initialSettings: Promise<Settings | undefined>;
   selectTab: (tab: SettingsTab) => void;
   forgetSite: (purpose: PreviewSitePurpose, site: string) => void;
+  allowHeaderSite: (input: string) => Promise<boolean>;
   dismiss?: () => void;
   showLegacyImport?: boolean;
 }
@@ -35,6 +36,7 @@ export function SettingsForm({
   initialSettings,
   selectTab,
   forgetSite,
+  allowHeaderSite,
   dismiss,
   showLegacyImport,
 }: SettingsFormProps) {
@@ -66,6 +68,12 @@ export function SettingsForm({
             <>
               <PreviewSiteList purpose="image" sites={previewSites.image} forgetSite={forgetSite} />
               <PreviewSiteList purpose="link" sites={previewSites.link} forgetSite={forgetSite} />
+              <PreviewSiteList
+                purpose="headers"
+                sites={previewSites.headers}
+                forgetSite={forgetSite}
+                allowSite={allowHeaderSite}
+              />
             </>
           )}
         </>

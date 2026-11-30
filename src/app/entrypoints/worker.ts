@@ -51,7 +51,7 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, respond) => {
     const { action, purpose = 'image' } = raw;
     const site = previewSite(raw.site);
     const isValidAction = action === 'allow' || action === 'forget';
-    const isValidPurpose = purpose === 'image' || purpose === 'link';
+    const isValidPurpose = purpose === 'image' || purpose === 'link' || purpose === 'headers';
     if (!site || !isValidAction || !isValidPurpose) {
       return false;
     }
