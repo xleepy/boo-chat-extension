@@ -263,6 +263,7 @@ testInBrowser(
           'forget',
           'forget-headers',
           'banner-once',
+          'banner-later',
           'banner-remember',
         ],
       }),

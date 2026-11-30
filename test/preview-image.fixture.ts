@@ -366,7 +366,7 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
   const pageLink = makeAnchor(pageUrl);
   const unsupportedLink = makeAnchor(unsupportedUrl);
   const malformedLink = makeAnchor(malformedUrl);
-  const unapprovedLink = makeAnchor('https://unapproved.example.test/image.jpg');
+  const unapprovedLink = makeAnchor('https://unapproved.example.test/image');
   const inlineLinks = [
     knownImageLink,
     savedLink,
@@ -657,7 +657,7 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
   }
 }
 
-async function checkInlineActions(jpeg: Uint8Array<ArrayBuffer>): Promise<void> {
+async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> {
   function chatLink(url: string) {
     const row = document.createElement('div');
     row.className = 'chat-line__message';
@@ -669,12 +669,16 @@ async function checkInlineActions(jpeg: Uint8Array<ArrayBuffer>): Promise<void> 
     return { row, body, link };
   }
 
-  const once = chatLink('https://imgur.com/BooOnce');
-  const duplicate = chatLink('https://imgur.com/BooDuplicate');
+  const discordOrigin = 'https://media.discordapp.net';
+  const onceUrl =
+    discordOrigin + '/attachments/123/456/latest.png?ex=123&is=456&hm=abc&format=webp';
+  const laterUrl =
+    discordOrigin + '/attachments/123/789/another.png?ex=123&is=456&hm=def&format=webp';
+  const once = chatLink(onceUrl);
+  const later = chatLink(laterUrl);
   const saved = chatLink('https://giphy.com/gifs/boo-BooSave');
   const ordinary = chatLink('https://ordinary.example.test/news');
   const nextSaved = chatLink('https://giphy.com/gifs/boo-BooAuto');
-  const onceUrl = 'https://i.imgur.com/BooOnce.jpg';
   const savedUrl = 'https://i.giphy.com/BooSave.webp';
   const autoUrl = 'https://i.giphy.com/BooAuto.webp';
 
@@ -704,7 +708,7 @@ async function checkInlineActions(jpeg: Uint8Array<ArrayBuffer>): Promise<void> 
   const requests: string[] = [];
   window.fetch = async (input, options) => {
     requests.push(options?.method + ' ' + String(input));
-    return new Response(jpeg, { headers: { 'Content-Type': 'image/jpeg' } });
+    return new Response(webp, { headers: { 'Content-Type': 'image/webp' } });
   };
   const banner = (row: HTMLElement) => row.querySelector('.tcl-preview-banner');
   const primary = (row: HTMLElement) =>
@@ -715,7 +719,7 @@ async function checkInlineActions(jpeg: Uint8Array<ArrayBuffer>): Promise<void> 
     rows.invalidate();
     await waitFor(
       () => banner(once.row) && banner(saved.row),
-      'Offer the first visible recognized link from each image origin',
+      'Offer visible recognized image links',
     );
     const replacementLink = makeAnchor(once.link.href);
     once.body.replaceChildren(replacementLink);
@@ -724,8 +728,6 @@ async function checkInlineActions(jpeg: Uint8Array<ArrayBuffer>): Promise<void> 
       () => primary(once.row),
       'Keep the first preview offer when Twitch replaces its link',
     );
-    root.append(duplicate.row);
-    rows.enqueue(duplicate.row);
     expect(requests.length === 0, 'A local offer makes no preview request before consent');
 
     const onceButton = primary(once.row);
@@ -740,11 +742,28 @@ async function checkInlineActions(jpeg: Uint8Array<ArrayBuffer>): Promise<void> 
     );
     result.dataset.previewConsent = 'banner-once';
     await waitFor(() => image(once.row)?.naturalWidth === 4, 'Load once without scrolling back');
-    expect(requests.join('\n') === 'GET ' + onceUrl, 'Send just one GET for the selected link');
-    expect(!savedSites.has('https://i.imgur.com'), 'A one-time action grants no site permission');
+    expect(!savedSites.has(discordOrigin), 'A one-time action grants no site permission');
     expect(
       !banner(once.row) && once.row.contains(document.activeElement),
       'Move focus to the ready preview',
+    );
+
+    once.row.remove();
+    rows.releaseRemoved(once.row);
+    root.append(later.row);
+    rows.enqueue(later.row);
+    await waitFor(
+      () => primary(later.row),
+      'Offer a one-time preview on a new image from the same unapproved site',
+    );
+    expect(requests.join('\n') === 'GET ' + onceUrl, 'Request only the selected image');
+    const laterButton = primary(later.row);
+    expect(laterButton, 'Keep the one-time action available for the new image');
+    laterButton.focus({ preventScroll: true });
+    result.dataset.previewConsent = 'banner-later';
+    await waitFor(
+      () => image(later.row)?.naturalWidth === 4,
+      'Load the new Discord image on demand',
     );
 
     saved.row.querySelector<HTMLButtonElement>('.tcl-preview-more')?.click();
@@ -770,13 +789,11 @@ async function checkInlineActions(jpeg: Uint8Array<ArrayBuffer>): Promise<void> 
       'Load a later visible image automatically',
     );
     expect(
-      requests.join('\n') === [onceUrl, savedUrl, autoUrl].map((url) => 'GET ' + url).join('\n'),
+      requests.join('\n') ===
+        [onceUrl, laterUrl, savedUrl, autoUrl].map((url) => 'GET ' + url).join('\n'),
       'Keep automatic and manual previews free of redundant requests',
     );
-    expect(
-      !banner(duplicate.row) && !banner(ordinary.row),
-      'Skip duplicate offers and ordinary links',
-    );
+    expect(!banner(ordinary.row), 'Leave ordinary links without a preview offer');
     expect(!banner(saved.row) && !banner(nextSaved.row), 'Leave only previews after authorization');
   } finally {
     window.fetch = originalFetch;
@@ -790,10 +807,11 @@ async function checkInlineActions(jpeg: Uint8Array<ArrayBuffer>): Promise<void> 
 async function exercisePreviews(): Promise<void> {
   const png = canvasImage('image/png');
   const jpeg = canvasImage('image/jpeg');
+  const webp = canvasImage('image/webp');
   const images = new Map([
     ['image/png', png],
     ['image/jpeg', jpeg],
-    ['image/webp', canvasImage('image/webp')],
+    ['image/webp', webp],
   ]);
   for (const [type, bytes] of [
     ...images,
@@ -812,7 +830,7 @@ async function exercisePreviews(): Promise<void> {
   checkAvifLinks();
   await checkPinnedLinks();
   await checkExtensionlessLinks(jpeg);
-  await checkInlineActions(jpeg);
+  await checkInlineActions(webp);
 }
 
 const result = document.querySelector<HTMLOutputElement>('#result')!;
