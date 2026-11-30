@@ -51,10 +51,18 @@ async function exerciseSuggestions(): Promise<void> {
     window.setTimeout(() => callback(performance.now()), 16);
   window.cancelAnimationFrame = (id) => window.clearTimeout(id);
 
+  let historyWrites = 0;
   Object.assign(globalThis, {
     chrome: {
       storage: { local: { get: async () => ({}), onChanged: { addListener() {} } } },
-      runtime: { sendMessage: async () => ({ ok: true }) },
+      runtime: {
+        async sendMessage(message: { type: string }) {
+          if (message.type === 'record-recent-emote') {
+            historyWrites++;
+          }
+          return { ok: true };
+        },
+      },
     },
   });
   const stylesheet = new CSSStyleSheet();
@@ -328,6 +336,7 @@ async function exerciseSuggestions(): Promise<void> {
       }
     }
     type(':fi');
+    expect(historyWrites === 0, 'Script-driven completion must leave recent emotes unchanged');
   } finally {
     composer.mount(undefined);
     expect(
