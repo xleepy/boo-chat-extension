@@ -1,8 +1,17 @@
 import { isRecord } from '@/shared/lib/validation';
 
-const storageKey = 'previewSites';
+const storageKeys = {
+  image: 'previewSites',
+  link: 'linkCheckSites',
+} as const;
 
-export type PreviewSiteAction = 'allow' | 'forget';
+export type PreviewSitePurpose = keyof typeof storageKeys;
+
+interface PreviewSiteChange {
+  action: 'allow' | 'forget';
+  purpose: PreviewSitePurpose;
+  site: string;
+}
 
 export function previewSite(value: unknown): string | undefined {
   if (typeof value !== 'string') {
@@ -18,7 +27,7 @@ export function previewSite(value: unknown): string | undefined {
   }
 }
 
-function readSites(value: unknown): ReadonlySet<string> {
+function readSites(value: unknown): Set<string> {
   const sites = new Set<string>();
   if (Array.isArray(value)) {
     for (const entry of value) {
@@ -31,7 +40,11 @@ function readSites(value: unknown): ReadonlySet<string> {
   return sites;
 }
 
-export function watchPreviewSites(onChange: (sites: ReadonlySet<string>) => void): () => void {
+export function watchPreviewSites(
+  purpose: PreviewSitePurpose,
+  onChange: (sites: ReadonlySet<string>) => void,
+): () => void {
+  const storageKey = storageKeys[purpose];
   let receivedChange = false;
   let watching = true;
   const listener = (changes: Record<string, chrome.storage.StorageChange>) => {
@@ -56,11 +69,10 @@ export function watchPreviewSites(onChange: (sites: ReadonlySet<string>) => void
   };
 }
 
-export async function changePreviewSite(action: PreviewSiteAction, site: string): Promise<void> {
+export async function changePreviewSite(change: PreviewSiteChange): Promise<void> {
   const reply: unknown = await chrome.runtime.sendMessage({
+    ...change,
     type: 'change-preview-site',
-    action,
-    site,
   });
   if (!isRecord(reply) || reply.ok !== true) {
     throw new Error('Preview site update unavailable');
@@ -68,13 +80,22 @@ export async function changePreviewSite(action: PreviewSiteAction, site: string)
 }
 
 // The worker serializes these updates across tabs.
-export async function storePreviewSite(action: PreviewSiteAction, site: string): Promise<void> {
+export async function storePreviewSite({
+  action,
+  purpose,
+  site,
+}: PreviewSiteChange): Promise<void> {
+  const storageKey = storageKeys[purpose];
   const stored = await chrome.storage.local.get(storageKey);
   const sites = readSites(stored[storageKey]);
   const allowed = action === 'allow';
   if (sites.has(site) === allowed) {
     return;
   }
-  const updated = allowed ? [...sites, site] : [...sites].filter((origin) => origin !== site);
-  await chrome.storage.local.set({ [storageKey]: updated });
+  if (allowed) {
+    sites.add(site);
+  } else {
+    sites.delete(site);
+  }
+  await chrome.storage.local.set({ [storageKey]: [...sites] });
 }

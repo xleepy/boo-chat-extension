@@ -92,7 +92,7 @@
     "message": "Толькі перадпрагляд"
   },
   "settingsMediaHide": {
-    "message": "Хаваць спасылкі на выявы"
+    "message": "Хаваць спасылкі, распазнаныя па адрасе як выявы"
   },
   "settingsBlurPreviews": {
     "message": "Размываць да навядзення"
@@ -110,7 +110,10 @@
     "message": "Згортваць убудаваныя GIF Twitch"
   },
   "settingsPreviewSites": {
-    "message": "Сайты, дазволеныя для перадпрагляду"
+    "message": "Сайты для перадпрагляду выяў"
+  },
+  "settingsLinkCheckSites": {
+    "message": "Сайты для аўтаматычнай праверкі спасылак"
   },
   "settingsNoPreviewSites": {
     "message": "Няма захаваных сайтаў"
@@ -301,6 +304,12 @@
   },
   "previewRememberSite": {
     "message": "Запомніць сайт для аўтаматычнага паказу"
+  },
+  "previewCheckLinkOnce": {
+    "message": "Праверыць спасылку адзін раз"
+  },
+  "previewRememberLinkSite": {
+    "message": "Заўсёды правяраць спасылкі з гэтага сайта"
   },
   "previewShownOnce": {
     "message": "Паказана адзін раз"

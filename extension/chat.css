@@ -148,6 +148,20 @@
   padding: 0;
 }
 .tcl-preview-check .tcl-preview-actions { position: static; }
+.tcl-preview-check .tcl-preview-action {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  min-height: 30px;
+  padding: 4px 8px;
+  font-size: 12px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.tcl-preview-check .tcl-preview-action::after { content: none; }
+@media (pointer: coarse) {
+  .tcl-preview-check .tcl-preview-action { min-height: 44px; }
+}
 .tcl-preview-check[data-tcl-phase="loading"] .tcl-preview-skeleton { display: none; }
 .tcl-preview-check[data-tcl-phase="loading"] .tcl-preview-status { position: static; display: block; }
 @keyframes tcl-preview-glow { from { opacity: 0.45; } to { opacity: 1; } }

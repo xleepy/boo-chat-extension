@@ -95,7 +95,7 @@
     "message": "Лише попередній перегляд"
   },
   "settingsMediaHide": {
-    "message": "Приховувати посилання на зображення"
+    "message": "Приховувати посилання, розпізнані за адресою як зображення"
   },
   "settingsBlurPreviews": {
     "message": "Розмивати до наведення"
@@ -113,7 +113,10 @@
     "message": "Згортати вбудовані GIF Twitch"
   },
   "settingsPreviewSites": {
-    "message": "Сайти з дозволом на попередній перегляд"
+    "message": "Сайти для попереднього перегляду зображень"
+  },
+  "settingsLinkCheckSites": {
+    "message": "Сайти для автоматичної перевірки посилань"
   },
   "settingsNoPreviewSites": {
     "message": "Немає збережених сайтів"
@@ -304,6 +307,12 @@
   },
   "previewRememberSite": {
     "message": "Запам’ятати сайт для автоматичного показу"
+  },
+  "previewCheckLinkOnce": {
+    "message": "Перевірити посилання один раз"
+  },
+  "previewRememberLinkSite": {
+    "message": "Завжди перевіряти посилання з цього сайту"
   },
   "previewShownOnce": {
     "message": "Показано один раз"

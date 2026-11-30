@@ -1,4 +1,5 @@
 import { createStore } from 'zustand/vanilla';
+import type { PreviewSitePurpose } from '@/entities/preview-site';
 import type { Settings } from '@/entities/settings';
 import type { SettingsNotice, SettingsTab } from './form';
 
@@ -6,14 +7,14 @@ interface SettingsPanelState {
   settings?: Settings;
   tab: SettingsTab;
   notice?: SettingsNotice;
-  previewSites: readonly string[];
+  previewSites: Record<PreviewSitePurpose, readonly string[]>;
   loadSettings: (initial: Promise<Settings>) => Promise<Settings | undefined>;
 }
 
 export function createSettingsPanelStore(signal?: AbortSignal) {
   return createStore<SettingsPanelState>()((set) => ({
     tab: 'emotes',
-    previewSites: [],
+    previewSites: { image: [], link: [] },
     async loadSettings(initial) {
       try {
         const settings = await initial;

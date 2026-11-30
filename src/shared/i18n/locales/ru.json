@@ -95,7 +95,7 @@
     "message": "Только превью"
   },
   "settingsMediaHide": {
-    "message": "Скрыть ссылки на картинки"
+    "message": "Скрывать ссылки, распознанные по адресу как изображения"
   },
   "settingsBlurPreviews": {
     "message": "Размывать до наведения"
@@ -113,7 +113,10 @@
     "message": "Сворачивать встроенные GIF Twitch"
   },
   "settingsPreviewSites": {
-    "message": "Разрешённые сайты для превью"
+    "message": "Сайты для превью изображений"
+  },
+  "settingsLinkCheckSites": {
+    "message": "Сайты для автоматической проверки ссылок"
   },
   "settingsNoPreviewSites": {
     "message": "Список пуст"
@@ -304,6 +307,12 @@
   },
   "previewRememberSite": {
     "message": "Запомнить сайт для автопоказа"
+  },
+  "previewCheckLinkOnce": {
+    "message": "Проверить ссылку один раз"
+  },
+  "previewRememberLinkSite": {
+    "message": "Всегда проверять ссылки с этого сайта"
   },
   "previewShownOnce": {
     "message": "Показано один раз"

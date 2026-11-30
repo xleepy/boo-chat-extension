@@ -98,28 +98,28 @@ async function checkRenderedFixtureOutput({ evaluate }) {
   assert.fail('The browser did not report a test result.');
 }
 
-async function checkLegacyImport({ send, evaluate }) {
+async function confirmFixtureActions({ send, evaluate }, { dataKey, steps }) {
   const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
-  for (const outcome of ['empty', 'imported']) {
+  for (const step of steps) {
     const deadline = Date.now() + 4_000;
     let confirmation;
     while (Date.now() < deadline) {
-      const { status, message, confirmImport } = await evaluate(`(() => {
+      const { status, message, action } = await evaluate(`(() => {
         const output = document.getElementById('result');
         return {
           status: output?.dataset.status,
           message: output?.textContent,
-          confirmImport: output?.dataset.confirmImport,
+          action: output?.dataset[${JSON.stringify(dataKey)}],
         };
       })()`);
       assert.notEqual(status, 'failed', message);
-      confirmation = confirmImport;
-      if (confirmation === outcome) {
+      confirmation = action;
+      if (confirmation === step) {
         break;
       }
       await delay(20);
     }
-    assert.equal(confirmation, outcome, 'The browser should reach the import confirmation.');
+    assert.equal(confirmation, step, 'The browser should reach the expected confirmation.');
     await send('Input.dispatchKeyEvent', {
       ...enter,
       type: 'keyDown',
@@ -213,9 +213,15 @@ async function checkRecentEmoteHistory({ send, evaluate }) {
 }
 
 testInBrowser(
-  'image previews validate raster metadata, animation limits, and extensionless links',
+  'image previews validate raster metadata, animation limits, and separate link permissions',
   'preview-image.fixture.ts',
-  (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
+  (launch) =>
+    withChromeInput(launch, (input) =>
+      confirmFixtureActions(input, {
+        dataKey: 'previewConsent',
+        steps: ['once', 'remember', 'forget'],
+      }),
+    ),
 );
 testInBrowser(
   'the emote picker preserves paging, search, focus and Twitch load state',
@@ -254,5 +260,8 @@ testInBrowser(
 testInBrowser(
   'legacy preferences stay pending until the extension options page approves them',
   'legacy-import.fixture.ts',
-  (launch) => withChromeInput(launch, checkLegacyImport),
+  (launch) =>
+    withChromeInput(launch, (input) =>
+      confirmFixtureActions(input, { dataKey: 'confirmImport', steps: ['empty', 'imported'] }),
+    ),
 );

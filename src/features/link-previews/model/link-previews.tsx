@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import type { LocaleStore, MessageKey } from '@/shared/i18n';
 import { I18nProvider } from '@/shared/ui/i18n';
 import { changePreviewSite } from '@/entities/preview-site';
+import type { PreviewSitePurpose } from '@/entities/preview-site';
 import { LinkPreviewView } from '../ui/link-preview-view';
 import type { PreviewAction, PreviewPhase } from '../ui/link-preview-view';
 import { fetchPreviewImage } from '../api/preview-image';
@@ -48,6 +49,7 @@ class LinkPreview {
   private readonly element = document.createElement('span');
   private readonly root = createRoot(this.element);
   private readonly decoder = new Image();
+  private readonly purpose: PreviewSitePurpose;
   private placement?: PreviewPlacement;
   private observer?: IntersectionObserver;
   private touchHint?: HTMLButtonElement;
@@ -58,11 +60,14 @@ class LinkPreview {
 
   constructor(
     readonly source: PreviewSource,
-    private readonly isAllowed: (site: string) => boolean,
+    private readonly isAllowed: (purpose: PreviewSitePurpose, site: string) => boolean,
     private readonly locale: LocaleStore,
   ) {
     this.element.className = 'tcl-preview';
-    if (this.needsImageCheck) {
+    if (source.image) {
+      this.purpose = 'image';
+    } else {
+      this.purpose = 'link';
       this.element.classList.add('tcl-preview-check');
     }
   }
@@ -76,7 +81,7 @@ class LinkPreview {
   }
 
   mount(placement: PreviewPlacement): void {
-    if (this.needsImageCheck && this.placement?.anchor !== placement.anchor) {
+    if (this.purpose === 'link' && this.placement?.anchor !== placement.anchor) {
       this.observer?.disconnect();
       this.observer = undefined;
     }
@@ -95,7 +100,7 @@ class LinkPreview {
       }
     } else if (!this.observer && this.state.kind === 'idle') {
       let visibilityTarget: HTMLElement = this.element;
-      if (this.needsImageCheck) {
+      if (this.purpose === 'link') {
         visibilityTarget = this.placement.anchor;
       }
       this.observeVisibility(visibilityTarget);
@@ -111,16 +116,15 @@ class LinkPreview {
     this.element.remove();
   }
 
-  private get needsImageCheck(): boolean {
-    return this.source.image === undefined;
-  }
-
   private get requestUrl(): URL {
     return this.source.image ?? this.source.target;
   }
 
   private canLoad(): boolean {
-    return this.placement !== undefined && (this.once || this.isAllowed(this.requestUrl.origin));
+    if (!this.placement) {
+      return false;
+    }
+    return this.once || this.isAllowed(this.purpose, this.requestUrl.origin);
   }
 
   private observeVisibility(target: HTMLElement): void {
@@ -148,26 +152,28 @@ class LinkPreview {
   }
 
   private statusKey(phase: PreviewPhase): MessageKey | undefined {
-    if (this.needsImageCheck && !this.notice && !this.saving) {
-      return;
-    }
     if (phase === 'loading') {
-      if (this.saving && !this.canLoad()) return 'previewSaving';
+      if (this.saving && !this.canLoad()) {
+        return 'previewSaving';
+      }
       return 'previewLoading';
     }
     if (phase === 'failed') {
-      if (this.notice === 'remembered') return 'previewRememberedButUnavailable';
+      if (this.notice === 'remembered') {
+        return 'previewRememberedButUnavailable';
+      }
       return 'previewUnavailable';
     }
-    if (this.notice) return notices[this.notice];
+    if (this.notice) {
+      return notices[this.notice];
+    }
   }
 
   private refresh(): void {
     const phase = this.phase;
     const { state, placement } = this;
     const replacesSource = placement?.mode === 'preview' && state.kind === 'ready';
-    const statusKey = this.statusKey(phase);
-    const checksSilently = this.needsImageCheck && statusKey === undefined;
+    const checksSilently = this.purpose === 'link' && !this.notice && !this.saving;
     this.element.dataset.tclPhase = phase;
     this.element.hidden = checksSilently && (phase === 'loading' || phase === 'failed');
     if (this.element.hidden) {
@@ -179,11 +185,15 @@ class LinkPreview {
     }
 
     let imageUrl: string | undefined;
-    if (state.kind === 'ready') imageUrl = state.objectUrl;
+    if (state.kind === 'ready') {
+      imageUrl = state.objectUrl;
+    }
+    const statusKey = this.statusKey(phase);
     const view = (
       <I18nProvider store={this.locale} languageRoot={this.element}>
         <LinkPreviewView
           phase={phase}
+          purpose={this.purpose}
           statusKey={statusKey}
           href={this.source.target.href}
           targetHost={this.source.target.host}
@@ -231,7 +241,7 @@ class LinkPreview {
       return;
 
     const touch = event instanceof PointerEvent && event.pointerType === 'touch';
-    if (touch && this.touchHint !== button) {
+    if (this.purpose === 'image' && touch && this.touchHint !== button) {
       this.clearTouchHint();
       this.touchHint = button;
       button.setAttribute('data-tcl-touch-hint', '');
@@ -252,7 +262,11 @@ class LinkPreview {
     this.saving = true;
     this.sync();
     try {
-      await changePreviewSite('allow', this.requestUrl.origin);
+      await changePreviewSite({
+        action: 'allow',
+        purpose: this.purpose,
+        site: this.requestUrl.origin,
+      });
       this.notice = 'remembered';
     } catch {
       this.notice = 'saveUnconfirmed';
@@ -323,7 +337,7 @@ export class MessagePreviews {
   private readonly current = new Set<LinkPreview>();
 
   constructor(
-    private readonly isAllowed: (site: string) => boolean,
+    private readonly isAllowed: (purpose: PreviewSitePurpose, site: string) => boolean,
     private readonly locale: LocaleStore,
   ) {}
 

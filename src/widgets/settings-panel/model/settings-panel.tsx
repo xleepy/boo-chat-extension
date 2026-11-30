@@ -5,6 +5,7 @@ import { inputValue } from './form';
 import type { SettingsNotice, SettingsTab } from './form';
 import { createSettingsPanelStore } from './settings-panel-store';
 import { changePreviewSite, watchPreviewSites } from '@/entities/preview-site';
+import type { PreviewSitePurpose } from '@/entities/preview-site';
 import { defaults, normalizeSettings, saveSettings, watchSettings } from '@/entities/settings';
 import type { SettingKey, Settings } from '@/entities/settings';
 import { createLocaleStore } from '@/shared/i18n';
@@ -128,8 +129,8 @@ export function mountSettingsPanel(
     }
   }
 
-  function forgetSite(site: string): void {
-    void changePreviewSite('forget', site).then(
+  function forgetSite(purpose: PreviewSitePurpose, site: string): void {
+    void changePreviewSite({ action: 'forget', purpose, site }).then(
       () => showStatus('saved'),
       () => showStatus('forgetFailed'),
     );
@@ -139,28 +140,42 @@ export function mountSettingsPanel(
     store.setState(({ settings }) => ({ settings: { ...(settings ?? defaults), ...patch } }));
   });
   const initialSettings = store.getState().loadSettings(initial);
-  const unwatchSites = watchPreviewSites((sites) => {
+  function updatePreviewSites(purpose: PreviewSitePurpose, sites: ReadonlySet<string>): void {
     const tree = container.getRootNode();
     let focused = document.activeElement;
-    if (tree instanceof ShadowRoot) focused = tree.activeElement;
-    const listHadFocus = focused?.closest('.tcl-preview-sites');
-    const updateSites = () => store.setState({ previewSites: [...sites].sort() });
-    if (listHadFocus) flushSync(updateSites);
-    else updateSites();
-    if (listHadFocus && !focused?.isConnected) {
+    if (tree instanceof ShadowRoot) {
+      focused = tree.activeElement;
+    }
+    const focusedList = focused?.closest('.tcl-preview-sites');
+    const updateSites = () =>
+      store.setState(({ previewSites }) => ({
+        previewSites: { ...previewSites, [purpose]: [...sites].sort() },
+      }));
+    if (focusedList) {
+      flushSync(updateSites);
+    } else {
+      updateSites();
+    }
+    if (focusedList && !focused?.isConnected) {
       (
-        container.querySelector<HTMLElement>('.tcl-preview-sites button') ??
+        focusedList.querySelector<HTMLElement>('button') ??
         container.querySelector<HTMLElement>('#media select:not(:disabled)') ??
         container.querySelector<HTMLElement>('#tab-media')
       )?.focus();
     }
-  });
+  }
+
+  const unwatchImageSites = watchPreviewSites('image', (sites) =>
+    updatePreviewSites('image', sites),
+  );
+  const unwatchLinkSites = watchPreviewSites('link', (sites) => updatePreviewSites('link', sites));
   container.addEventListener('change', onChange, { signal });
   signal?.addEventListener(
     'abort',
     () => {
       stop();
-      unwatchSites();
+      unwatchImageSites();
+      unwatchLinkSites();
       unsubscribeLanguage?.();
       window.clearTimeout(noticeTimeout);
       root.unmount();
