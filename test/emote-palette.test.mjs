@@ -47,7 +47,7 @@ function testInBrowser(name, entry, exercise = checkFixtureOutput) {
         page,
         [
           '<!doctype html><meta charset="utf-8">',
-          `<meta http-equiv="Content-Security-Policy" content="img-src data:; require-trusted-types-for 'script'; trusted-types 'none'">`,
+          `<meta http-equiv="Content-Security-Policy" content="img-src data: blob:; require-trusted-types-for 'script'; trusted-types 'none'">`,
           '<output id="result"></output><script src="fixture.js"></script>',
         ].join('\n'),
       );
@@ -213,8 +213,9 @@ async function checkRecentEmoteHistory({ send, evaluate }) {
 }
 
 testInBrowser(
-  'image previews validate raster metadata and animation limits',
+  'image previews validate raster metadata, animation limits, and extensionless links',
   'preview-image.fixture.ts',
+  (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
 );
 testInBrowser(
   'the emote picker preserves paging, search, focus and Twitch load state',

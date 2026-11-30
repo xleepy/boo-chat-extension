@@ -234,17 +234,24 @@ export class MessageRenderer {
       return;
     }
     const imageUrl = imageLinkUrl(target);
-    if (!imageUrl) {
-      return;
-    }
     if (mode === 'hide') {
-      this.changes.setHidden(anchor, true);
+      if (imageUrl) {
+        this.changes.setHidden(anchor, true);
+      }
       return;
     }
 
-    const image = new URL(imageUrl);
-    if (/\.avif$/i.test(image.pathname)) {
-      return;
+    let image: URL | undefined;
+    if (imageUrl) {
+      image = new URL(imageUrl);
+      if (/\.avif$/i.test(image.pathname)) {
+        return;
+      }
+    } else {
+      const hasFileExtension = /\.[^/]+\/*$/.test(target.pathname);
+      if (target.protocol !== 'https:' || hasFileExtension) {
+        return;
+      }
     }
     this.previews.add({ node, target, image }, { anchor, mode, changes: this.changes });
   }

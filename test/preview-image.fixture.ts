@@ -210,7 +210,114 @@ function checkAvifLinks(): void {
   }
 }
 
-function exercisePreviewMetadata(): void {
+async function waitFor(check: () => unknown, message: string): Promise<void> {
+  const deadline = performance.now() + 1_000;
+  while (!check() && performance.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 16));
+  }
+  expect(check(), message);
+}
+
+async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<void> {
+  const origin = 'https://images.example.test';
+  const imageUrl = origin + '/images?q=thumbnail&s=10';
+  const articleUrl = origin + '/blog/recent';
+  const imageLink = document.createElement('a');
+  imageLink.href = imageUrl;
+  imageLink.textContent = imageUrl;
+  const articleText = document.createElement('span');
+  articleText.textContent = articleUrl;
+  const articleRow = document.createElement('div');
+  articleRow.append(articleText);
+  const chat = document.createElement('div');
+  chat.append(imageLink, articleRow);
+  document.body.append(chat);
+
+  let siteAllowed = false;
+  const previews = new MessagePreviews(
+    (site) => siteAllowed && site === origin,
+    createLocaleStore('en'),
+  );
+  const changes = new MessageChanges();
+  const renderer = new MessageRenderer(
+    { ...defaults, mediaMode: 'preview' },
+    new Map(),
+    changes,
+    previews,
+  );
+  const renderLinks = () => {
+    renderer.existingLink(imageLink);
+    renderer.fragment(articleText, articleUrl);
+    previews.finish();
+  };
+  const checkButton = () => chat.querySelector('.tcl-preview-action[data-tcl-action="once"]');
+  const imagePreview = () => chat.querySelector<HTMLImageElement>('.tcl-preview-picture img[src]');
+  const articlePreview = () => articleRow.querySelector<HTMLElement>('.tcl-preview');
+
+  const originalFetch = window.fetch;
+  const requests: { url: string; options?: RequestInit }[] = [];
+  window.fetch = async (input, options) => {
+    const url = String(input);
+    requests.push({ url, options });
+    if (url === imageUrl) {
+      return new Response(jpeg, { headers: { 'Content-Type': 'image/jpeg' } });
+    }
+    return new Response('<p>An ordinary web page</p>', {
+      headers: { 'Content-Type': 'text/html' },
+    });
+  };
+
+  try {
+    renderLinks();
+    await waitFor(
+      () => checkButton()?.getAttribute('aria-label') === 'Show once',
+      'Offer the usual one-time preview for an extensionless link',
+    );
+    expect(requests.length === 0, 'Wait for site permission before requesting extensionless URLs');
+    expect(!imageLink.classList.contains('tcl-source-hidden'), 'Keep the link while checking');
+
+    siteAllowed = true;
+    previews.sync();
+    changes.clear();
+    renderLinks();
+    expect(articlePreview()?.hidden, 'Check links from allowed sites in the background');
+
+    await waitFor(() => imagePreview()?.naturalWidth === 4, 'Render the validated JPEG');
+    await waitFor(
+      () => articlePreview()?.dataset.tclPhase === 'failed',
+      'Check the HTML link even after recreating its anchor',
+    );
+    expect(
+      imageLink.classList.contains('tcl-source-hidden'),
+      'Replace the successfully previewed link',
+    );
+    expect(articlePreview()?.hidden, 'Leave only the link for an ordinary page on an allowed site');
+    expect(
+      articleRow.querySelector('a')?.classList.contains('tcl-source-hidden') === false,
+      'Keep the HTML link clickable in preview-only mode',
+    );
+    expect(
+      requests
+        .map(({ url }) => url)
+        .sort()
+        .join('\n') === [imageUrl, articleUrl].sort().join('\n'),
+      'Check each full URL exactly once',
+    );
+    expect(
+      requests.every(
+        ({ options }) => options?.credentials === 'omit' && options.redirect === 'error',
+      ),
+      'Check links without credentials or redirects',
+    );
+  } finally {
+    window.fetch = originalFetch;
+    previews.clear();
+    changes.clear();
+    chat.remove();
+  }
+}
+
+async function exercisePreviews(): Promise<void> {
   const png = canvasImage('image/png');
   const jpeg = canvasImage('image/jpeg');
   const images = new Map([
@@ -233,13 +340,15 @@ function exercisePreviewMetadata(): void {
   checkApngFrameBudget();
   checkMultiPictureJpeg(jpeg);
   checkAvifLinks();
+  await checkExtensionlessLinks(jpeg);
 }
 
 const result = document.querySelector<HTMLOutputElement>('#result')!;
-try {
-  exercisePreviewMetadata();
-  result.dataset.status = 'passed';
-} catch (error) {
-  result.dataset.status = 'failed';
-  result.textContent = String(error);
-}
+void exercisePreviews()
+  .then(() => {
+    result.dataset.status = 'passed';
+  })
+  .catch((error: unknown) => {
+    result.dataset.status = 'failed';
+    result.textContent = String(error);
+  });
