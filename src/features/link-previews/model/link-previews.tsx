@@ -6,8 +6,8 @@ import { changePreviewSite } from '@/entities/preview-site';
 import { LinkPreviewView } from '../ui/link-preview-view';
 import type { PreviewAction, PreviewPhase } from '../ui/link-preview-view';
 import { fetchPreviewImage } from '../api/preview-image';
+import { maxPreviewPixels } from '../api/raster-metadata';
 
-const maxPixels = 16_000_000;
 const timeoutMs = 8_000;
 
 const notices = {
@@ -253,7 +253,7 @@ class LinkPreview {
         return;
       }
       const pixels = this.decoder.naturalWidth * this.decoder.naturalHeight;
-      if (pixels === 0 || pixels > maxPixels) {
+      if (pixels === 0 || pixels > maxPreviewPixels) {
         fail();
         return;
       }

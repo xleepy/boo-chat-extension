@@ -48,7 +48,7 @@ export function previewUrl(url: URL): string | undefined {
     if (giphyId && /^[a-z0-9]+$/i.test(giphyId)) return 'https://i.giphy.com/' + giphyId + '.webp';
   }
 
-  const imageFile = /\.(?:avif|apng|bmp|gif|jfif|jpe?g|png|tiff?|webp)$/i.test(pathname);
+  const imageFile = /\.(?:apng|bmp|gif|jfif|jpe?g|png|tiff?|webp)$/i.test(pathname);
   const kappa =
     (hostname === 'kappa.lol' || hostname.endsWith('.kappa.lol')) &&
     /^\/[a-z0-9_-]+\/?$/i.test(pathname);
