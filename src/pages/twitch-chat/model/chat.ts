@@ -10,7 +10,7 @@ import { watchPreviewSites } from '@/entities/preview-site';
 import { defaults, watchSettings } from '@/entities/settings';
 import type { Settings, SettingKey } from '@/entities/settings';
 import { createLocaleStore } from '@/shared/i18n';
-import { CHAT_ROOT, EDITOR, ROW, chatRoute } from '@/shared/lib/twitch';
+import { CHAT_ROOT, EDITOR, ROW, chatRoute, watchTwitchChatRewards } from '@/shared/lib/twitch';
 import type { ChatRoute } from '@/shared/lib/twitch';
 
 class Chat {
@@ -87,7 +87,8 @@ class Chat {
       return;
     }
 
-    const next = document.querySelector<HTMLElement>(CHAT_ROOT);
+    const next = document.querySelector<HTMLElement>(CHAT_ROOT) ?? undefined;
+    watchTwitchChatRewards(next);
     if (!next && !this.root) {
       return;
     }
@@ -96,7 +97,7 @@ class Chat {
     if (next === this.root) {
       this.composer.mount(undefined);
     }
-    this.root = next ?? undefined;
+    this.root = next;
     this.route = route;
     this.rows.mount(this.root);
     this.composer.mount(this.root);

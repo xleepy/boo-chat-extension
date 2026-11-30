@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { once } from 'node:events';
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -31,7 +33,35 @@ async function checkFixtureOutput({ executable, args, url }) {
   assert.equal(result?.[1], 'passed', result?.[2] || 'The browser did not report a test result.');
 }
 
-function testInBrowser(name, entry, exercise = checkFixtureOutput) {
+async function serveFixture(page, pathname, exercise) {
+  const [html, script] = await Promise.all([
+    readFile(page),
+    readFile(join(dirname(page), 'fixture.js')),
+  ]);
+  const scriptPath = new URL('fixture.js', `http://127.0.0.1${pathname}`).pathname;
+  const server = createServer((request, response) => {
+    if (request.url === pathname) {
+      response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(html);
+    } else if (request.url === scriptPath) {
+      response.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' }).end(script);
+    } else {
+      response.writeHead(404).end();
+    }
+  });
+
+  try {
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const { port } = server.address();
+    await exercise(`http://127.0.0.1:${port}${pathname}`);
+  } finally {
+    if (server.listening) {
+      await promisify(server.close.bind(server))();
+    }
+  }
+}
+
+function testInBrowser(name, entry, exercise = checkFixtureOutput, { pathname } = {}) {
   const fixture = fileURLToPath(new URL(entry, import.meta.url));
   test(name, { timeout: 25_000 }, async () => {
     const tempRoot = await realpath(tmpdir());
@@ -52,27 +82,33 @@ function testInBrowser(name, entry, exercise = checkFixtureOutput) {
         ].join('\n'),
       );
 
-      await exercise({
-        executable: process.env.CHROME_BIN ?? defaultBrowser,
-        args: [
-          '--headless',
-          '--disable-gpu',
-          '--disable-extensions',
-          '--disable-background-networking',
-          '--disable-component-update',
-          '--no-first-run',
-          '--renderer-process-limit=2',
-          '--user-data-dir=' + join(directory, 'profile'),
-        ],
-        url: pathToFileURL(page).href,
-      }).catch((error) => {
-        if (error.code === 'ENOENT') {
-          throw new Error('Set CHROME_BIN to the path of Chrome or another Chromium browser.', {
-            cause: error,
-          });
-        }
-        throw error;
-      });
+      const run = (url) =>
+        exercise({
+          executable: process.env.CHROME_BIN ?? defaultBrowser,
+          args: [
+            '--headless',
+            '--disable-gpu',
+            '--disable-extensions',
+            '--disable-background-networking',
+            '--disable-component-update',
+            '--no-first-run',
+            '--renderer-process-limit=2',
+            '--user-data-dir=' + join(directory, 'profile'),
+          ],
+          url,
+        }).catch((error) => {
+          if (error.code === 'ENOENT') {
+            throw new Error('Set CHROME_BIN to the path of Chrome or another Chromium browser.', {
+              cause: error,
+            });
+          }
+          throw error;
+        });
+      if (pathname) {
+        await serveFixture(page, pathname, run);
+      } else {
+        await run(pathToFileURL(page).href);
+      }
     } finally {
       const resolved = await realpath(directory);
       assert.equal(dirname(resolved), tempRoot);
@@ -256,6 +292,12 @@ testInBrowser(
 testInBrowser(
   'copy actions survive chat edits, follow the locale, and report clipboard outcomes',
   'chat-copy-actions.fixture.ts',
+);
+testInBrowser(
+  'FFZ:GE redemptions enlarge only the last 7TV emote in the matching chat message',
+  'giant-emotes.fixture.ts',
+  (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
+  { pathname: '/praden' },
 );
 testInBrowser(
   'legacy preferences stay pending until the extension options page approves them',
