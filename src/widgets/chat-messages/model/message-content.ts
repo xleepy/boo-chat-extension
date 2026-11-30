@@ -131,9 +131,44 @@ function splitPunctuation(token: string): Word {
   return { prefix, content, suffix };
 }
 
+interface EmoteComposition {
+  base: HTMLImageElement;
+  host: HTMLElement;
+  inlineAnchor?: HTMLAnchorElement;
+  layers: HTMLImageElement[];
+}
+
+function enlargedEmoteImage(
+  source: HTMLImageElement,
+  onUnavailable: (image: HTMLImageElement) => void,
+): HTMLImageElement {
+  const image = emoteImage(
+    {
+      code: source.alt,
+      image: source.currentSrc || source.src,
+      width: Number(source.getAttribute('width')) || source.width || 28,
+      height: Number(source.getAttribute('height')) || source.height || 28,
+    },
+    true,
+  );
+  const fallback = image.src;
+  const largeImage = sevenTVLargeImageUrl(fallback);
+  if (largeImage) {
+    image.src = largeImage;
+  }
+  image.addEventListener('error', () => {
+    if (image.src !== fallback) {
+      image.src = fallback;
+      return;
+    }
+    onUnavailable(image);
+  });
+  return image;
+}
+
 export class MessageRenderer {
-  private overlayHost?: Element;
-  private lastSevenTV?: { anchor: HTMLAnchorElement; image: HTMLImageElement };
+  private currentEmote?: EmoteComposition;
+  private lastSevenTV?: { emote: Emote; composition: EmoteComposition };
 
   constructor(
     private readonly settings: Settings,
@@ -143,11 +178,16 @@ export class MessageRenderer {
   ) {}
 
   nativeEmote(image: HTMLImageElement): void {
-    this.overlayHost = image.parentElement ?? undefined;
+    const host = image.parentElement;
+    if (!host) {
+      this.currentEmote = undefined;
+      return;
+    }
+    this.currentEmote = { base: image, host, layers: [] };
   }
 
   existingLink(anchor: HTMLAnchorElement): void {
-    this.overlayHost = undefined;
+    this.currentEmote = undefined;
     const url = webUrl(anchor.href);
     if (url) {
       this.addPreview(anchor, url, anchor);
@@ -162,7 +202,9 @@ export class MessageRenderer {
     for (const token of text.match(/\s+|\S+/gu) ?? []) {
       if (/\s/u.test(token)) {
         whitespace += token;
-        if (token.includes('\n')) this.overlayHost = undefined;
+        if (token.includes('\n')) {
+          this.currentEmote = undefined;
+        }
         continue;
       }
 
@@ -179,32 +221,28 @@ export class MessageRenderer {
         replacement ??= document.createElement('span');
         replacement.append(plainText);
         plainText = '';
-        const overlay =
-          this.settings.zeroWidth && !word.prefix && emote?.overlay ? this.overlayHost : undefined;
-        if (overlay && emote) {
-          const image = emoteImage(emote, this.settings.animatedEmotes);
-          image.classList.add('tcl-emote-layer');
-          image.addEventListener('error', () => image.remove(), { once: true });
-          this.changes.overlay(overlay, image);
+        const composition = this.currentEmote;
+        if (composition && emote?.overlay && this.settings.zeroWidth && !word.prefix) {
+          this.addOverlay(composition, emote);
         } else {
           replacement.append(whitespace + word.prefix);
           if (emote) {
-            const anchor = this.inlineEmote(emote);
-            replacement.append(anchor);
-            this.overlayHost = anchor;
+            replacement.append(this.inlineEmote(emote));
           } else if (url) {
             const anchor = link(word.content, url.href);
             anchor.className = 'tcl-chat-link';
             replacement.append(anchor);
             this.addPreview(anchor, url, source);
-            this.overlayHost = undefined;
+            this.currentEmote = undefined;
           }
         }
         replacement.append(word.suffix);
-        if (word.suffix) this.overlayHost = undefined;
+        if (word.suffix) {
+          this.currentEmote = undefined;
+        }
       } else {
         plainText += whitespace + token;
-        this.overlayHost = undefined;
+        this.currentEmote = undefined;
       }
       whitespace = '';
     }
@@ -217,20 +255,53 @@ export class MessageRenderer {
   }
 
   showGiantEmote(body: HTMLElement): void {
-    const emote = this.lastSevenTV;
+    const selection = this.lastSevenTV;
     const container = body.parentElement;
-    if (!emote || !container) {
+    if (!selection || !container) {
       return;
     }
 
-    const { anchor, image } = emote;
-    const largeImage = sevenTVLargeImageUrl(image.src);
-    if (largeImage) {
-      image.src = largeImage;
+    const { emote, composition } = selection;
+    const { base, layers, inlineAnchor } = composition;
+    let inline: HTMLElement = inlineAnchor ?? base;
+    if (!inlineAnchor) {
+      const control =
+        base.closest<HTMLElement>(
+          '.chat-line__message--emote-button, [data-test-selector="emote-button"], [data-a-target="emote-name"]:not(img)',
+        ) ?? base.closest('button');
+      if (control && body.contains(control)) {
+        inline = control;
+      }
     }
+    const setInlineHidden = (hidden: boolean) => {
+      this.changes.setHidden(inline, hidden);
+      for (const layer of layers) {
+        this.changes.setHidden(layer, hidden);
+      }
+    };
     const block = document.createElement('span');
     block.className = 'tcl-giant-emote';
+    const anchor = link('', emote.page);
+    anchor.className = 'tcl-emote';
+    anchor.title = emote.code;
+    anchor.append(
+      enlargedEmoteImage(base, () => {
+        if (block.isConnected) {
+          block.remove();
+          setInlineHidden(false);
+        }
+      }),
+    );
+    if (layers.length) {
+      anchor.classList.add('tcl-overlay-host');
+    }
+    for (const layer of layers) {
+      const image = enlargedEmoteImage(layer, (unavailable) => unavailable.remove());
+      image.classList.add('tcl-emote-layer');
+      anchor.append(image);
+    }
     block.append(anchor);
+    setInlineHidden(true);
     container.append(this.changes.mark(block));
   }
 
@@ -239,20 +310,34 @@ export class MessageRenderer {
     anchor.className = 'tcl-emote';
     anchor.title = emote.code;
     const image = emoteImage(emote, this.settings.animatedEmotes);
-    const inlineImage = image.src;
-    image.addEventListener('error', () => {
-      if (image.src !== inlineImage) {
-        image.src = inlineImage;
-        return;
-      }
-      anchor.classList.remove('tcl-emote');
-      image.replaceWith(document.createTextNode(emote.code));
-    });
+    image.addEventListener(
+      'error',
+      () => {
+        anchor.classList.remove('tcl-emote');
+        image.replaceWith(document.createTextNode(emote.code));
+      },
+      { once: true },
+    );
     anchor.append(image);
-    if (emote.provider === 'sevenTV') {
-      this.lastSevenTV = { anchor, image };
-    }
+    const composition = { base: image, host: anchor, inlineAnchor: anchor, layers: [] };
+    this.currentEmote = composition;
+    this.selectGiantEmote(composition, emote);
     return anchor;
+  }
+
+  private addOverlay(composition: EmoteComposition, emote: Emote): void {
+    const image = emoteImage(emote, this.settings.animatedEmotes);
+    image.classList.add('tcl-emote-layer');
+    image.addEventListener('error', () => image.remove(), { once: true });
+    this.changes.overlay(composition.host, image);
+    composition.layers.push(image);
+    this.selectGiantEmote(composition, emote);
+  }
+
+  private selectGiantEmote(composition: EmoteComposition, emote: Emote): void {
+    if (emote.provider === 'sevenTV') {
+      this.lastSevenTV = { composition, emote };
+    }
   }
 
   private addPreview(anchor: HTMLAnchorElement, target: URL, node: HTMLElement): void {

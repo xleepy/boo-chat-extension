@@ -87,7 +87,8 @@ class Chat {
       return;
     }
 
-    const next = document.querySelector<HTMLElement>(CHAT_ROOT);
+    const next = document.querySelector<HTMLElement>(CHAT_ROOT) ?? undefined;
+    watchTwitchChatRewards(next);
     if (!next && !this.root) {
       return;
     }
@@ -96,9 +97,8 @@ class Chat {
     if (next === this.root) {
       this.composer.mount(undefined);
     }
-    this.root = next ?? undefined;
+    this.root = next;
     this.route = route;
-    watchTwitchChatRewards(this.root);
     this.rows.mount(this.root);
     this.composer.mount(this.root);
     this.points.mount(this.root, this.settings.autoClaimBonus);

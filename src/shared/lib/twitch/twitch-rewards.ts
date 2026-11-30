@@ -124,6 +124,7 @@ export function isTwitchGiantEmoteReward(row: HTMLElement): boolean {
 
 export function installTwitchRewardReader(): void {
   let root: Element | undefined;
+  let channelLogin: string | undefined;
   let unsubscribe: (() => void) | undefined;
   let retry = 0;
   const giantMessages = new Set<string>();
@@ -133,9 +134,12 @@ export function installTwitchRewardReader(): void {
     unsubscribe?.();
     unsubscribe = undefined;
     root = undefined;
-    giantMessages.clear();
 
     const { login } = chatRoute(location.pathname);
+    if (channelLogin !== login) {
+      channelLogin = login;
+      giantMessages.clear();
+    }
     if (!(target instanceof Element) || !target.matches(CHAT_ROOT) || !login) {
       return;
     }

@@ -16,7 +16,7 @@ function expect(condition: unknown, message: string): asserts condition {
   }
 }
 
-function emote(code: string): Emote {
+function emote(code: string, options: Partial<Emote> = {}): Emote {
   return {
     id,
     code,
@@ -27,10 +27,11 @@ function emote(code: string): Emote {
     height: 32,
     overlay: false,
     listed: true,
+    ...options,
   };
 }
 
-function rewardRow(root: HTMLElement, messageId: string, ...fragments: string[]): HTMLElement {
+function rewardRow(root: HTMLElement, messageId: string, ...fragments: string[]) {
   const notice = root.appendChild(document.createElement('div'));
   notice.dataset.testSelector = 'user-notice-line';
   notice.append('Redeemed ГигаЭмоут 700');
@@ -46,25 +47,10 @@ function rewardRow(root: HTMLElement, messageId: string, ...fragments: string[])
   Object.assign(row, {
     __reactFiber$fixture: { return: { memoizedProps: { message: { id: messageId } } } },
   });
-  return row;
+  return { body, notice, row };
 }
 
-async function exerciseGiantEmotes(): Promise<void> {
-  window.requestAnimationFrame = (callback) =>
-    window.setTimeout(() => callback(performance.now()), 16);
-  window.cancelAnimationFrame = (id) => window.clearTimeout(id);
-  const afterRender = () => new Promise<void>((resolve) => window.setTimeout(resolve, 50));
-  document.head.appendChild(document.createElement('style')).textContent = chatStyles;
-
-  const channelLogin = chatRoute(location.pathname).login;
-  expect(channelLogin, 'The fixture should resolve to a chat route');
-  const root = document.body.appendChild(document.createElement('main'));
-  root.dataset.testSelector = 'chat-room-component-layout';
-  const giant = rewardRow(root, 'giant-message', 'First ', '(yoshiJAM) hello');
-  const regular = rewardRow(root, 'regular-message', 'yoshiJAM');
-  const wrongChannel = rewardRow(root, 'foreign-message', 'yoshiJAM');
-  const untracked = rewardRow(root, 'untracked-message', 'FFZ:GE yoshiJAM');
-
+function channelService(channelLogin: string) {
   const listeners = new Set<(event: unknown) => void>();
   const reward = { __typename: 'CommunityPointsCustomReward', title: 'ГигаЭмоут', cost: 700 };
   const service = {
@@ -83,72 +69,185 @@ async function exerciseGiantEmotes(): Promise<void> {
     },
     onChannelPointsRewardEvent() {},
   };
-  Object.assign(root, {
-    __reactFiber$fixture: {
-      return: {
-        memoizedProps: { channelLogin, setChatConnectionAPI() {} },
-        child: { stateNode: service },
-      },
+  return {
+    appendRoot() {
+      const root = document.body.appendChild(document.createElement('main'));
+      root.dataset.testSelector = 'chat-room-component-layout';
+      Object.assign(root, {
+        __reactFiber$fixture: {
+          return: {
+            memoizedProps: { channelLogin, setChatConnectionAPI() {} },
+            child: { stateNode: service },
+          },
+        },
+      });
+      return root;
     },
-  });
+    deliver(messageId: string, { rewardID = 'giant', channel = channelLogin } = {}) {
+      for (const receive of listeners) {
+        receive({ channel: `#${channel}`, rewardID, message: { id: messageId } });
+      }
+    },
+    subscriberCount: () => listeners.size,
+  };
+}
 
-  watchTwitchChatRewards(root);
-  expect(listeners.size === 1, 'Connect to the current channel service');
-  for (const receive of listeners) {
-    receive({ channel: `#${channelLogin}`, rewardID: 'giant', message: { id: 'giant-message' } });
-    receive({
-      channel: `#${channelLogin}`,
-      rewardID: 'regular',
-      message: { id: 'regular-message' },
-    });
-    receive({ channel: '#other', rewardID: 'giant', message: { id: 'foreign-message' } });
+function addNativeEmote(body: HTMLElement): HTMLButtonElement {
+  const control = document.createElement('button');
+  control.dataset.testSelector = 'emote-button';
+  const image = control.appendChild(document.createElement('img'));
+  image.className = 'chat-line__message--emote';
+  image.alt = 'Kappa';
+  image.src = pixel;
+  image.width = 28;
+  image.height = 28;
+  body.prepend(control);
+  return control;
+}
+
+function visibleEmotes(row: HTMLElement, code: string): HTMLImageElement[] {
+  return Array.from(row.querySelectorAll('img')).filter(
+    (image) => image.alt === code && !image.closest('.tcl-source-hidden'),
+  );
+}
+
+async function expectGiantComposition(row: HTMLElement, code: string, layerCodes: string[]) {
+  const images = Array.from(row.querySelectorAll<HTMLImageElement>('.tcl-giant-emote img'));
+  const [base, ...layers] = images;
+  expect(base?.alt === code, `Enlarge the composition with ${code} as its base`);
+  expect(
+    layers.map((layer) => layer.alt).join(' ') === layerCodes.join(' '),
+    'Preserve layer order',
+  );
+  await Promise.all(images.map((image) => image.decode()));
+  const inlineHeight = Number(base.getAttribute('height'));
+  expect(base.getBoundingClientRect().height === inlineHeight * 4, 'Display the base at 4x');
+  for (const layer of layers) {
+    expect(getComputedStyle(layer).position === 'absolute', 'Keep the layer over the base');
+    expect(layer.getBoundingClientRect().height === 128, 'Display the layer at 4x');
+    expect(visibleEmotes(row, layer.alt).length === 1, 'Hide the original inline layer');
   }
+  expect(visibleEmotes(row, code).length === 1, 'Show only one copy of the base emote');
+}
 
-  const emotes = new Map(['First', 'yoshiJAM'].map((code) => [code, emote(code)]));
-  const rows = new ChatRows(createLocaleStore('en'), () => ({ settings: defaults, emotes }));
+async function exerciseGiantEmotes(): Promise<void> {
+  window.requestAnimationFrame = (callback) =>
+    window.setTimeout(() => callback(performance.now()), 16);
+  window.cancelAnimationFrame = (id) => window.clearTimeout(id);
+  const afterRender = () => new Promise<void>((resolve) => window.setTimeout(resolve, 50));
+  document.head.appendChild(document.createElement('style')).textContent = chatStyles;
+
+  const channelLogin = chatRoute(location.pathname).login;
+  expect(channelLogin === 'praden', 'The fixture should use the fixed HTTP chat route');
+  const chat = channelService(channelLogin);
+  let root = chat.appendRoot();
+  const giant = rewardRow(root, 'giant-message', 'First ', '(yoshiJAM) hello');
+  const regular = rewardRow(root, 'regular-message', 'yoshiJAM');
+  const wrongChannel = rewardRow(root, 'foreign-message', 'yoshiJAM');
+  const untracked = rewardRow(root, 'untracked-message', 'FFZ:GE yoshiJAM');
+  const layered = rewardRow(root, 'layered-message', 'First BTTV ', 'Glow Spark');
+  const native = rewardRow(root, 'native-message', ' Glow');
+  const nativeControl = addNativeEmote(native.body);
+  const assets = rewardRow(root, 'asset-message', 'BTTV StaticLayer');
+  const staticSource = sevenTVImageUrl(id, 'static');
+  let layerSources: { large: string; fallback: string } | undefined;
+  const assetObserver = new MutationObserver(() => {
+    const layer = assets.row.querySelector<HTMLImageElement>('.tcl-giant-emote .tcl-emote-layer');
+    if (layer) {
+      const large = layer.src;
+      layer.dispatchEvent(new Event('error'));
+      layerSources = { large, fallback: layer.src };
+      assetObserver.disconnect();
+    }
+  });
+  assetObserver.observe(assets.row, { childList: true, subtree: true });
+
+  const available = [
+    emote('First'),
+    emote('yoshiJAM'),
+    emote('BTTV', { provider: 'betterTTV' }),
+    emote('Glow', { overlay: true }),
+    emote('Spark', { overlay: true }),
+    emote('StaticLayer', { overlay: true, image: sevenTVImageUrl(id), stillImage: staticSource }),
+  ];
+  const emotes = new Map(available.map((item) => [item.code, item]));
+  const settings = { ...defaults, animatedEmotes: false };
+  const rows = new ChatRows(createLocaleStore('en'), () => ({ settings, emotes }));
+  watchTwitchChatRewards(root);
   rows.mount(root);
   try {
+    expect(chat.subscriberCount() === 1, 'Connect to the current channel service');
+    for (const messageId of [
+      'giant-message',
+      'layered-message',
+      'native-message',
+      'asset-message',
+    ]) {
+      chat.deliver(messageId);
+    }
+    chat.deliver('regular-message', { rewardID: 'regular' });
+    chat.deliver('foreign-message', { channel: 'other' });
     rows.invalidate();
     await afterRender();
-    const image = giant.querySelector<HTMLImageElement>('.tcl-giant-emote img');
-    expect(image?.alt === 'yoshiJAM', 'Enlarge the last 7TV emote across message fragments');
-    await image.decode();
+    await expectGiantComposition(giant.row, 'yoshiJAM', []);
+    await expectGiantComposition(layered.row, 'BTTV', ['Glow', 'Spark']);
+    await expectGiantComposition(native.row, 'Kappa', ['Glow']);
     expect(
-      image.getBoundingClientRect().height === 128,
-      'Display the emote at four times its size',
-    );
-    expect(
-      giant.querySelectorAll('img[alt="yoshiJAM"]').length === 1,
-      'Move the emote below the text',
-    );
-    expect(
-      giant.querySelector('[data-a-target="chat-line-message-body"] img[alt="First"]'),
+      giant.body.querySelector('img[alt="First"]') &&
+        layered.body.querySelector('img[alt="First"]'),
       'Keep earlier emotes inline',
     );
     expect(
-      regular.querySelector('img')?.getBoundingClientRect().height === 32,
+      nativeControl.parentElement === native.body &&
+        nativeControl.classList.contains('tcl-source-hidden'),
+      'Keep the original Twitch emote control attached and hide it during giant rendering',
+    );
+    expect(layerSources?.large.endsWith('/4x_static.webp'), 'Use 4x for the still 7TV layer');
+    expect(layerSources?.fallback === staticSource, 'Fall back to the inline still source');
+    expect(
+      regular.row.querySelector('img')?.getBoundingClientRect().height === 32,
       'Keep an identically titled reward inline',
     );
     expect(
-      !wrongChannel.querySelector('.tcl-giant-emote'),
+      !wrongChannel.row.querySelector('.tcl-giant-emote'),
       'Ignore redemptions from another channel',
     );
-    expect(!untracked.querySelector('.tcl-giant-emote'), 'Require a real, tracked redemption');
+    expect(!untracked.row.querySelector('.tcl-giant-emote'), 'Require a real, tracked redemption');
 
     rows.invalidate();
     await afterRender();
     expect(
-      giant.querySelectorAll('.tcl-giant-emote').length === 1,
+      giant.row.querySelectorAll('.tcl-giant-emote').length === 1,
       'Reuse the reward on rerenders',
     );
 
     watchTwitchChatRewards(undefined);
-    expect([...listeners].length === 0, 'Unsubscribe when the chat leaves');
+    rows.mount(undefined);
+    expect(chat.subscriberCount() === 0, 'Unsubscribe while the chat root is absent');
+    expect(
+      !nativeControl.classList.contains('tcl-source-hidden'),
+      'Restore the Twitch emote control',
+    );
+    const replacement = chat.appendRoot();
+    replacement.append(giant.notice);
+    root.remove();
+    root = replacement;
+    watchTwitchChatRewards(root);
+    rows.mount(root);
+    rows.invalidate();
+    await afterRender();
+    expect(chat.subscriberCount() === 1, 'Subscribe once to the replacement root');
+    await expectGiantComposition(giant.row, 'yoshiJAM', []);
+
+    history.replaceState(null, '', '/directory');
+    watchTwitchChatRewards(undefined);
+    history.replaceState(null, '', '/praden');
+    watchTwitchChatRewards(root);
     rows.invalidate();
     await afterRender();
     expect(
-      !root.querySelector('.tcl-giant-emote'),
-      'Forget previous redemptions when the chat leaves',
+      !giant.row.querySelector('.tcl-giant-emote'),
+      'Clear redemptions on leaving the channel route',
     );
 
     expect(
@@ -161,6 +260,7 @@ async function exerciseGiantEmotes(): Promise<void> {
     );
     expect(!sevenTVLargeImageUrl(pixel), 'Preserve unrecognized asset URLs');
   } finally {
+    assetObserver.disconnect();
     watchTwitchChatRewards(undefined);
     rows.mount(undefined);
     root.remove();
