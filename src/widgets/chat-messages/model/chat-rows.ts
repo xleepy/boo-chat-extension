@@ -1,4 +1,5 @@
 import type { Emote } from '@/entities/emote';
+import type { PreviewSitePurpose } from '@/entities/preview-site';
 import type { SettingKey, Settings } from '@/entities/settings';
 import type { LocaleStore } from '@/shared/i18n';
 import { BODY, NATIVE_EMOTE, NATIVE_GIF, NOTICE, ROW, TEXT } from '@/shared/lib/twitch';
@@ -126,8 +127,12 @@ export class ChatRows {
   private copyActions?: CopyActions;
   private readonly rowStates = new Map<HTMLElement, RowState>();
   private readonly queue = new Set<HTMLElement>();
-  private previewSites: ReadonlySet<string> = new Set();
-  private readonly isPreviewSiteAllowed = (site: string): boolean => this.previewSites.has(site);
+  private readonly previewSites: Record<PreviewSitePurpose, ReadonlySet<string>> = {
+    image: new Set(),
+    link: new Set(),
+  };
+  private readonly isPreviewSiteAllowed = (purpose: PreviewSitePurpose, site: string): boolean =>
+    this.previewSites[purpose].has(site);
   private frame = 0;
   private hideRules = readRules('');
   private highlightRules = readRules('');
@@ -148,8 +153,8 @@ export class ChatRows {
     this.copyActions = root ? new CopyActions(root, this.locale) : undefined;
   }
 
-  updatePreviewSites(sites: ReadonlySet<string>): void {
-    this.previewSites = sites;
+  updatePreviewSites(purpose: PreviewSitePurpose, sites: ReadonlySet<string>): void {
+    this.previewSites[purpose] = sites;
     for (const { previews } of this.rowStates.values()) {
       previews.sync();
     }

@@ -95,7 +95,7 @@
     "message": "Preview only"
   },
   "settingsMediaHide": {
-    "message": "Hide image links"
+    "message": "Hide image links recognized by URL"
   },
   "settingsBlurPreviews": {
     "message": "Blur previews until hovered"
@@ -113,7 +113,10 @@
     "message": "Collapse built-in Twitch GIFs"
   },
   "settingsPreviewSites": {
-    "message": "Sites allowed to show previews"
+    "message": "Sites allowed for image previews"
+  },
+  "settingsLinkCheckSites": {
+    "message": "Sites allowed for automatic link checks"
   },
   "settingsNoPreviewSites": {
     "message": "No saved sites"
@@ -304,6 +307,12 @@
   },
   "previewRememberSite": {
     "message": "Remember site for automatic previews"
+  },
+  "previewCheckLinkOnce": {
+    "message": "Check link once"
+  },
+  "previewRememberLinkSite": {
+    "message": "Always check links from this site"
   },
   "previewShownOnce": {
     "message": "Shown once"

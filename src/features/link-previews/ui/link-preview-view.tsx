@@ -1,16 +1,17 @@
 import type { FocusEvent, KeyboardEvent, MouseEvent, PointerEvent } from 'react';
+import type { PreviewSitePurpose } from '@/entities/preview-site';
 import type { MessageKey } from '@/shared/i18n';
 import { useI18n } from '@/shared/ui/i18n';
 
 const actions = [
   {
     id: 'once',
-    label: 'previewShowOnce',
+    labels: { image: 'previewShowOnce', link: 'previewCheckLinkOnce' },
     path: 'M2.5 12c2.1-4 5.5-6 9.5-6s7.4 2 9.5 6c-2.1 4-5.5 6-9.5 6s-7.4-2-9.5-6Z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
   },
   {
     id: 'remember',
-    label: 'previewRememberSite',
+    labels: { image: 'previewRememberSite', link: 'previewRememberLinkSite' },
     path: 'M12 3 20 6v5c0 4.6-2.8 7.8-8 10-5.2-2.2-8-5.4-8-10V6Z M9 12l2 2 4-4',
   },
 ] as const;
@@ -30,12 +31,14 @@ interface PreviewActions {
 function PreviewActionButton({
   action,
   label,
+  showLabel,
   disabled,
   onChoose,
   onClearTouch,
 }: PreviewActions & {
   action: (typeof actions)[number];
   label: string;
+  showLabel: boolean;
   disabled: boolean;
 }) {
   function choose(event: MouseEvent<HTMLButtonElement>): void {
@@ -52,9 +55,20 @@ function PreviewActionButton({
   }
 
   function dismissTooltip(event: KeyboardEvent<HTMLButtonElement>): void {
-    if (event.key !== 'Escape') return;
+    if (event.key !== 'Escape') {
+      return;
+    }
     event.currentTarget.setAttribute('data-tcl-tooltip-dismissed', '');
     onClearTouch();
+  }
+
+  let buttonContent = (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d={action.path} />
+    </svg>
+  );
+  if (showLabel) {
+    buttonContent = <span>{label}</span>;
   }
 
   return (
@@ -70,44 +84,46 @@ function PreviewActionButton({
       onBlur={clearTooltip}
       onKeyDown={dismissTooltip}
     >
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d={action.path} />
-      </svg>
+      {buttonContent}
     </button>
   );
 }
 
 export function LinkPreviewView({
   phase,
+  purpose,
   statusKey,
   href,
   targetHost,
-  imageHost,
+  requestHost,
   imageUrl,
   showDestination,
   onChoose,
   onClearTouch,
 }: PreviewActions & {
   phase: PreviewPhase;
+  purpose: PreviewSitePurpose;
   statusKey?: MessageKey;
   href: string;
   targetHost: string;
-  imageHost: string;
+  requestHost: string;
   imageUrl?: string;
   showDestination: boolean;
 }) {
   const { message } = useI18n();
+  const showActionLabels = purpose === 'link';
   return (
     <>
       <span className="tcl-preview-skeleton" hidden={phase === 'ready' || phase === 'failed'}>
         <span className="tcl-preview-consent">
-          <strong className="tcl-preview-site">{imageHost}</strong>
+          <strong className="tcl-preview-site">{requestHost}</strong>
           <span className="tcl-preview-actions">
             {actions.map((action) => (
               <PreviewActionButton
                 key={action.id}
                 action={action}
-                label={message(action.label)}
+                label={message(action.labels[purpose])}
+                showLabel={showActionLabels}
                 disabled={phase !== 'waiting'}
                 onChoose={onChoose}
                 onClearTouch={onClearTouch}

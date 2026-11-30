@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
 import type { FormEvent } from 'react';
 import { useStore } from 'zustand';
+import type { PreviewSitePurpose } from '@/entities/preview-site';
 import type { Settings } from '@/entities/settings';
 import { CloseButton } from '@/shared/ui/close-button';
 import { useI18n } from '@/shared/ui/i18n';
@@ -19,7 +20,7 @@ interface SettingsFormProps {
   store: SettingsPanelStore;
   initialSettings: Promise<Settings | undefined>;
   selectTab: (tab: SettingsTab) => void;
-  forgetSite: (site: string) => void;
+  forgetSite: (purpose: PreviewSitePurpose, site: string) => void;
   dismiss?: () => void;
   showLegacyImport?: boolean;
 }
@@ -61,7 +62,12 @@ export function SettingsForm({
           <Suspense fallback={loading}>
             <SettingsTabFields tab={id} initialSettings={initialSettings} settings={settings} />
           </Suspense>
-          {id === 'media' && <PreviewSiteList sites={previewSites} forgetSite={forgetSite} />}
+          {id === 'media' && (
+            <>
+              <PreviewSiteList purpose="image" sites={previewSites.image} forgetSite={forgetSite} />
+              <PreviewSiteList purpose="link" sites={previewSites.link} forgetSite={forgetSite} />
+            </>
+          )}
         </>
       ),
     };

@@ -48,12 +48,14 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, respond) => {
   } else if (type === 'open-options' && isTwitch) {
     result = chrome.runtime.openOptionsPage();
   } else if (type === 'change-preview-site' && (isOptions || isTwitch)) {
-    const { action } = raw;
+    const { action, purpose = 'image' } = raw;
     const site = previewSite(raw.site);
-    if (!site || (action !== 'allow' && action !== 'forget')) {
+    const isValidAction = action === 'allow' || action === 'forget';
+    const isValidPurpose = purpose === 'image' || purpose === 'link';
+    if (!site || !isValidAction || !isValidPurpose) {
       return false;
     }
-    result = queueWrite(() => storePreviewSite(action, site));
+    result = queueWrite(() => storePreviewSite({ action, purpose, site }));
   } else {
     return false;
   }
