@@ -6,7 +6,7 @@ import { changePreviewSite } from '@/entities/preview-site';
 import { LinkPreviewView } from '../ui/link-preview-view';
 import type { PreviewAction, PreviewPhase } from '../ui/link-preview-view';
 import { fetchPreviewImage } from '../api/preview-image';
-import { maxPreviewPixels } from '../api/raster-metadata';
+import { maxPreviewPixels } from '../api/raster-budget';
 
 const timeoutMs = 8_000;
 

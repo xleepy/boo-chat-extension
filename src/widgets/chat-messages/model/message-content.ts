@@ -23,7 +23,7 @@ export function webUrl(text: string): URL | undefined {
   }
 }
 
-export function previewUrl(url: URL): string | undefined {
+function imageLinkUrl(url: URL): string | undefined {
   const { hostname, pathname } = url;
   const name = pathname.split('/').filter(Boolean).at(-1) ?? '';
 
@@ -48,7 +48,7 @@ export function previewUrl(url: URL): string | undefined {
     if (giphyId && /^[a-z0-9]+$/i.test(giphyId)) return 'https://i.giphy.com/' + giphyId + '.webp';
   }
 
-  const imageFile = /\.(?:apng|bmp|gif|jfif|jpe?g|png|tiff?|webp)$/i.test(pathname);
+  const imageFile = /\.(?:avif|apng|bmp|gif|jfif|jpe?g|png|tiff?|webp)$/i.test(pathname);
   const kappa =
     (hostname === 'kappa.lol' || hostname.endsWith('.kappa.lol')) &&
     /^\/[a-z0-9_-]+\/?$/i.test(pathname);
@@ -233,7 +233,7 @@ export class MessageRenderer {
     if (mode === 'links') {
       return;
     }
-    const imageUrl = previewUrl(target);
+    const imageUrl = imageLinkUrl(target);
     if (!imageUrl) {
       return;
     }
@@ -242,9 +242,10 @@ export class MessageRenderer {
       return;
     }
 
-    this.previews.add(
-      { node, target, image: new URL(imageUrl) },
-      { anchor, mode, changes: this.changes },
-    );
+    const image = new URL(imageUrl);
+    if (/\.avif$/i.test(image.pathname)) {
+      return;
+    }
+    this.previews.add({ node, target, image }, { anchor, mode, changes: this.changes });
   }
 }
