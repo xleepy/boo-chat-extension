@@ -1,6 +1,5 @@
 import type { Emote } from '@/entities/emote';
-import { emoteImage } from '@/entities/emote';
-import { isSevenTVId, sevenTVImageUrl } from '@/entities/emote';
+import { emoteImage, isSevenTVId, sevenTVImageUrl, sevenTVLargeImageUrl } from '@/entities/emote';
 import type { Settings } from '@/entities/settings';
 import type { MessagePreviews } from '@/features/link-previews';
 
@@ -134,6 +133,7 @@ function splitPunctuation(token: string): Word {
 
 export class MessageRenderer {
   private overlayHost?: Element;
+  private lastSevenTV?: { anchor: HTMLAnchorElement; image: HTMLImageElement };
 
   constructor(
     private readonly settings: Settings,
@@ -189,19 +189,7 @@ export class MessageRenderer {
         } else {
           replacement.append(whitespace + word.prefix);
           if (emote) {
-            const anchor = link('', emote.page);
-            anchor.className = 'tcl-emote';
-            anchor.title = emote.code;
-            const image = emoteImage(emote, this.settings.animatedEmotes);
-            image.addEventListener(
-              'error',
-              () => {
-                anchor.classList.remove('tcl-emote');
-                image.replaceWith(document.createTextNode(emote.code));
-              },
-              { once: true },
-            );
-            anchor.append(image);
+            const anchor = this.inlineEmote(emote);
             replacement.append(anchor);
             this.overlayHost = anchor;
           } else if (url) {
@@ -226,6 +214,45 @@ export class MessageRenderer {
       this.changes.setHidden(source, true);
       this.changes.insertAfter(source, replacement);
     }
+  }
+
+  showGiantEmote(body: HTMLElement): void {
+    const emote = this.lastSevenTV;
+    const container = body.parentElement;
+    if (!emote || !container) {
+      return;
+    }
+
+    const { anchor, image } = emote;
+    const largeImage = sevenTVLargeImageUrl(image.src);
+    if (largeImage) {
+      image.src = largeImage;
+    }
+    const block = document.createElement('span');
+    block.className = 'tcl-giant-emote';
+    block.append(anchor);
+    container.append(this.changes.mark(block));
+  }
+
+  private inlineEmote(emote: Emote): HTMLAnchorElement {
+    const anchor = link('', emote.page);
+    anchor.className = 'tcl-emote';
+    anchor.title = emote.code;
+    const image = emoteImage(emote, this.settings.animatedEmotes);
+    const inlineImage = image.src;
+    image.addEventListener('error', () => {
+      if (image.src !== inlineImage) {
+        image.src = inlineImage;
+        return;
+      }
+      anchor.classList.remove('tcl-emote');
+      image.replaceWith(document.createTextNode(emote.code));
+    });
+    anchor.append(image);
+    if (emote.provider === 'sevenTV') {
+      this.lastSevenTV = { anchor, image };
+    }
+    return anchor;
   }
 
   private addPreview(anchor: HTMLAnchorElement, target: URL, node: HTMLElement): void {

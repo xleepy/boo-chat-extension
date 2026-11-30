@@ -258,6 +258,11 @@ testInBrowser(
   'chat-copy-actions.fixture.ts',
 );
 testInBrowser(
+  'FFZ:GE redemptions enlarge only the last 7TV emote in the matching chat message',
+  'giant-emotes.fixture.ts',
+  (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
+);
+testInBrowser(
   'legacy preferences stay pending until the extension options page approves them',
   'legacy-import.fixture.ts',
   (launch) =>

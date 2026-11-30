@@ -2,7 +2,15 @@ import type { Emote } from '@/entities/emote';
 import type { PreviewSitePurpose } from '@/entities/preview-site';
 import type { SettingKey, Settings } from '@/entities/settings';
 import type { LocaleStore } from '@/shared/i18n';
-import { BODY, NATIVE_EMOTE, NATIVE_GIF, NOTICE, ROW, TEXT } from '@/shared/lib/twitch';
+import {
+  BODY,
+  NATIVE_EMOTE,
+  NATIVE_GIF,
+  NOTICE,
+  ROW,
+  TEXT,
+  isTwitchGiantEmoteReward,
+} from '@/shared/lib/twitch';
 import { matchRule, readRules } from '../lib/filters';
 import type { MessageText } from '../lib/filters';
 import { MessagePreviews } from '@/features/link-previews';
@@ -291,6 +299,9 @@ export class ChatRows {
       if (part instanceof HTMLAnchorElement) renderer.existingLink(part);
       else if (part instanceof HTMLImageElement) renderer.nativeEmote(part);
       else if (part.textContent) renderer.fragment(part, part.textContent);
+    }
+    if (body && isTwitchGiantEmoteReward(row)) {
+      renderer.showGiantEmote(body);
     }
     if (body && settings.hideNativeGifs) {
       for (const image of body.querySelectorAll<HTMLImageElement>(NATIVE_GIF)) {

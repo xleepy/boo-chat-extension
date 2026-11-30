@@ -10,7 +10,7 @@ import { watchPreviewSites } from '@/entities/preview-site';
 import { defaults, watchSettings } from '@/entities/settings';
 import type { Settings, SettingKey } from '@/entities/settings';
 import { createLocaleStore } from '@/shared/i18n';
-import { CHAT_ROOT, EDITOR, ROW, chatRoute } from '@/shared/lib/twitch';
+import { CHAT_ROOT, EDITOR, ROW, chatRoute, watchTwitchChatRewards } from '@/shared/lib/twitch';
 import type { ChatRoute } from '@/shared/lib/twitch';
 
 class Chat {
@@ -98,6 +98,7 @@ class Chat {
     }
     this.root = next ?? undefined;
     this.route = route;
+    watchTwitchChatRewards(this.root);
     this.rows.mount(this.root);
     this.composer.mount(this.root);
     this.points.mount(this.root, this.settings.autoClaimBonus);
