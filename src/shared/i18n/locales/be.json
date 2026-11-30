@@ -311,17 +311,30 @@
   "previewShowOnce": {
     "message": "Паказаць адзін раз"
   },
+  "previewLabel": {
+    "message": "Перадпрагляд"
+  },
+  "previewMoreOptions": {
+    "message": "Іншыя варыянты перадпрагляду"
+  },
   "previewRememberSite": {
-    "message": "Запомніць сайт для аўтаматычнага паказу"
+    "message": "Заўсёды паказваць з $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
   },
   "previewRememberLinkSite": {
-    "message": "Заўсёды правяраць спасылкі з гэтага сайта"
+    "message": "Заўсёды правяраць спасылкі з $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
   },
-  "previewShownOnce": {
-    "message": "Паказана адзін раз"
-  },
-  "previewSiteRemembered": {
-    "message": "Сайт захаваны"
+  "previewLoading": {
+    "message": "Загрузка перадпрагляду…"
   },
   "previewSaveUnconfirmed": {
     "message": "Не ўдалося пацвердзіць захаванне сайта"

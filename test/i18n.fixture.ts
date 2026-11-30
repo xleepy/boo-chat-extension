@@ -86,7 +86,7 @@ async function exerciseLocale(): Promise<void> {
     const tabName = (pane: HTMLElement) => pane.querySelector('#tab-general')?.textContent;
     const action = () => document.querySelector('.tcl-preview-action[data-tcl-action="once"]');
     await waitFor(
-      () => action()?.getAttribute('aria-label') === english.previewShowOnce.message,
+      () => action()?.textContent === english.previewShowOnce.message,
       'Expected the English preview consent action',
     );
     expect(reads.length === 2, 'Each panel should read its settings once');
@@ -103,7 +103,7 @@ async function exerciseLocale(): Promise<void> {
     await waitFor(
       () =>
         tabName(dialog) === ukrainian.settingsTabGeneral.message &&
-        action()?.getAttribute('aria-label') === ukrainian.previewShowOnce.message,
+        action()?.textContent === ukrainian.previewShowOnce.message,
       'A locale update should reach the settings dialog and the separate preview root',
     );
     expect(dialog.lang === 'uk', 'Expected the dialog language attribute to follow the labels');

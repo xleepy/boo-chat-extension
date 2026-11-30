@@ -508,7 +508,7 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
     await waitFor(
       () =>
         previewButton(manualImageLink, 'once') &&
-        previewButton(imageLink, 'remember') &&
+        previewButton(imageLink, 'once') &&
         previewButton(malformedLink, 'once') &&
         headerInput.value === '',
       'Offer consent after supported image headers and clear the saved form field',
@@ -528,14 +528,9 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
     );
 
     const checkOnceButton = previewButton(manualImageLink, 'once');
-    const rememberSiteButton = previewButton(imageLink, 'remember');
     expect(
-      checkOnceButton?.getAttribute('aria-label') === 'Show once',
+      checkOnceButton?.textContent === 'Show once',
       'Offer a one-time download for a link that advertises a supported image',
-    );
-    expect(
-      rememberSiteButton?.getAttribute('aria-label') === 'Always check links from this site',
-      'Offer separate consent for automatic checks',
     );
 
     checkOnceButton.focus();
@@ -551,6 +546,12 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
       'A one-time download does not alter saved automatic permissions',
     );
 
+    imageLink.nextElementSibling?.querySelector<HTMLButtonElement>('.tcl-preview-more')?.click();
+    const rememberSiteButton = previewButton(imageLink, 'remember');
+    expect(
+      rememberSiteButton?.textContent === 'Always check links from images.example.test',
+      'Offer separate consent for automatic checks and disclose their origin',
+    );
     rememberSiteButton.focus();
     result.dataset.previewConsent = 'remember';
     await waitFor(() => sites.link.has(origin), 'Save the automatic link check permission');
@@ -621,7 +622,7 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
     await waitFor(() => !sites.link.has(origin), 'Revoke the automatic link check permission');
     imageLink.scrollIntoView({ block: 'center' });
     await waitFor(
-      () => previewButton(imageLink, 'remember')?.disabled === false,
+      () => previewButton(imageLink, 'once')?.getAttribute('aria-disabled') === 'false',
       'Revoking automatic downloads falls back to the saved header permission',
     );
     expect(!findForgetLinkButton(), 'Remove the revoked permission from the Links tab');
@@ -656,6 +657,127 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
   }
 }
 
+async function checkInlineActions(jpeg: Uint8Array<ArrayBuffer>): Promise<void> {
+  function chatLink(url: string) {
+    const row = document.createElement('div');
+    row.className = 'chat-line__message';
+    const body = document.createElement('span');
+    body.dataset.aTarget = 'chat-line-message-body';
+    const link = makeAnchor(url);
+    body.append(link);
+    row.append(body);
+    return { row, link };
+  }
+
+  const once = chatLink('https://imgur.com/BooOnce');
+  const duplicate = chatLink('https://imgur.com/BooDuplicate');
+  const saved = chatLink('https://giphy.com/gifs/boo-BooSave');
+  const ordinary = chatLink('https://ordinary.example.test/news');
+  const nextSaved = chatLink('https://giphy.com/gifs/boo-BooAuto');
+  const onceUrl = 'https://i.imgur.com/BooOnce.jpg';
+  const savedUrl = 'https://i.giphy.com/BooSave.webp';
+  const autoUrl = 'https://i.giphy.com/BooAuto.webp';
+
+  const root = document.createElement('main');
+  const scroll = document.createElement('div');
+  scroll.style.cssText = 'height: 100px; overflow: auto; overflow-anchor: none';
+  once.row.style.minHeight = '250px';
+  scroll.append(once.row);
+  root.append(scroll, duplicate.row, saved.row, ordinary.row);
+  document.body.append(root);
+  const style = document.createElement('style');
+  style.textContent = chatStyles;
+  document.head.append(style);
+  window.scrollTo(0, 0);
+
+  const rows = new ChatRows(createLocaleStore('en'), () => ({
+    settings: defaults,
+    emotes: new Map(),
+  }));
+  rows.mount(root);
+  let savedSites: ReadonlySet<string> = new Set();
+  const unwatch = watchPreviewSites('image', (sites) => {
+    savedSites = sites;
+    rows.updatePreviewSites('image', sites);
+  });
+  const originalFetch = window.fetch;
+  const requests: string[] = [];
+  window.fetch = async (input, options) => {
+    requests.push(options?.method + ' ' + String(input));
+    return new Response(jpeg, { headers: { 'Content-Type': 'image/jpeg' } });
+  };
+  const banner = (row: HTMLElement) => row.querySelector('.tcl-preview-banner');
+  const primary = (row: HTMLElement) =>
+    row.querySelector<HTMLButtonElement>('[data-tcl-action="once"]');
+  const image = (row: HTMLElement) =>
+    row.querySelector<HTMLImageElement>('.tcl-preview-picture img');
+  try {
+    rows.invalidate();
+    await waitFor(
+      () => banner(once.row) && banner(saved.row),
+      'Offer the first visible recognized link from each image origin',
+    );
+    expect(
+      !banner(duplicate.row) && !banner(ordinary.row),
+      'Skip duplicate offers and ordinary links',
+    );
+    expect(requests.length === 0, 'A local offer makes no preview request before consent');
+
+    const onceButton = primary(once.row);
+    expect(onceButton, 'Offer a one-time preview');
+    onceButton.focus({ preventScroll: true });
+    scroll.scrollTop =
+      once.link.getBoundingClientRect().bottom - scroll.getBoundingClientRect().top + 1;
+    expect(
+      once.link.getBoundingClientRect().bottom < scroll.getBoundingClientRect().top &&
+        onceButton.getBoundingClientRect().top >= scroll.getBoundingClientRect().top,
+      'Leave the offer visible with the original link clipped',
+    );
+    result.dataset.previewConsent = 'banner-once';
+    await waitFor(() => image(once.row)?.naturalWidth === 4, 'Load once without scrolling back');
+    expect(requests.join('\n') === 'GET ' + onceUrl, 'Send just one GET for the selected link');
+    expect(!savedSites.has('https://i.imgur.com'), 'A one-time action grants no site permission');
+    expect(
+      !banner(once.row) && once.row.contains(document.activeElement),
+      'Move focus to the ready preview',
+    );
+
+    saved.row.querySelector<HTMLButtonElement>('.tcl-preview-more')?.click();
+    const remember = saved.row.querySelector<HTMLButtonElement>('[data-tcl-action="remember"]');
+    expect(
+      remember?.textContent === 'Always show from i.giphy.com',
+      'Disclose the real image host',
+    );
+    remember.focus({ preventScroll: true });
+    result.dataset.previewConsent = 'banner-remember';
+    await waitFor(
+      () => image(saved.row)?.naturalWidth === 4,
+      'Load the selected preview after saving',
+    );
+    expect(
+      savedSites.has('https://i.giphy.com') && !savedSites.has('https://giphy.com'),
+      'Save the resolved image origin',
+    );
+    root.append(nextSaved.row);
+    rows.enqueue(nextSaved.row);
+    await waitFor(
+      () => image(nextSaved.row)?.naturalWidth === 4,
+      'Load a later visible image automatically',
+    );
+    expect(
+      requests.join('\n') === [onceUrl, savedUrl, autoUrl].map((url) => 'GET ' + url).join('\n'),
+      'Keep automatic and manual previews free of redundant requests',
+    );
+    expect(!banner(saved.row) && !banner(nextSaved.row), 'Leave only previews after authorization');
+  } finally {
+    window.fetch = originalFetch;
+    unwatch();
+    rows.mount(undefined);
+    root.remove();
+    style.remove();
+  }
+}
+
 async function exercisePreviews(): Promise<void> {
   const png = canvasImage('image/png');
   const jpeg = canvasImage('image/jpeg');
@@ -681,6 +803,7 @@ async function exercisePreviews(): Promise<void> {
   checkAvifLinks();
   await checkPinnedLinks();
   await checkExtensionlessLinks(jpeg);
+  await checkInlineActions(jpeg);
 }
 
 const result = document.querySelector<HTMLOutputElement>('#result')!;

@@ -314,17 +314,30 @@
   "previewShowOnce": {
     "message": "Показати один раз"
   },
+  "previewLabel": {
+    "message": "Попередній перегляд"
+  },
+  "previewMoreOptions": {
+    "message": "Інші варіанти попереднього перегляду"
+  },
   "previewRememberSite": {
-    "message": "Запам’ятати сайт для автоматичного показу"
+    "message": "Завжди показувати з $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
   },
   "previewRememberLinkSite": {
-    "message": "Завжди перевіряти посилання з цього сайту"
+    "message": "Завжди перевіряти посилання з $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
   },
-  "previewShownOnce": {
-    "message": "Показано один раз"
-  },
-  "previewSiteRemembered": {
-    "message": "Сайт збережено"
+  "previewLoading": {
+    "message": "Завантаження попереднього перегляду…"
   },
   "previewSaveUnconfirmed": {
     "message": "Не вдалося підтвердити збереження сайту"

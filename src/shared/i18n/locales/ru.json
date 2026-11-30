@@ -314,17 +314,30 @@
   "previewShowOnce": {
     "message": "Показать один раз"
   },
+  "previewLabel": {
+    "message": "Превью"
+  },
+  "previewMoreOptions": {
+    "message": "Ещё варианты превью"
+  },
   "previewRememberSite": {
-    "message": "Запомнить сайт для автопоказа"
+    "message": "Всегда показывать с $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
   },
   "previewRememberLinkSite": {
-    "message": "Всегда проверять ссылки с этого сайта"
+    "message": "Всегда проверять ссылки с $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
   },
-  "previewShownOnce": {
-    "message": "Показано один раз"
-  },
-  "previewSiteRemembered": {
-    "message": "Сайт запомнен"
+  "previewLoading": {
+    "message": "Загрузка превью…"
   },
   "previewSaveUnconfirmed": {
     "message": "Не удалось подтвердить сохранение"

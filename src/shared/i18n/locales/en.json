@@ -314,17 +314,30 @@
   "previewShowOnce": {
     "message": "Show once"
   },
+  "previewLabel": {
+    "message": "Preview"
+  },
+  "previewMoreOptions": {
+    "message": "More preview options"
+  },
   "previewRememberSite": {
-    "message": "Remember site for automatic previews"
+    "message": "Always show from $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
   },
   "previewRememberLinkSite": {
-    "message": "Always check links from this site"
+    "message": "Always check links from $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
   },
-  "previewShownOnce": {
-    "message": "Shown once"
-  },
-  "previewSiteRemembered": {
-    "message": "Site remembered"
+  "previewLoading": {
+    "message": "Loading preview…"
   },
   "previewSaveUnconfirmed": {
     "message": "Could not confirm that the site was saved"
