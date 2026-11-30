@@ -14,7 +14,7 @@ interface SettingsPanelState {
 export function createSettingsPanelStore(signal?: AbortSignal) {
   return createStore<SettingsPanelState>()((set) => ({
     tab: 'emotes',
-    previewSites: { image: [], link: [] },
+    previewSites: { image: [], link: [], headers: [] },
     async loadSettings(initial) {
       try {
         const settings = await initial;

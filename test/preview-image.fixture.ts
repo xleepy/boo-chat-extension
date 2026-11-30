@@ -3,6 +3,8 @@ import type { PreviewSitePurpose } from '@/entities/preview-site';
 import { defaults } from '@/entities/settings';
 import { MessagePreviews } from '@/features/link-previews';
 import { createLocaleStore } from '@/shared/i18n';
+import { ChatRows } from '@/widgets/chat-messages';
+import chatStyles from '../extension/chat.css';
 import { rasterPreviewPreparers } from '../src/features/link-previews/api/raster-metadata';
 import {
   MessageChanges,
@@ -220,6 +222,74 @@ async function waitFor(check: () => unknown, message: string): Promise<void> {
   expect(check(), message);
 }
 
+function makeAnchor(url: string): HTMLAnchorElement {
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.textContent = url;
+  return anchor;
+}
+
+async function checkPinnedLinks(): Promise<void> {
+  const urls = ['https://example.test/channel', 'https://example.test/image.jpg'];
+  function messageRow(className: string): HTMLElement {
+    const row = document.createElement('div');
+    row.className = className;
+    const body = document.createElement('span');
+    body.dataset.aTarget = 'chat-line-message-body';
+    body.append(...urls.map(makeAnchor));
+    row.append(body);
+    return row;
+  }
+
+  const pinnedRow = messageRow('pinned-chat__message');
+  const pinnedCard = document.createElement('div');
+  pinnedCard.className = 'pinned-chat__highlight-card';
+  pinnedCard.append(messageRow('chat-line__message'));
+  const chatRow = messageRow('chat-line__message');
+  const root = document.createElement('main');
+  root.append(pinnedRow, pinnedCard, chatRow);
+  document.body.append(root);
+
+  const rows = new ChatRows(createLocaleStore('en'), () => ({
+    settings: defaults,
+    emotes: new Map(),
+  }));
+  const originalFetch = window.fetch;
+  const requests: (string | undefined)[] = [];
+  window.fetch = async (_input, options) => {
+    requests.push(options?.method);
+    return new Response(null, { headers: { 'Content-Type': 'image/jpeg' } });
+  };
+  rows.mount(root);
+  try {
+    rows.updatePreviewSites('headers', new Set(['https://example.test']));
+    rows.invalidate();
+    await waitFor(
+      () => chatRow.querySelectorAll('[data-tcl-action="once"]').length === urls.length,
+      'Offer previews for both links in an ordinary chat message',
+    );
+    for (const pin of [pinnedRow, pinnedCard]) {
+      expect(!pin.querySelector('.tcl-preview'), 'Keep preview UI out of pinned messages');
+      const links = Array.from(pin.querySelectorAll('a'));
+      expect(
+        links.length === urls.length &&
+          links.every(
+            (link, index) => link.href === urls[index] && !link.matches('.tcl-source-hidden'),
+          ),
+        'Keep the original links visible and clickable in pinned messages',
+      );
+    }
+    expect(
+      requests.join(' ') === 'HEAD HEAD',
+      'Only the ordinary chat row should request preview headers',
+    );
+  } finally {
+    rows.mount(undefined);
+    window.fetch = originalFetch;
+    root.remove();
+  }
+}
+
 async function installPreviewStorage(origin: string): Promise<Record<string, unknown>> {
   type MessageListener = (
     message: unknown,
@@ -277,35 +347,59 @@ async function installPreviewStorage(origin: string): Promise<Record<string, unk
 
 async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<void> {
   const origin = 'https://images.example.test';
+  const savedLinkOrigin = 'https://saved.example.test';
   const storedSettings = await installPreviewStorage(origin);
+  storedSettings.linkCheckSites = [savedLinkOrigin];
   const knownImageUrl = origin + '/image.jpg';
   const manualImageUrl = origin + '/manual';
   const imageUrl = origin + '/images?q=thumbnail&s=10';
-  const jpegUrls = [knownImageUrl, manualImageUrl, imageUrl];
+  const savedLinkUrl = savedLinkOrigin + '/image';
+  const jpegUrls = [knownImageUrl, manualImageUrl, imageUrl, savedLinkUrl];
   const articleUrl = origin + '/blog/recent';
-  const makeAnchor = (url: string) => {
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.textContent = url;
-    return anchor;
-  };
+  const pageUrl = origin + '/news';
+  const unsupportedUrl = origin + '/vector';
+  const malformedUrl = origin + '/malformed';
   const knownImageLink = makeAnchor(knownImageUrl);
   const manualImageLink = makeAnchor(manualImageUrl);
   const imageLink = makeAnchor(imageUrl);
+  const savedLink = makeAnchor(savedLinkUrl);
+  const pageLink = makeAnchor(pageUrl);
+  const unsupportedLink = makeAnchor(unsupportedUrl);
+  const malformedLink = makeAnchor(malformedUrl);
+  const unapprovedLink = makeAnchor('https://unapproved.example.test/image.jpg');
+  const inlineLinks = [
+    knownImageLink,
+    savedLink,
+    manualImageLink,
+    imageLink,
+    pageLink,
+    unsupportedLink,
+    malformedLink,
+    unapprovedLink,
+  ];
   const articleText = document.createElement('span');
   articleText.textContent = articleUrl;
   const articleRow = document.createElement('div');
   articleRow.style.marginTop = '200vh';
   articleRow.append(articleText);
   const chat = document.createElement('div');
-  chat.append(knownImageLink, manualImageLink, imageLink, articleRow);
+  for (const link of inlineLinks) {
+    const row = document.createElement('div');
+    row.append(link);
+    chat.append(row);
+  }
+  chat.append(articleRow);
   document.body.append(chat);
+  const style = document.createElement('style');
+  style.textContent = chatStyles;
+  document.head.append(style);
   const settingsPanel = document.createElement('div');
   const settingsLifetime = new AbortController();
 
   const sites: Record<PreviewSitePurpose, ReadonlySet<string>> = {
     image: new Set(),
     link: new Set(),
+    headers: new Set(),
   };
   const locale = createLocaleStore('en');
   const previews = new MessagePreviews((purpose, site) => sites[purpose].has(site), locale);
@@ -317,6 +411,7 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
   }
   const unwatchImageSites = watchSites('image');
   const unwatchLinkSites = watchSites('link');
+  const unwatchHeaderSites = watchSites('headers');
   const changes = new MessageChanges();
   const renderer = new MessageRenderer(
     { ...defaults, mediaMode: 'preview' },
@@ -325,9 +420,9 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
     previews,
   );
   const renderLinks = () => {
-    renderer.existingLink(knownImageLink);
-    renderer.existingLink(manualImageLink);
-    renderer.existingLink(imageLink);
+    for (const link of inlineLinks) {
+      renderer.existingLink(link);
+    }
     renderer.fragment(articleText, articleUrl);
     previews.finish();
   };
@@ -335,20 +430,44 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
     link.nextElementSibling?.querySelector<HTMLButtonElement>(`[data-tcl-action="${action}"]`);
   const imagePreview = (link: HTMLAnchorElement) =>
     link.nextElementSibling?.querySelector<HTMLImageElement>('.tcl-preview-picture img[src]');
-  const articlePreview = () => articleRow.querySelector<HTMLElement>('.tcl-preview');
+  const showsOnlyLink = (link: HTMLElement) =>
+    !link.nextElementSibling?.matches('.tcl-preview') && !link.matches('.tcl-source-hidden');
 
   const originalFetch = window.fetch;
   const requests: { url: string; options?: RequestInit }[] = [];
-  function expectRequests(expectedUrls: readonly string[], message: string): void {
-    const requestedUrls = requests.map(({ url }) => url).sort();
-    const sortedExpectedUrls = [...expectedUrls].sort();
-    expect(requestedUrls.join('\n') === sortedExpectedUrls.join('\n'), message);
+  function expectRequests(expected: readonly string[], message: string): void {
+    const actual = requests.map(({ url, options }) => options?.method + ' ' + url).sort();
+    expect(
+      actual.join('\n') === [...expected].sort().join('\n'),
+      message + '\nActual requests: ' + actual.join(', '),
+    );
   }
+  let articleBodyCancelled = false;
   window.fetch = async (input, options) => {
     const url = String(input);
     requests.push({ url, options });
+    if (options?.method === 'HEAD') {
+      let type = 'text/html';
+      if (jpegUrls.includes(url) || url === malformedUrl) {
+        type = 'image/jpeg';
+      } else if (url === unsupportedUrl) {
+        type = 'image/svg+xml';
+      }
+      return new Response(null, { headers: { 'Content-Type': type } });
+    }
     if (jpegUrls.includes(url)) {
       return new Response(jpeg, { headers: { 'Content-Type': 'image/jpeg' } });
+    }
+    if (url === malformedUrl) {
+      return new Response('Not a JPEG', { headers: { 'Content-Type': 'image/jpeg' } });
+    }
+    if (url === articleUrl) {
+      const body = new ReadableStream({
+        cancel() {
+          articleBodyCancelled = true;
+        },
+      });
+      return new Response(body, { headers: { 'Content-Type': 'text/html' } });
     }
     return new Response('<p>An ordinary web page</p>', {
       headers: { 'Content-Type': 'text/html' },
@@ -357,22 +476,67 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
 
   try {
     renderLinks();
+    const savedRequests = ['GET ' + knownImageUrl, 'GET ' + savedLinkUrl];
     await waitFor(
-      () => imagePreview(knownImageLink)?.naturalWidth === 4,
-      'Use the saved image permission for a recognized URL',
+      () => [knownImageLink, savedLink].every((link) => imagePreview(link)?.naturalWidth === 4),
+      'Use both kinds of saved automatic permissions',
     );
+    expectRequests(savedRequests, 'Start with one GET per link on previously allowed sites');
+    expect(
+      [manualImageLink, imageLink, pageLink, unsupportedLink, unapprovedLink].every(showsOnlyLink),
+      'Leave unapproved links free of preview UI',
+    );
+
+    const { mountSettingsPanel } = await import('@/widgets/settings-panel');
+    document.body.append(settingsPanel);
+    mountSettingsPanel(settingsPanel, { locale, signal: settingsLifetime.signal });
+    settingsPanel.querySelector<HTMLButtonElement>('#tab-media')?.click();
+    const headerInput = settingsPanel.querySelector<HTMLInputElement>('[name="previewHeaderSite"]');
+    expect(headerInput, 'Offer a field for adding a site in the Links tab');
+    headerInput.value = 'http://images.example.test';
+    headerInput.focus({ preventScroll: true });
+    result.dataset.previewConsent = 'invalid-site';
+    await waitFor(
+      () =>
+        settingsPanel.querySelector('#status')?.textContent ===
+        locale.getState().locale.message('settingsInvalidValue'),
+      'Reject a non-HTTPS preview site',
+    );
+    expect(storedSettings.previewHeaderSites === undefined, 'Skip an invalid permission write');
+    headerInput.value = new URL(origin).hostname;
+    result.dataset.previewConsent = 'allow-headers';
+    await waitFor(
+      () =>
+        previewButton(manualImageLink, 'once') &&
+        previewButton(imageLink, 'remember') &&
+        previewButton(malformedLink, 'once') &&
+        headerInput.value === '',
+      'Offer consent after supported image headers and clear the saved form field',
+    );
+    expect(sites.headers.has(origin), 'Save the HTTPS site for header checks');
+    expect(!sites.link.has(origin), 'A header permission must not grant automatic downloads');
+    const headerRequests = [manualImageUrl, imageUrl, pageUrl, unsupportedUrl, malformedUrl].map(
+      (url) => 'HEAD ' + url,
+    );
+    expectRequests(
+      [...savedRequests, ...headerRequests],
+      'Only check headers for visible candidates',
+    );
+    expect(
+      [pageLink, unsupportedLink, unapprovedLink].every(showsOnlyLink),
+      'HTML, unsupported formats, and unapproved origins should have no buttons or status',
+    );
+
     const checkOnceButton = previewButton(manualImageLink, 'once');
     const rememberSiteButton = previewButton(imageLink, 'remember');
     expect(
-      checkOnceButton?.textContent === 'Check link once',
-      'Offer an explicit one-time link check',
+      checkOnceButton?.getAttribute('aria-label') === 'Show once',
+      'Offer a one-time download for a link that advertises a supported image',
     );
     expect(
-      rememberSiteButton?.textContent === 'Always check links from this site',
+      rememberSiteButton?.getAttribute('aria-label') === 'Always check links from this site',
       'Offer separate consent for automatic checks',
     );
-    expectRequests([knownImageUrl], 'The saved image permission cannot start ordinary link checks');
-    expect(!imageLink.classList.contains('tcl-source-hidden'), 'Keep the link while checking');
 
     checkOnceButton.focus();
     result.dataset.previewConsent = 'once';
@@ -380,10 +544,11 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
       () => imagePreview(manualImageLink)?.naturalWidth === 4,
       'Check the selected link',
     );
-    expectRequests([knownImageUrl, manualImageUrl], 'A one-time check requests just its own URL');
+    const manualRequests = [...savedRequests, ...headerRequests, 'GET ' + manualImageUrl];
+    expectRequests(manualRequests, 'A one-time download should only request its own URL');
     expect(
-      storedSettings.linkCheckSites === undefined,
-      'A one-time check does not save a new permission',
+      !sites.link.has(origin) && sites.link.has(savedLinkOrigin),
+      'A one-time download does not alter saved automatic permissions',
     );
 
     rememberSiteButton.focus();
@@ -391,30 +556,34 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
     await waitFor(() => sites.link.has(origin), 'Save the automatic link check permission');
     changes.clear();
     renderLinks();
-    expect(articlePreview()?.hidden, 'Check links from allowed sites in the background');
     await waitFor(() => imagePreview(imageLink)?.naturalWidth === 4, 'Render the validated JPEG');
-    expectRequests(
-      [knownImageUrl, manualImageUrl, imageUrl],
-      'Keep off-screen links idle after granting permission',
+    const automaticRequests = [
+      ...manualRequests,
+      ...[imageUrl, pageUrl, unsupportedUrl, malformedUrl].map((url) => 'GET ' + url),
+    ];
+    expectRequests(automaticRequests, 'Keep off-screen links idle after granting permission');
+    expect(
+      [pageLink, unsupportedLink, malformedLink].every(showsOnlyLink),
+      'Keep unsupported and invalid responses free of preview UI after a GET',
     );
 
     articleRow.scrollIntoView();
     await waitFor(
-      () => articlePreview()?.dataset.tclPhase === 'failed',
-      'Check the HTML link even after recreating its anchor',
+      () => articleBodyCancelled,
+      'Cancel the HTML response body after the off-screen link becomes visible',
     );
     expect(
       imageLink.classList.contains('tcl-source-hidden'),
       'Replace the successfully previewed link',
     );
-    expect(articlePreview()?.hidden, 'Leave only the link for an ordinary page on an allowed site');
+    const articleLink = articleRow.querySelector('a');
     expect(
-      articleRow.querySelector('a')?.classList.contains('tcl-source-hidden') === false,
+      articleLink && showsOnlyLink(articleLink),
       'Keep the HTML link clickable in preview-only mode',
     );
     expectRequests(
-      [knownImageUrl, manualImageUrl, imageUrl, articleUrl],
-      'Check each full URL exactly once',
+      [...automaticRequests, 'GET ' + articleUrl],
+      'Check a newly visible link with one GET and no HEAD under automatic permission',
     );
     const usesPrivateFetchOptions = requests.every(
       ({ options }) =>
@@ -424,14 +593,12 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
     );
     expect(usesPrivateFetchOptions, 'Check links without credentials, redirects, or a referrer');
 
-    const { mountSettingsPanel } = await import('@/widgets/settings-panel');
-    document.body.append(settingsPanel);
-    mountSettingsPanel(settingsPanel, { locale, signal: settingsLifetime.signal });
-    settingsPanel.querySelector<HTMLButtonElement>('#tab-media')?.click();
-    const [imagePermissionList, linkPermissionList] =
+    const [imagePermissionList, linkPermissionList, headerPermissionList] =
       settingsPanel.querySelectorAll('.tcl-preview-sites');
     const findForgetLinkButton = () =>
-      linkPermissionList?.querySelector<HTMLButtonElement>('button');
+      Array.from(linkPermissionList?.querySelectorAll('li') ?? [])
+        .find((site) => site.querySelector('span')?.textContent === origin)
+        ?.querySelector('button');
     await waitFor(
       findForgetLinkButton,
       'The Links tab should list the separately allowed link check site',
@@ -443,32 +610,49 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
       'Describe the hide mode in the Links tab',
     );
     expect(imagePermissionList?.textContent?.includes(origin), 'Show the saved image permission');
+    expect(
+      headerPermissionList?.textContent?.includes(origin),
+      'List the separate header permission',
+    );
     const forgetButton = findForgetLinkButton();
     expect(forgetButton, 'Offer a button to revoke the link check permission');
     forgetButton.focus();
     result.dataset.previewConsent = 'forget';
+    await waitFor(() => !sites.link.has(origin), 'Revoke the automatic link check permission');
+    imageLink.scrollIntoView({ block: 'center' });
     await waitFor(
       () => previewButton(imageLink, 'remember')?.disabled === false,
-      'Revoking link checks restores the consent controls',
+      'Revoking automatic downloads falls back to the saved header permission',
     );
     expect(!findForgetLinkButton(), 'Remove the revoked permission from the Links tab');
     expect(settingsPanel.contains(document.activeElement), 'Keep keyboard focus in the Links tab');
-    expect(!sites.link.has(origin), 'Revoke the automatic check permission in storage');
+    expect(sites.link.has(savedLinkOrigin), 'Keep a different existing permission');
     expect(sites.image.has(origin), 'Keep the original image permission in storage');
     expect(!imageLink.classList.contains('tcl-source-hidden'), 'Restore the original link');
     expect(
       imagePreview(knownImageLink)?.naturalWidth === 4,
       'Revoking link checks preserves the preview of the recognized image URL',
     );
+
+    const forgetHeaders = headerPermissionList?.querySelector('button');
+    expect(forgetHeaders, 'Offer a button to revoke header checks');
+    forgetHeaders.focus({ preventScroll: true });
+    result.dataset.previewConsent = 'forget-headers';
+    await waitFor(() => !sites.headers.has(origin), 'Revoke header checks separately');
+    expect(showsOnlyLink(imageLink), 'Remove the consent controls after revoking header checks');
+    expect(document.activeElement === headerInput, 'Return focus to the site input');
+    expect(imagePreview(manualImageLink)?.naturalWidth === 4, 'Keep a one-time preview visible');
   } finally {
     settingsLifetime.abort();
     settingsPanel.remove();
     unwatchImageSites();
     unwatchLinkSites();
+    unwatchHeaderSites();
     window.fetch = originalFetch;
     previews.clear();
     changes.clear();
     chat.remove();
+    style.remove();
   }
 }
 
@@ -495,6 +679,7 @@ async function exercisePreviews(): Promise<void> {
   checkApngFrameBudget();
   checkMultiPictureJpeg(jpeg);
   checkAvifLinks();
+  await checkPinnedLinks();
   await checkExtensionlessLinks(jpeg);
 }
 

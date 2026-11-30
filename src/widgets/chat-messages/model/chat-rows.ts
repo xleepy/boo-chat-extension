@@ -2,7 +2,15 @@ import type { Emote } from '@/entities/emote';
 import type { PreviewSitePurpose } from '@/entities/preview-site';
 import type { SettingKey, Settings } from '@/entities/settings';
 import type { LocaleStore } from '@/shared/i18n';
-import { BODY, NATIVE_EMOTE, NATIVE_GIF, NOTICE, ROW, TEXT } from '@/shared/lib/twitch';
+import {
+  BODY,
+  NATIVE_EMOTE,
+  NATIVE_GIF,
+  NOTICE,
+  PINNED_MESSAGE,
+  ROW,
+  TEXT,
+} from '@/shared/lib/twitch';
 import { matchRule, readRules } from '../lib/filters';
 import type { MessageText } from '../lib/filters';
 import { MessagePreviews } from '@/features/link-previews';
@@ -130,6 +138,7 @@ export class ChatRows {
   private readonly previewSites: Record<PreviewSitePurpose, ReadonlySet<string>> = {
     image: new Set(),
     link: new Set(),
+    headers: new Set(),
   };
   private readonly isPreviewSiteAllowed = (purpose: PreviewSitePurpose, site: string): boolean =>
     this.previewSites[purpose].has(site);
@@ -275,7 +284,11 @@ export class ChatRows {
       if (highlight?.color) row.style.setProperty('--tcl-line-highlight', highlight.color);
     }
 
-    const renderer = new MessageRenderer(settings, emotes, changes, previews);
+    let messageSettings = settings;
+    if (row.closest(PINNED_MESSAGE)) {
+      messageSettings = { ...settings, mediaMode: 'links' };
+    }
+    const renderer = new MessageRenderer(messageSettings, emotes, changes, previews);
     if (notice && display !== message) {
       const restored = document.createElement('span');
       restored.className = 'tcl-deleted-copy';

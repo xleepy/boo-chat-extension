@@ -8,17 +8,17 @@ This policy describes how Boo Chat Extension handles data to provide emotes, ima
 
 On Twitch, the extension reads chat content displayed on your device, including chat text, links, display names, badges, and information about the current channel. It uses the text you enter in the chat composer to suggest emotes. These features run locally. The extension keeps text from previously visible chat messages in memory while that chat page is open so it can optionally display the text after a message is removed. If you use the copy button, the selected text is copied to your device’s clipboard.
 
-The extension stores preferences, filter rules you enter, recently used emote identifiers and names, and the sites you allow for image previews or automatic link checks in your Chrome profile. If you already have supported legacy preferences on Twitch, the extension keeps a proposal in browser-session memory for you to review on its Chrome options page. The extension imports those preferences once after you confirm. Chrome retains the saved settings until you change them, clear the extension’s data, or remove the extension. In the Links tab, you can revoke each site's image preview and link check permissions separately.
+The extension stores preferences, filter rules you enter, recently used emote identifiers and names, and the sites you allow for preview header checks, image previews, or automatic link checks in your Chrome profile. If you already have supported legacy preferences on Twitch, the extension keeps a proposal in browser-session memory for you to review on its Chrome options page. The extension imports those preferences once after you confirm. Chrome retains the saved settings until you change them, clear the extension’s data, or remove the extension. In the Links tab, you can revoke each permission separately.
 
 ## External requests
 
 The extension requests public emote catalogs and images from 7TV and, if enabled, BetterTTV. A channel catalog request includes the public Twitch channel ID. Twitch can also serve native emote images and the public channel avatar. These HTTPS requests let the extension show the emotes and their source. Catalog providers and CDNs receive the requests under their own privacy practices.
 
-When the extension recognizes an image by its URL, it requests the image after you select **Show once** or **Remember site for automatic previews**. Remembering the site lets the extension load later previews for recognized image links as they become visible.
+You can allow preview header checks for an HTTPS site in the Links tab. For eligible links as they become visible, the extension sends a HEAD request to the allowed site to read response headers. When those headers indicate a supported image, **Show once** authorizes downloading that image. **Remember site for automatic previews** authorizes automatic previews for links recognized by URL that load an image from that site.
 
-For other eligible HTTPS links without a file extension, **Check link once** lets the extension request that link to see whether the response is an image. **Always check links from this site** separately allows the extension to check these links automatically as they become visible in chat. These requests can reach ordinary web pages and can use up one-time links.
+For other eligible HTTPS links without a file extension, **Always check links from this site** separately allows the extension to check these links automatically as they become visible in chat. With either automatic permission, the extension sends a GET request and checks the response headers before reading the body. Link checks can reach ordinary web pages and can use up one-time links.
 
-The site receives a GET request with the full requested path and any query parameters, along with the network information ordinarily needed to serve the response. Preview requests omit cookies and the page referrer and reject redirects. The extension keeps the resulting preview in the open page.
+The site receives the full requested path and any query parameters, along with the network information ordinarily needed to serve the response. Preview requests omit cookies and the page referrer and reject redirects. The extension keeps the resulting preview in the open page.
 
 ## Developer access
 

@@ -1,6 +1,8 @@
 import { isRecord } from '../validation';
 import { requestPageData } from './page-events';
 
+const PINNED_ROW = '.pinned-chat__message';
+
 export const CHAT_ROOT = [
   '[data-test-selector="chat-room-component-layout"]',
   '.chat-room',
@@ -13,9 +15,10 @@ export const ROW = [
   '.chat-line__message',
   '.video-chat__message',
   '.vod-message',
-  '.pinned-chat__message',
+  PINNED_ROW,
   '.thread-message__message',
 ].join(', ');
+export const PINNED_MESSAGE = [PINNED_ROW, '.pinned-chat__highlight-card'].join(', ');
 export const EDITOR = '[data-a-target="chat-input"]';
 export const BODY = '[data-a-target="chat-line-message-body"], .video-chat__message-body';
 export const TEXT = '[data-a-target="chat-message-text"], .text-fragment';

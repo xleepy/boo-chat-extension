@@ -118,6 +118,15 @@
   "settingsLinkCheckSites": {
     "message": "Sites allowed for automatic link checks"
   },
+  "settingsPreviewHeaderSites": {
+    "message": "Sites allowed for preview header checks"
+  },
+  "settingsPreviewSiteAddress": {
+    "message": "HTTPS site address"
+  },
+  "settingsAllowPreviewHeaderSite": {
+    "message": "Allow header checks"
+  },
   "settingsNoPreviewSites": {
     "message": "No saved sites"
   },
@@ -308,9 +317,6 @@
   "previewRememberSite": {
     "message": "Remember site for automatic previews"
   },
-  "previewCheckLinkOnce": {
-    "message": "Check link once"
-  },
   "previewRememberLinkSite": {
     "message": "Always check links from this site"
   },
@@ -325,15 +331,6 @@
   },
   "previewSaving": {
     "message": "Remembering site…"
-  },
-  "previewLoading": {
-    "message": "Loading preview…"
-  },
-  "previewUnavailable": {
-    "message": "Preview unavailable"
-  },
-  "previewRememberedButUnavailable": {
-    "message": "Site remembered · Preview unavailable"
   },
   "previewImageAlt": {
     "message": "Image preview"

@@ -2,18 +2,39 @@ import { rasterPreviewPreparers } from './raster-metadata';
 
 const maxBytes = 5 * 1024 * 1024;
 
-export async function fetchPreviewImage(url: URL, signal: AbortSignal): Promise<Blob> {
-  const response = await fetch(url.href, {
+function requestPreview(url: URL, method: 'GET' | 'HEAD', signal: AbortSignal): Promise<Response> {
+  return fetch(url.href, {
+    method,
     mode: 'cors',
     credentials: 'omit',
     redirect: 'error',
     referrerPolicy: 'no-referrer',
     signal,
   });
+}
+
+function readPreviewHeaders(response: Response) {
   const type = response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase() ?? '';
-  const size = Number(response.headers.get('content-length'));
+  const length = response.headers.get('content-length');
+  const size = Number(length);
   const preparePreview = rasterPreviewPreparers.get(type);
-  if (!response.ok || !response.body || !preparePreview || size > maxBytes) {
+  const hasNoContent =
+    response.status === 204 || response.status === 205 || (length !== null && size === 0);
+  if (!response.ok || hasNoContent || !preparePreview || size > maxBytes) {
+    return;
+  }
+  return { type, preparePreview };
+}
+
+export async function hasPreviewHeaders(url: URL, signal: AbortSignal): Promise<boolean> {
+  const response = await requestPreview(url, 'HEAD', signal);
+  return readPreviewHeaders(response) !== undefined;
+}
+
+export async function fetchPreviewImage(url: URL, signal: AbortSignal): Promise<Blob> {
+  const response = await requestPreview(url, 'GET', signal);
+  const headers = readPreviewHeaders(response);
+  if (!response.body || !headers) {
     void response.body?.cancel().catch(() => {});
     throw new Error('Preview image unavailable');
   }
@@ -31,11 +52,11 @@ export async function fetchPreviewImage(url: URL, signal: AbortSignal): Promise<
           bytes.set(chunk, offset);
           offset += chunk.length;
         }
-        const preview = preparePreview(bytes);
+        const preview = headers.preparePreview(bytes);
         if (!preview) {
           throw new Error('Unsupported or oversized preview image');
         }
-        return new Blob([preview], { type });
+        return new Blob([preview], { type: headers.type });
       }
       total += value.byteLength;
       if (total > maxBytes) {

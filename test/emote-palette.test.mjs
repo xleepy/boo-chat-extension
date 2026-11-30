@@ -219,7 +219,7 @@ testInBrowser(
     withChromeInput(launch, (input) =>
       confirmFixtureActions(input, {
         dataKey: 'previewConsent',
-        steps: ['once', 'remember', 'forget'],
+        steps: ['invalid-site', 'allow-headers', 'once', 'remember', 'forget', 'forget-headers'],
       }),
     ),
 );

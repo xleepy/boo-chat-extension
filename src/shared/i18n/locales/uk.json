@@ -118,6 +118,15 @@
   "settingsLinkCheckSites": {
     "message": "Сайти для автоматичної перевірки посилань"
   },
+  "settingsPreviewHeaderSites": {
+    "message": "Сайти для перевірки заголовків посилань"
+  },
+  "settingsPreviewSiteAddress": {
+    "message": "Адреса сайту HTTPS"
+  },
+  "settingsAllowPreviewHeaderSite": {
+    "message": "Дозволити перевірку"
+  },
   "settingsNoPreviewSites": {
     "message": "Немає збережених сайтів"
   },
@@ -308,9 +317,6 @@
   "previewRememberSite": {
     "message": "Запам’ятати сайт для автоматичного показу"
   },
-  "previewCheckLinkOnce": {
-    "message": "Перевірити посилання один раз"
-  },
   "previewRememberLinkSite": {
     "message": "Завжди перевіряти посилання з цього сайту"
   },
@@ -325,15 +331,6 @@
   },
   "previewSaving": {
     "message": "Збереження сайту…"
-  },
-  "previewLoading": {
-    "message": "Завантаження попереднього перегляду…"
-  },
-  "previewUnavailable": {
-    "message": "Попередній перегляд недоступний"
-  },
-  "previewRememberedButUnavailable": {
-    "message": "Сайт збережено · Попередній перегляд недоступний"
   },
   "previewImageAlt": {
     "message": "Попередній перегляд зображення"
