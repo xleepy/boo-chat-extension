@@ -151,6 +151,12 @@ interface ComposerOptions {
   locale: LocaleStore;
 }
 
+interface InsertionOptions {
+  replaceLength?: number;
+  caret?: Caret;
+  recordHistory: boolean;
+}
+
 export class EmoteComposer {
   private editor?: HTMLElement;
   private root?: HTMLElement;
@@ -166,7 +172,8 @@ export class EmoteComposer {
       insert: (emote) => {
         const caret = this.menuCaret;
         this.menuCaret = undefined;
-        this.insert(emote, 0, caret);
+        // The picker forwards selections only after a trusted click.
+        this.insert(emote, { caret, recordHistory: true });
       },
     });
   }
@@ -216,7 +223,8 @@ export class EmoteComposer {
       editor,
       signal,
       readToken: () => activeToken(editor),
-      insert: (emote, replaceLength) => this.insert(emote, replaceLength),
+      insert: (emote, replaceLength, event) =>
+        this.insert(emote, { replaceLength, recordHistory: event.isTrusted }),
     });
 
     this.refresh();
@@ -262,7 +270,10 @@ export class EmoteComposer {
     this.menu.refresh();
   }
 
-  private insert(emote: EmoteSelection, replaceLength = 0, caret?: Caret): boolean {
+  private insert(
+    emote: EmoteSelection,
+    { replaceLength = 0, caret, recordHistory }: InsertionOptions,
+  ): boolean {
     if (!this.editor?.isConnected) return false;
     if (caret) restoreCaret(this.editor, caret);
     if (!insertEmoteCode(this.editor, emote.code, replaceLength)) return false;
@@ -272,7 +283,9 @@ export class EmoteComposer {
       if (current?.provider === emote.provider && current.id === emote.id) {
         previewTwitchDraftEmote(this.editor, emote.code);
       }
-      void recordRecentEmote(emote).catch(() => {});
+      if (recordHistory) {
+        void recordRecentEmote(emote).catch(() => {});
+      }
     }
     return true;
   }
@@ -293,6 +306,8 @@ export class EmoteComposer {
       emote && (external.src === emote.image || external.src === emote.stillImage)
         ? emote
         : { code };
-    if (this.insert(selection)) event.preventDefault();
+    if (this.insert(selection, { recordHistory: event.isTrusted })) {
+      event.preventDefault();
+    }
   }
 }
