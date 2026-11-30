@@ -5,9 +5,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { build } from 'esbuild';
 import { reactBuildOptions } from '../scripts/react-build.mjs';
+import { withChromeInput } from './chrome-input.mjs';
 
 const runBrowser = promisify(execFile);
 const defaultBrowser =
@@ -19,7 +21,17 @@ const defaultBrowser =
     darwin: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   }[process.platform] ?? 'google-chrome';
 
-function testInBrowser(name, entry) {
+async function checkFixtureOutput({ executable, args, url }) {
+  const { stdout } = await runBrowser(
+    executable,
+    [...args, '--virtual-time-budget=2000', '--dump-dom', url],
+    { timeout: 15_000, windowsHide: true },
+  );
+  const result = stdout.match(/<output id="result" data-status="([^"]+)">([^<]*)<\/output>/);
+  assert.equal(result?.[1], 'passed', result?.[2] || 'The browser did not report a test result.');
+}
+
+function testInBrowser(name, entry, exercise = checkFixtureOutput) {
   const fixture = fileURLToPath(new URL(entry, import.meta.url));
   test(name, { timeout: 25_000 }, async () => {
     const tempRoot = await realpath(tmpdir());
@@ -40,9 +52,9 @@ function testInBrowser(name, entry) {
         ].join('\n'),
       );
 
-      const { stdout } = await runBrowser(
-        process.env.CHROME_BIN ?? defaultBrowser,
-        [
+      await exercise({
+        executable: process.env.CHROME_BIN ?? defaultBrowser,
+        args: [
           '--headless',
           '--disable-gpu',
           '--disable-extensions',
@@ -50,26 +62,17 @@ function testInBrowser(name, entry) {
           '--disable-component-update',
           '--no-first-run',
           '--renderer-process-limit=2',
-          '--virtual-time-budget=2000',
-          '--dump-dom',
           '--user-data-dir=' + join(directory, 'profile'),
-          pathToFileURL(page).href,
         ],
-        { timeout: 15_000, windowsHide: true },
-      ).catch((error) => {
-        if (error.code === 'ENOENT')
+        url: pathToFileURL(page).href,
+      }).catch((error) => {
+        if (error.code === 'ENOENT') {
           throw new Error('Set CHROME_BIN to the path of Chrome or another Chromium browser.', {
             cause: error,
           });
+        }
         throw error;
       });
-
-      const result = stdout.match(/<output id="result" data-status="([^"]+)">([^<]*)<\/output>/);
-      assert.equal(
-        result?.[1],
-        'passed',
-        result?.[2] || 'The browser did not report a test result.',
-      );
     } finally {
       const resolved = await realpath(directory);
       assert.equal(dirname(resolved), tempRoot);
@@ -77,6 +80,103 @@ function testInBrowser(name, entry) {
       await rm(resolved, { recursive: true, force: true, maxRetries: 3 });
     }
   });
+}
+
+async function checkRenderedFixtureOutput({ evaluate }) {
+  const deadline = Date.now() + 4_000;
+  while (Date.now() < deadline) {
+    const { status, message } = await evaluate(`(() => {
+      const output = document.getElementById('result');
+      return { status: output?.dataset.status, message: output?.textContent };
+    })()`);
+    if (status) {
+      assert.equal(status, 'passed', message);
+      return;
+    }
+    await delay(20);
+  }
+  assert.fail('The browser did not report a test result.');
+}
+
+async function checkRecentEmoteHistory({ send, evaluate }) {
+  const deadline = Date.now() + 4_000;
+  while (!(await evaluate('Boolean(globalThis.recentEmotesFixture)'))) {
+    assert.ok(Date.now() < deadline, 'Chrome did not mount the recent emotes fixture.');
+    await delay(20);
+  }
+  const emote = await evaluate('recentEmotesFixture.identity');
+
+  async function expectSelection({ name, query, scripted, trusted }) {
+    for (const input of [
+      { name: 'scripted', select: scripted, history: [] },
+      { name: 'trusted', select: trusted, history: [emote] },
+    ]) {
+      await evaluate('recentEmotesFixture.reset()');
+      if (query) {
+        await send('Input.insertText', { text: query });
+      }
+      await input.select();
+      const { draft, history } = await evaluate('recentEmotesFixture.read()');
+      assert.equal(draft, `${emote.code} `, `Draft after ${name} with ${input.name} input`);
+      assert.deepEqual(history, input.history, `History after ${name} with ${input.name} input`);
+    }
+  }
+
+  const keyCodes = { Enter: 13, Tab: 9 };
+  for (const { name, query, key } of [
+    { name: 'Enter on a highlighted suggestion', query: ':fi', key: 'Enter' },
+    { name: 'Tab on a highlighted suggestion', query: ':fi', key: 'Tab' },
+    { name: 'Tab on a plain word', query: 'fi', key: 'Tab' },
+  ]) {
+    await expectSelection({
+      name,
+      query,
+      scripted: () =>
+        evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {
+        key: '${key}', bubbles: true, cancelable: true,
+      }))`),
+      async trusted() {
+        const event = { key, code: key, windowsVirtualKeyCode: keyCodes[key] };
+        await send('Input.dispatchKeyEvent', { ...event, type: 'rawKeyDown' });
+        await send('Input.dispatchKeyEvent', { ...event, type: 'keyUp' });
+      },
+    });
+  }
+
+  for (const mouse of [
+    {
+      name: 'clicking a suggestion',
+      query: ':fi',
+      selector: 'button[role="option"][aria-selected="true"]',
+      button: 'left',
+      event: 'click',
+    },
+    {
+      name: 'right-clicking a chat emote',
+      selector: '#chat-emote',
+      button: 'right',
+      event: 'contextmenu',
+    },
+  ]) {
+    const target = `document.querySelector(${JSON.stringify(mouse.selector)})`;
+    await expectSelection({
+      name: mouse.name,
+      query: mouse.query,
+      scripted: () =>
+        evaluate(`${target}.dispatchEvent(new MouseEvent('${mouse.event}', {
+        bubbles: true, cancelable: true,
+      }))`),
+      async trusted() {
+        const point = await evaluate(`(() => {
+          const { x, y, width, height } = ${target}.getBoundingClientRect();
+          return { x: x + width / 2, y: y + height / 2 };
+        })()`);
+        const event = { ...point, button: mouse.button, clickCount: 1 };
+        await send('Input.dispatchMouseEvent', { ...event, type: 'mousePressed' });
+        await send('Input.dispatchMouseEvent', { ...event, type: 'mouseReleased' });
+      },
+    });
+  }
 }
 
 testInBrowser(
@@ -92,12 +192,18 @@ testInBrowser(
   'emote-suggestions.fixture.ts',
 );
 testInBrowser(
+  'recent emotes are recorded only for trusted keyboard and mouse selections',
+  'recent-emotes.fixture.ts',
+  (launch) => withChromeInput(launch, checkRecentEmoteHistory),
+);
+testInBrowser(
   'draft emotes use the active catalog and replace only the completed word',
   'draft-emotes.fixture.ts',
 );
 testInBrowser(
-  'the Boo settings button remounts when Twitch reuses its popover',
+  'the Boo settings button remounts and the dialog keeps keys away from Twitch shortcuts',
   'chat-settings.fixture.ts',
+  (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
 );
 testInBrowser(
   'locale updates reach separate React roots and keep the options page independent',

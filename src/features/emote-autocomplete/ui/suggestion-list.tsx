@@ -1,4 +1,4 @@
-import type { CSSProperties, PointerEvent } from 'react';
+import type { CSSProperties, MouseEvent, PointerEvent } from 'react';
 import { useStore } from 'zustand';
 import { emoteSource } from '@/entities/emote';
 import { useI18n } from '@/shared/ui/i18n';
@@ -15,7 +15,7 @@ export function SuggestionListView({
 }: {
   listId: string;
   store: SuggestionStore;
-  onAccept: (item: Suggestion) => void;
+  onAccept: (item: Suggestion, event: MouseEvent['nativeEvent']) => void;
 }) {
   const shown = useStore(store, (state) => state.shown);
   const { message } = useI18n();
@@ -41,7 +41,7 @@ export function SuggestionListView({
           aria-label={item.code}
           aria-selected={index === selected}
           onPointerDown={preserveEditorFocus}
-          onClick={() => onAccept(item)}
+          onClick={(event) => onAccept(item, event.nativeEvent)}
         >
           <img
             className="tcl-emote-image"

@@ -27,6 +27,11 @@ export function openSettingsDialog(opener: HTMLElement, locale: LocaleStore): vo
   const shadow = host.attachShadow({ mode: 'closed' });
   shadow.adoptedStyleSheets = [settingsStyles()];
 
+  // Twitch sees the closed shadow host as the target of composed keyboard events.
+  for (const type of ['keydown', 'keypress', 'keyup']) {
+    shadow.addEventListener(type, (event) => event.stopPropagation(), { signal: lifetime.signal });
+  }
+
   const dialog = document.createElement('dialog');
   dialog.setAttribute('aria-labelledby', 'settings-title');
   dialog.addEventListener('cancel', onCancel, { signal: lifetime.signal });

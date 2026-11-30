@@ -29,7 +29,11 @@ interface SuggestionOptions {
   settings: () => Settings;
   catalog: () => EmoteCatalog;
   readToken: () => string;
-  insert: (emote: EmoteSelection, replaceLength: number) => boolean;
+  insert: (
+    emote: EmoteSelection,
+    replaceLength: number,
+    event: MouseEvent | KeyboardEvent,
+  ) => boolean;
 }
 
 function sameThumbnail(first: Suggestion, second: Suggestion): boolean {
@@ -361,10 +365,14 @@ export class EmoteSuggestions {
     this.previousAria = undefined;
   }
 
-  private readonly accept = (item: Suggestion): void => {
+  private readonly accept = (item: Suggestion, event: MouseEvent | KeyboardEvent): void => {
     const token = this.store.getState().shown?.token;
-    if (!token || token !== this.options.readToken()) return this.dismiss();
-    if (!this.options.insert(item, token.length)) this.dismiss();
+    if (!token || token !== this.options.readToken()) {
+      return this.dismiss();
+    }
+    if (!this.options.insert(item, token.length, event)) {
+      this.dismiss();
+    }
   };
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
@@ -408,7 +416,7 @@ export class EmoteSuggestions {
       if (!shiftKey && shown?.token === token) {
         consume(event);
         this.acceptedEnter = key === 'Enter';
-        this.accept(shown.items[shown.selected]);
+        this.accept(shown.items[shown.selected], event);
         return;
       }
       // Leave plain Enter to Twitch's submit handler when there is no highlighted choice.
@@ -452,7 +460,7 @@ export class EmoteSuggestions {
       return;
     }
     const [first] = this.externalMatches(token.toLowerCase());
-    if (first && this.options.insert(first, token.length)) {
+    if (first && this.options.insert(first, token.length, event)) {
       consume(event);
     }
   }
