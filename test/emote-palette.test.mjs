@@ -82,6 +82,22 @@ function testInBrowser(name, entry, exercise = checkFixtureOutput) {
   });
 }
 
+async function checkRenderedFixtureOutput({ evaluate }) {
+  const deadline = Date.now() + 4_000;
+  while (Date.now() < deadline) {
+    const { status, message } = await evaluate(`(() => {
+      const output = document.getElementById('result');
+      return { status: output?.dataset.status, message: output?.textContent };
+    })()`);
+    if (status) {
+      assert.equal(status, 'passed', message);
+      return;
+    }
+    await delay(20);
+  }
+  assert.fail('The browser did not report a test result.');
+}
+
 async function checkRecentEmoteHistory({ send, evaluate }) {
   const deadline = Date.now() + 4_000;
   while (!(await evaluate('Boolean(globalThis.recentEmotesFixture)'))) {
@@ -185,8 +201,9 @@ testInBrowser(
   'draft-emotes.fixture.ts',
 );
 testInBrowser(
-  'the Boo settings button remounts when Twitch reuses its popover',
+  'the Boo settings button remounts and the dialog keeps keys away from Twitch shortcuts',
   'chat-settings.fixture.ts',
+  (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
 );
 testInBrowser(
   'locale updates reach separate React roots and keep the options page independent',
