@@ -1,6 +1,6 @@
 {
   "name": "boo-chat-extension",
-  "version": "0.2.3",
+  "version": "0.2.10",
   "private": true,
   "license": "MIT",
   "scripts": {
