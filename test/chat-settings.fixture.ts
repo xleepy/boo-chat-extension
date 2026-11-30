@@ -8,6 +8,79 @@ async function waitFor(check: () => boolean, message: string): Promise<void> {
   }
 }
 
+function openDialogAndGetShadow(openDialog: () => void): ShadowRoot {
+  const attachShadow = Element.prototype.attachShadow;
+  let shadow: ShadowRoot | undefined;
+  Element.prototype.attachShadow = function (options) {
+    shadow = attachShadow.call(this, options);
+    return shadow;
+  };
+  try {
+    openDialog();
+  } finally {
+    Element.prototype.attachShadow = attachShadow;
+  }
+  if (shadow?.mode !== 'closed') {
+    throw new Error('Expected the settings dialog to use a closed shadow root');
+  }
+  return shadow;
+}
+
+async function exerciseDialogKeyboard(
+  opener: HTMLButtonElement,
+  openDialog: () => void,
+): Promise<void> {
+  const keyEvents = ['keydown', 'keypress', 'keyup'];
+  const keyEvent = (type: string, key: string) =>
+    new KeyboardEvent(type, { key, bubbles: true, composed: true, cancelable: true });
+  opener.focus();
+  const shadow = openDialogAndGetShadow(openDialog);
+  const dialog = shadow.querySelector('dialog');
+  const lifetime = new AbortController();
+  try {
+    for (const type of keyEvents) {
+      document.addEventListener(type, (event) => event.preventDefault(), {
+        signal: lifetime.signal,
+      });
+    }
+    const chat = dialog?.querySelector<HTMLButtonElement>('#tab-chat');
+    if (!dialog?.open || !chat) {
+      throw new Error('Expected the settings dialog to open');
+    }
+    chat.click();
+    chat.focus();
+    chat.dispatchEvent(keyEvent('keydown', 'ArrowRight'));
+    if (shadow.activeElement?.id !== 'tab-filters') {
+      throw new Error('Expected ArrowRight to move focus to Filters');
+    }
+    const highlightRules = () =>
+      dialog.querySelector<HTMLTextAreaElement>('textarea[name="highlightRules"]');
+    await waitFor(() => highlightRules()?.disabled === false, 'Expected the highlight rules field');
+    const field = highlightRules()!;
+    field.focus();
+    if (shadow.activeElement !== field) {
+      throw new Error('Expected the highlight rules field to receive focus');
+    }
+    for (const type of keyEvents) {
+      if (!field.dispatchEvent(keyEvent(type, 'f'))) {
+        throw new Error(`Page shortcuts blocked ${type} in the filter field`);
+      }
+    }
+
+    dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+    await waitFor(
+      () => !dialog.isConnected && document.activeElement === opener,
+      'Expected focus to return to Twitch settings',
+    );
+    if (opener.dispatchEvent(keyEvent('keydown', 'f'))) {
+      throw new Error('Expected page shortcuts to receive keys after the dialog closes');
+    }
+  } finally {
+    dialog?.close();
+    lifetime.abort();
+  }
+}
+
 async function exerciseChatSettings(): Promise<void> {
   Object.assign(globalThis, {
     chrome: {
@@ -16,6 +89,12 @@ async function exerciseChatSettings(): Promise<void> {
         getURL: () =>
           'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7',
       },
+      storage: {
+        local: {
+          get: async () => ({}),
+          onChanged: { addListener() {}, removeListener() {} },
+        },
+      },
     },
   });
   // The headless virtual clock advances timers even when it does not paint a frame.
@@ -23,7 +102,9 @@ async function exerciseChatSettings(): Promise<void> {
     window.setTimeout(() => callback(performance.now()), 16);
   window.cancelAnimationFrame = window.clearTimeout;
   const { installChatSettingsEntry } = await import('@/widgets/settings-panel');
-  installChatSettingsEntry(createLocaleStore('en'));
+  const { openSettingsDialog } = await import('../src/widgets/settings-panel/lib/settings-dialog');
+  const locale = createLocaleStore('en');
+  installChatSettingsEntry(locale);
 
   const opener = document.createElement('button');
   opener.dataset.aTarget = 'chat-settings';
@@ -47,6 +128,7 @@ async function exerciseChatSettings(): Promise<void> {
     if (content.querySelectorAll('.tcl-chat-options-host').length !== 1) {
       throw new Error('Expected one settings button container after reopening the menu');
     }
+    await exerciseDialogKeyboard(opener, () => openSettingsDialog(opener, locale));
   } finally {
     opener.remove();
     popup.remove();

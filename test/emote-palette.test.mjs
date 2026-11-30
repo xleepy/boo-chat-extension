@@ -96,7 +96,7 @@ testInBrowser(
   'draft-emotes.fixture.ts',
 );
 testInBrowser(
-  'the Boo settings button remounts when Twitch reuses its popover',
+  'the Boo settings button remounts and the dialog keeps keys away from Twitch shortcuts',
   'chat-settings.fixture.ts',
 );
 testInBrowser(
