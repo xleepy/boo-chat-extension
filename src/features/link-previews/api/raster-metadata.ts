@@ -68,7 +68,7 @@ function pngFits(view: DataView): boolean {
       hasPixels = true;
     }
     if (matches(view, offset + 4, 'IEND')) {
-      return hasPixels && length === 0 && frames === declaredFrames && end === view.byteLength;
+      return hasPixels && length === 0 && frames === declaredFrames;
     }
     offset = end;
   }
@@ -105,7 +105,7 @@ function gifFits(view: DataView): boolean {
   while (offset < view.byteLength) {
     const marker = view.getUint8(offset++);
     if (marker === 0x3b) {
-      return frames > 0 && offset === view.byteLength;
+      return frames > 0;
     }
     if (marker === 0x21) {
       offset = skipGifSubBlocks(view, offset + 1);

@@ -821,6 +821,22 @@ async function exercisePreviews(): Promise<void> {
     expect(!preparePreview(type, bytes.subarray(0, 12)), 'Reject a truncated preview for ' + type);
   }
 
+  for (const [type, bytes] of [
+    ['image/png', png],
+    ['image/apng', readBytes(samples['image/apng'])],
+    ['image/gif', readBytes(samples['image/gif'])],
+  ] as const) {
+    const bytesWithTrailingData = joinBytes([bytes, new Uint8Array(4)]);
+    expect(
+      preparePreview(type, bytesWithTrailingData) === bytesWithTrailingData,
+      'Accept bytes after the image terminator for ' + type,
+    );
+    expect(
+      !preparePreview(type, bytes.subarray(0, -1)),
+      'Reject an incomplete image terminator for ' + type,
+    );
+  }
+
   expect(!preparePreview('image/jpeg', png), 'Require the declared format to match the bytes');
   const dimensionsOnly = png.slice();
   new DataView(dimensionsOnly.buffer).setUint32(16, 5_000_000);
