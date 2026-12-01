@@ -6,6 +6,10 @@ import { useI18n } from '@/shared/ui/i18n';
 
 export type PreviewAction = 'once' | 'remember';
 export type PreviewPhase = 'waiting' | 'saving' | 'loading' | 'ready';
+export interface PreviewSize {
+  readonly width: number;
+  readonly height: number;
+}
 
 interface PreviewControlsProps {
   phase: Exclude<PreviewPhase, 'ready'>;
@@ -125,6 +129,7 @@ export function LinkPreviewView({
   targetHost,
   requestHost,
   imageUrl,
+  imageSize,
   showDestination,
   onChoose,
 }: Omit<PreviewControlsProps, 'phase'> & {
@@ -132,13 +137,16 @@ export function LinkPreviewView({
   statusKey?: MessageKey;
   href: string;
   targetHost: string;
+  // Without an image URL, the ready preview keeps the image's space with a blank placeholder.
   imageUrl?: string;
+  imageSize?: PreviewSize;
   showDestination: boolean;
 }) {
   const { message } = useI18n();
 
   if (phase === 'ready') {
     const destination = message('previewOpenSite', [targetHost]);
+    const hasImage = imageUrl !== undefined;
     return (
       <a
         className="tcl-preview-link"
@@ -148,12 +156,22 @@ export function LinkPreviewView({
         rel="noopener noreferrer"
       >
         <span className="tcl-preview-picture">
-          <img
-            src={imageUrl}
-            alt={message('previewImageAlt')}
-            decoding="async"
-            referrerPolicy="no-referrer"
-          />
+          {hasImage && (
+            <img
+              src={imageUrl}
+              alt={message('previewImageAlt')}
+              decoding="async"
+              referrerPolicy="no-referrer"
+            />
+          )}
+          {!hasImage && imageSize && (
+            <canvas
+              className="tcl-preview-placeholder"
+              width={imageSize.width}
+              height={imageSize.height}
+              aria-hidden="true"
+            />
+          )}
         </span>
         {showDestination && (
           <span className="tcl-chat-link tcl-preview-destination">{destination}</span>
