@@ -1,6 +1,5 @@
+import { maxPreviewBytes } from './raster-budget';
 import { rasterPreviewPreparers } from './raster-metadata';
-
-const maxBytes = 5 * 1024 * 1024;
 
 function requestPreview(url: URL, method: 'GET' | 'HEAD', signal: AbortSignal): Promise<Response> {
   return fetch(url.href, {
@@ -20,7 +19,7 @@ function readPreviewHeaders(response: Response) {
   const preparePreview = rasterPreviewPreparers.get(type);
   const hasNoContent =
     response.status === 204 || response.status === 205 || (length !== null && size === 0);
-  if (!response.ok || hasNoContent || !preparePreview || size > maxBytes) {
+  if (!response.ok || hasNoContent || !preparePreview || size > maxPreviewBytes) {
     return;
   }
   return { type, preparePreview };
@@ -59,7 +58,7 @@ export async function fetchPreviewImage(url: URL, signal: AbortSignal): Promise<
         return new Blob([preview], { type: headers.type });
       }
       total += value.byteLength;
-      if (total > maxBytes) {
+      if (total > maxPreviewBytes) {
         throw new Error('Preview image too large');
       }
       chunks.push(value);

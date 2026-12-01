@@ -1,5 +1,29 @@
 import { prepareJpegPreview } from './jpeg-preview';
-import { fitsBudget } from './raster-budget';
+import { fitsBudget, maxPreviewBytes } from './raster-budget';
+
+// A zero-length IEND chunk including its CRC.
+const pngEnd = Uint8Array.of(0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82);
+const gifTrailer = 0x3b;
+const gifEnd = Uint8Array.of(gifTrailer);
+
+function completePreview(
+  bytes: Uint8Array<ArrayBuffer>,
+  terminatorOffset: number,
+  terminator: Uint8Array,
+): Uint8Array<ArrayBuffer> | undefined {
+  const length = terminatorOffset + terminator.byteLength;
+  if (length <= bytes.byteLength) {
+    return bytes;
+  }
+  if (length > maxPreviewBytes) {
+    return;
+  }
+
+  const preview = new Uint8Array(length);
+  preview.set(bytes.subarray(0, terminatorOffset));
+  preview.set(terminator, terminatorOffset);
+  return preview;
+}
 
 function matches(view: DataView, offset: number, expected: string): boolean {
   if (offset + expected.length > view.byteLength) {
@@ -13,66 +37,92 @@ function matches(view: DataView, offset: number, expected: string): boolean {
   return true;
 }
 
-function pngFits(view: DataView): boolean {
+function preparePngPreview(bytes: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> | undefined {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (
     view.byteLength < 33 ||
     !matches(view, 0, '\x89PNG\r\n\x1a\n') ||
     view.getUint32(8) !== 13 ||
     !matches(view, 12, 'IHDR')
   ) {
-    return false;
+    return;
   }
   const width = view.getUint32(16);
   const height = view.getUint32(20);
   if (!fitsBudget(width, height)) {
-    return false;
+    return;
   }
 
   let declaredFrames = 0;
   let frames = 0;
+  let framesWithData = 0;
   let hasPixels = false;
-  for (let offset = 33; offset + 12 <= view.byteLength;) {
-    const length = view.getUint32(offset);
+  let offset = 33;
+  while (offset < view.byteLength) {
     const data = offset + 8;
+    if (data > view.byteLength) {
+      return;
+    }
+    const length = view.getUint32(offset);
+    if (matches(view, offset + 4, 'IEND')) {
+      if (length !== 0) {
+        return;
+      }
+      break;
+    }
     const end = data + length + 4; // CRC follows the chunk data.
     if (end > view.byteLength || matches(view, offset + 4, 'IHDR')) {
-      return false;
+      return;
     }
     if (matches(view, offset + 4, 'acTL')) {
       if (length !== 8 || declaredFrames || hasPixels) {
-        return false;
+        return;
       }
       declaredFrames = view.getUint32(data);
       if (!declaredFrames || !fitsBudget(width, height, declaredFrames)) {
-        return false;
+        return;
       }
     }
     if (matches(view, offset + 4, 'fcTL')) {
       frames++;
       if (length !== 26 || frames > declaredFrames) {
-        return false;
+        return;
       }
       const frameWidth = view.getUint32(data + 4);
       const frameHeight = view.getUint32(data + 8);
       const x = view.getUint32(data + 12);
       const y = view.getUint32(data + 16);
       if (!frameWidth || !frameHeight || x + frameWidth > width || y + frameHeight > height) {
-        return false;
+        return;
       }
     }
-    if (matches(view, offset + 4, 'IDAT')) {
-      const hasSeparateDefaultImage = !hasPixels && declaredFrames > 0 && frames === 0;
+    const isIdat = matches(view, offset + 4, 'IDAT');
+    if (isIdat) {
+      // An APNG must declare its animation before the first IDAT.
+      if (!declaredFrames) {
+        return bytes;
+      }
+      const hasSeparateDefaultImage = !hasPixels && frames === 0;
       if (hasSeparateDefaultImage && !fitsBudget(width, height, declaredFrames + 1)) {
-        return false;
+        return;
       }
       hasPixels = true;
     }
-    if (matches(view, offset + 4, 'IEND')) {
-      return hasPixels && length === 0 && frames === declaredFrames;
+    const hasFrameData =
+      (isIdat && length > 0) || (length > 4 && matches(view, offset + 4, 'fdAT'));
+    if (hasFrameData && frames === framesWithData + 1) {
+      framesWithData++;
     }
     offset = end;
   }
-  return false;
+  if (!hasPixels || frames !== declaredFrames) {
+    return;
+  }
+  const needsIend = view.byteLength - offset < pngEnd.byteLength;
+  if (needsIend && framesWithData !== frames) {
+    return;
+  }
+  return completePreview(bytes, offset, pngEnd);
 }
 
 function gifPaletteBytes(packed: number): number {
@@ -83,7 +133,7 @@ function gifPaletteBytes(packed: number): number {
 }
 
 // Both image data and extension data use zero-terminated lists of sub-blocks.
-function skipGifSubBlocks(view: DataView, offset: number): number {
+function skipGifSubBlocks(view: DataView, offset: number): number | undefined {
   while (offset < view.byteLength) {
     const length = view.getUint8(offset++);
     if (length === 0) {
@@ -91,28 +141,33 @@ function skipGifSubBlocks(view: DataView, offset: number): number {
     }
     offset += length;
   }
-  return view.byteLength;
 }
 
-function gifFits(view: DataView): boolean {
+function prepareGifPreview(bytes: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> | undefined {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (view.byteLength < 13 || (!matches(view, 0, 'GIF87a') && !matches(view, 0, 'GIF89a'))) {
-    return false;
+    return;
   }
   const width = view.getUint16(6, true);
   const height = view.getUint16(8, true);
   let offset = 13 + gifPaletteBytes(view.getUint8(10));
   let frames = 0;
   while (offset < view.byteLength) {
-    const marker = view.getUint8(offset++);
-    if (marker === 0x3b) {
-      return frames > 0;
+    const marker = view.getUint8(offset);
+    if (marker === gifTrailer) {
+      break;
     }
+    offset++;
     if (marker === 0x21) {
-      offset = skipGifSubBlocks(view, offset + 1);
+      const end = skipGifSubBlocks(view, offset + 1);
+      if (end === undefined) {
+        return;
+      }
+      offset = end;
       continue;
     }
     if (marker !== 0x2c || offset + 9 > view.byteLength) {
-      return false;
+      return;
     }
     const x = view.getUint16(offset, true);
     const y = view.getUint16(offset + 2, true);
@@ -126,11 +181,17 @@ function gifFits(view: DataView): boolean {
       x + frameWidth > width ||
       y + frameHeight > height
     ) {
-      return false;
+      return;
     }
-    offset = skipGifSubBlocks(view, offset + 10 + gifPaletteBytes(view.getUint8(offset + 8)));
+    const end = skipGifSubBlocks(view, offset + 10 + gifPaletteBytes(view.getUint8(offset + 8)));
+    if (end === undefined) {
+      return;
+    }
+    offset = end;
   }
-  return false;
+  if (frames > 0) {
+    return completePreview(bytes, offset, gifEnd);
+  }
 }
 
 const bmpInfoHeaderSizes = new Set([40, 52, 56, 64, 108, 124]);
@@ -290,10 +351,10 @@ function keepImageIf(fits: (view: DataView) => boolean): PreparePreview {
 }
 
 export const rasterPreviewPreparers: ReadonlyMap<string, PreparePreview> = new Map([
-  ['image/apng', keepImageIf(pngFits)],
+  ['image/apng', preparePngPreview],
   ['image/bmp', keepImageIf(bmpFits)],
-  ['image/gif', keepImageIf(gifFits)],
+  ['image/gif', prepareGifPreview],
   ['image/jpeg', prepareJpegPreview],
-  ['image/png', keepImageIf(pngFits)],
+  ['image/png', preparePngPreview],
   ['image/webp', keepImageIf(webpFits)],
 ]);
