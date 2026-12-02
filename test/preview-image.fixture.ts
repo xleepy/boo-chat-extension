@@ -1,6 +1,7 @@
 import { watchPreviewSites } from '@/entities/preview-site';
 import type { PreviewSitePurpose } from '@/entities/preview-site';
 import { defaults } from '@/entities/settings';
+import type { Settings } from '@/entities/settings';
 import { MessagePreviews } from '@/features/link-previews';
 import { createLocaleStore } from '@/shared/i18n';
 import { ChatRows } from '@/widgets/chat-messages';
@@ -328,6 +329,36 @@ function makeAnchor(url: string): HTMLAnchorElement {
   return anchor;
 }
 
+/**
+ * Runs `check` against a chat on the page: an empty `<main>` root under the extension's chat
+ * styles, with ChatRows mounted on it and `fetch` in place of `window.fetch`. ChatRows renders
+ * rows with `settings` once `check` calls `rows.invalidate()` or `rows.enqueue()`. Afterwards,
+ * even when `check` throws, unmounts the rows, restores `window.fetch`, and removes the root
+ * and the styles.
+ */
+async function withChat(
+  { settings = defaults, fetch }: { settings?: Settings; fetch: typeof window.fetch },
+  check: (chat: { root: HTMLElement; rows: ChatRows }) => Promise<void>,
+): Promise<void> {
+  const root = document.createElement('main');
+  const style = document.createElement('style');
+  style.textContent = chatStyles;
+  document.body.append(root);
+  document.head.append(style);
+  const rows = new ChatRows(createLocaleStore('en'), () => ({ settings, emotes: new Map() }));
+  const originalFetch = window.fetch;
+  window.fetch = fetch;
+  try {
+    rows.mount(root);
+    await check({ root, rows });
+  } finally {
+    rows.mount(undefined);
+    window.fetch = originalFetch;
+    root.remove();
+    style.remove();
+  }
+}
+
 async function checkPinnedLinks(): Promise<void> {
   const urls = ['https://example.test/channel', 'https://example.test/image.jpg'];
   function messageRow(className: string): HTMLElement {
@@ -345,22 +376,14 @@ async function checkPinnedLinks(): Promise<void> {
   pinnedCard.className = 'pinned-chat__highlight-card';
   pinnedCard.append(messageRow('chat-line__message'));
   const chatRow = messageRow('chat-line__message');
-  const root = document.createElement('main');
-  root.append(pinnedRow, pinnedCard, chatRow);
-  document.body.append(root);
 
-  const rows = new ChatRows(createLocaleStore('en'), () => ({
-    settings: defaults,
-    emotes: new Map(),
-  }));
-  const originalFetch = window.fetch;
   const requests: (string | undefined)[] = [];
-  window.fetch = async (_input, options) => {
+  const serveJpegHeaders: typeof window.fetch = async (_input, options) => {
     requests.push(options?.method);
     return new Response(null, { headers: { 'Content-Type': 'image/jpeg' } });
   };
-  rows.mount(root);
-  try {
+  await withChat({ fetch: serveJpegHeaders }, async ({ root, rows }) => {
+    root.append(pinnedRow, pinnedCard, chatRow);
     rows.updatePreviewSites('headers', new Set(['https://example.test']));
     rows.invalidate();
     await waitFor(
@@ -382,11 +405,7 @@ async function checkPinnedLinks(): Promise<void> {
       requests.join(' ') === 'HEAD HEAD',
       'Only the ordinary chat row should request preview headers',
     );
-  } finally {
-    rows.mount(undefined);
-    window.fetch = originalFetch;
-    root.remove();
-  }
+  });
 }
 
 async function installPreviewStorage(origin: string): Promise<Record<string, unknown>> {
@@ -784,31 +803,13 @@ async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> 
   const savedUrl = 'https://i.giphy.com/BooSave.webp';
   const autoUrl = 'https://i.giphy.com/BooAuto.webp';
 
-  const root = document.createElement('main');
   const scroll = document.createElement('div');
   scroll.style.cssText = 'height: 100px; overflow: auto; overflow-anchor: none';
   once.row.style.minHeight = '250px';
   scroll.append(once.row);
-  root.append(scroll, saved.row, ordinary.row);
-  document.body.append(root);
-  const style = document.createElement('style');
-  style.textContent = chatStyles;
-  document.head.append(style);
-  window.scrollTo(0, 0);
 
-  const rows = new ChatRows(createLocaleStore('en'), () => ({
-    settings: defaults,
-    emotes: new Map(),
-  }));
-  rows.mount(root);
-  let savedSites: ReadonlySet<string> = new Set();
-  const unwatch = watchPreviewSites('image', (sites) => {
-    savedSites = sites;
-    rows.updatePreviewSites('image', sites);
-  });
-  const originalFetch = window.fetch;
   const requests: string[] = [];
-  window.fetch = async (input, options) => {
+  const serveWebp: typeof window.fetch = async (input, options) => {
     requests.push(options?.method + ' ' + String(input));
     return new Response(webp, { headers: { 'Content-Type': 'image/webp' } });
   };
@@ -817,93 +818,101 @@ async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> 
     row.querySelector<HTMLButtonElement>('[data-tcl-action="once"]');
   const image = (row: HTMLElement) =>
     row.querySelector<HTMLImageElement>('.tcl-preview-picture img');
-  try {
-    rows.invalidate();
-    await waitFor(
-      () => banner(once.row) && banner(saved.row),
-      'Offer visible recognized image links',
-    );
-    const replacementLink = makeAnchor(once.link.href);
-    once.body.replaceChildren(replacementLink);
-    rows.enqueue(once.row);
-    await waitFor(
-      () => primary(once.row),
-      'Keep the first preview offer when Twitch replaces its link',
-    );
-    expect(requests.length === 0, 'A local offer makes no preview request before consent');
+  await withChat({ fetch: serveWebp }, async ({ root, rows }) => {
+    root.append(scroll, saved.row, ordinary.row);
+    window.scrollTo(0, 0);
+    let savedSites: ReadonlySet<string> = new Set();
+    const unwatch = watchPreviewSites('image', (sites) => {
+      savedSites = sites;
+      rows.updatePreviewSites('image', sites);
+    });
+    try {
+      rows.invalidate();
+      await waitFor(
+        () => banner(once.row) && banner(saved.row),
+        'Offer visible recognized image links',
+      );
+      const replacementLink = makeAnchor(once.link.href);
+      once.body.replaceChildren(replacementLink);
+      rows.enqueue(once.row);
+      await waitFor(
+        () => primary(once.row),
+        'Keep the first preview offer when Twitch replaces its link',
+      );
+      expect(requests.length === 0, 'A local offer makes no preview request before consent');
 
-    const onceButton = primary(once.row);
-    expect(onceButton, 'Offer a one-time preview');
-    onceButton.focus({ preventScroll: true });
-    scroll.scrollTop =
-      replacementLink.getBoundingClientRect().bottom - scroll.getBoundingClientRect().top + 1;
-    expect(
-      replacementLink.getBoundingClientRect().bottom < scroll.getBoundingClientRect().top &&
-        onceButton.getBoundingClientRect().top >= scroll.getBoundingClientRect().top,
-      'Leave the offer visible with the original link clipped',
-    );
-    result.dataset.previewConsent = 'banner-once';
-    await waitFor(() => image(once.row)?.naturalWidth === 4, 'Load once without scrolling back');
-    expect(!savedSites.has(discordOrigin), 'A one-time action grants no site permission');
-    expect(
-      !banner(once.row) && once.row.contains(document.activeElement),
-      'Move focus to the ready preview',
-    );
+      const onceButton = primary(once.row);
+      expect(onceButton, 'Offer a one-time preview');
+      onceButton.focus({ preventScroll: true });
+      scroll.scrollTop =
+        replacementLink.getBoundingClientRect().bottom - scroll.getBoundingClientRect().top + 1;
+      expect(
+        replacementLink.getBoundingClientRect().bottom < scroll.getBoundingClientRect().top &&
+          onceButton.getBoundingClientRect().top >= scroll.getBoundingClientRect().top,
+        'Leave the offer visible with the original link clipped',
+      );
+      result.dataset.previewConsent = 'banner-once';
+      await waitFor(() => image(once.row)?.naturalWidth === 4, 'Load once without scrolling back');
+      expect(!savedSites.has(discordOrigin), 'A one-time action grants no site permission');
+      expect(
+        !banner(once.row) && once.row.contains(document.activeElement),
+        'Move focus to the ready preview',
+      );
 
-    once.row.remove();
-    rows.releaseRemoved(once.row);
-    root.append(later.row);
-    rows.enqueue(later.row);
-    await waitFor(
-      () => primary(later.row),
-      'Offer a one-time preview on a new image from the same unapproved site',
-    );
-    expect(requests.join('\n') === 'GET ' + onceUrl, 'Request only the selected image');
-    const laterButton = primary(later.row);
-    expect(laterButton, 'Keep the one-time action available for the new image');
-    laterButton.focus({ preventScroll: true });
-    result.dataset.previewConsent = 'banner-later';
-    await waitFor(
-      () => image(later.row)?.naturalWidth === 4,
-      'Load the new Discord image on demand',
-    );
+      once.row.remove();
+      rows.releaseRemoved(once.row);
+      root.append(later.row);
+      rows.enqueue(later.row);
+      await waitFor(
+        () => primary(later.row),
+        'Offer a one-time preview on a new image from the same unapproved site',
+      );
+      expect(requests.join('\n') === 'GET ' + onceUrl, 'Request only the selected image');
+      const laterButton = primary(later.row);
+      expect(laterButton, 'Keep the one-time action available for the new image');
+      laterButton.focus({ preventScroll: true });
+      result.dataset.previewConsent = 'banner-later';
+      await waitFor(
+        () => image(later.row)?.naturalWidth === 4,
+        'Load the new Discord image on demand',
+      );
 
-    saved.row.querySelector<HTMLButtonElement>('.tcl-preview-more')?.click();
-    const remember = saved.row.querySelector<HTMLButtonElement>('[data-tcl-action="remember"]');
-    expect(
-      remember?.textContent === 'Always show from i.giphy.com',
-      'Disclose the real image host',
-    );
-    remember.focus({ preventScroll: true });
-    result.dataset.previewConsent = 'banner-remember';
-    await waitFor(
-      () => image(saved.row)?.naturalWidth === 4,
-      'Load the selected preview after saving',
-    );
-    expect(
-      savedSites.has('https://i.giphy.com') && !savedSites.has('https://giphy.com'),
-      'Save the resolved image origin',
-    );
-    root.append(nextSaved.row);
-    rows.enqueue(nextSaved.row);
-    await waitFor(
-      () => image(nextSaved.row)?.naturalWidth === 4,
-      'Load a later visible image automatically',
-    );
-    expect(
-      requests.join('\n') ===
-        [onceUrl, laterUrl, savedUrl, autoUrl].map((url) => 'GET ' + url).join('\n'),
-      'Keep automatic and manual previews free of redundant requests',
-    );
-    expect(!banner(ordinary.row), 'Leave ordinary links without a preview offer');
-    expect(!banner(saved.row) && !banner(nextSaved.row), 'Leave only previews after authorization');
-  } finally {
-    window.fetch = originalFetch;
-    unwatch();
-    rows.mount(undefined);
-    root.remove();
-    style.remove();
-  }
+      saved.row.querySelector<HTMLButtonElement>('.tcl-preview-more')?.click();
+      const remember = saved.row.querySelector<HTMLButtonElement>('[data-tcl-action="remember"]');
+      expect(
+        remember?.textContent === 'Always show from i.giphy.com',
+        'Disclose the real image host',
+      );
+      remember.focus({ preventScroll: true });
+      result.dataset.previewConsent = 'banner-remember';
+      await waitFor(
+        () => image(saved.row)?.naturalWidth === 4,
+        'Load the selected preview after saving',
+      );
+      expect(
+        savedSites.has('https://i.giphy.com') && !savedSites.has('https://giphy.com'),
+        'Save the resolved image origin',
+      );
+      root.append(nextSaved.row);
+      rows.enqueue(nextSaved.row);
+      await waitFor(
+        () => image(nextSaved.row)?.naturalWidth === 4,
+        'Load a later visible image automatically',
+      );
+      expect(
+        requests.join('\n') ===
+          [onceUrl, laterUrl, savedUrl, autoUrl].map((url) => 'GET ' + url).join('\n'),
+        'Keep automatic and manual previews free of redundant requests',
+      );
+      expect(!banner(ordinary.row), 'Leave ordinary links without a preview offer');
+      expect(
+        !banner(saved.row) && !banner(nextSaved.row),
+        'Leave only previews after authorization',
+      );
+    } finally {
+      unwatch();
+    }
+  });
 }
 
 async function nextFrames(count: number): Promise<void> {
@@ -976,23 +985,11 @@ async function checkOffscreenPreviews(mediaMode: 'both' | 'preview'): Promise<vo
   const scroll = document.createElement('div');
   scroll.style.cssText = 'height: 200px; overflow: auto; overflow-anchor: none';
   scroll.append(tall.row, spacer(), wide.row, spacer());
-  const root = document.createElement('main');
-  root.style.cssText = 'position: fixed; inset: 0 auto auto 0; width: 300px';
-  root.append(scroll);
-  document.body.append(root);
-  const style = document.createElement('style');
-  style.textContent = chatStyles;
-  document.head.append(style);
 
-  const rows = new ChatRows(createLocaleStore('en'), () => ({
-    settings: { ...defaults, mediaMode },
-    emotes: new Map(),
-  }));
   const requests: string[] = [];
   const cancelled: string[] = [];
   let holdsRequests = false;
-  const originalFetch = window.fetch;
-  window.fetch = async (input, options) => {
+  const serveImages: typeof window.fetch = async (input, options) => {
     const url = String(input);
     requests.push(url);
     if (holdsRequests) {
@@ -1021,9 +1018,11 @@ async function checkOffscreenPreviews(mediaMode: 'both' | 'preview'): Promise<vo
       element.getBoundingClientRect().top - scroll.getBoundingClientRect().top - offset;
   };
   const label = ' in ' + mediaMode + ' mode';
+  const settings = { ...defaults, mediaMode };
 
-  rows.mount(root);
-  try {
+  await withChat({ settings, fetch: serveImages }, async ({ root, rows }) => {
+    root.style.cssText = 'position: fixed; inset: 0 auto auto 0; width: 300px';
+    root.append(scroll);
     rows.updatePreviewSites('image', new Set([origin]));
     rows.invalidate();
     for (const { row, link, naturalWidth } of [
@@ -1107,13 +1106,9 @@ async function checkOffscreenPreviews(mediaMode: 'both' | 'preview'): Promise<vo
       () => image(late.row)?.naturalWidth === 4,
       'Request a cancelled preview again when it returns' + label,
     );
-  } finally {
-    rows.mount(undefined);
-    window.fetch = originalFetch;
+  }).finally(() => {
     URL.revokeObjectURL = originalRevoke;
-    root.remove();
-    style.remove();
-  }
+  });
 }
 
 async function showAnimationPreviews(): Promise<void> {
