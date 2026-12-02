@@ -167,6 +167,38 @@ async function confirmFixtureActions({ send, evaluate }, { dataKey, steps }) {
   await checkRenderedFixtureOutput({ evaluate });
 }
 
+async function checkAnimationPlayback({ send, evaluate }) {
+  const images =
+    await evaluate(`Array.from(document.querySelectorAll('img[data-animation-sample]'), (image) => {
+    const { x, y, width, height } = image.getBoundingClientRect();
+    return { label: image.dataset.animationSample, clip: { x, y, width, height, scale: 1 } };
+  })`);
+  assert.equal(images.length, 4, 'Chrome should display two originals and two repaired previews.');
+  const frames = new Map(images.map(({ label }) => [label, new Set()]));
+  const deadline = Date.now() + 2_500;
+  while (Date.now() < deadline && [...frames.values()].some((seen) => seen.size < 2)) {
+    for (const { label, clip } of images) {
+      const seen = frames.get(label);
+      if (seen.size < 2) {
+        const { data } = await send('Page.captureScreenshot', { format: 'png', clip });
+        seen.add(data);
+      }
+    }
+    await delay(25);
+  }
+
+  for (const type of ['image/apng', 'image/gif']) {
+    const original = frames.get(type + ' original');
+    const repaired = frames.get(type + ' repaired');
+    assert.equal(original.size, 2, 'Chrome should paint both original frames for ' + type);
+    assert.deepEqual(
+      repaired,
+      original,
+      'Chrome should paint the same two repaired frames for ' + type,
+    );
+  }
+}
+
 async function checkRecentEmoteHistory({ send, evaluate }) {
   const deadline = Date.now() + 4_000;
   while (!(await evaluate('Boolean(globalThis.recentEmotesFixture)'))) {
@@ -252,8 +284,8 @@ testInBrowser(
   'image previews validate raster metadata, animation limits, and separate link permissions',
   'preview-image.fixture.ts',
   (launch) =>
-    withChromeInput(launch, (input) =>
-      confirmFixtureActions(input, {
+    withChromeInput(launch, async (input) => {
+      await confirmFixtureActions(input, {
         dataKey: 'previewConsent',
         steps: [
           'invalid-site',
@@ -266,8 +298,9 @@ testInBrowser(
           'banner-later',
           'banner-remember',
         ],
-      }),
-    ),
+      });
+      await checkAnimationPlayback(input);
+    }),
 );
 testInBrowser(
   'the emote picker preserves paging, search, focus and Twitch load state',

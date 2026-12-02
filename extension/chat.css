@@ -89,13 +89,15 @@
   max-width: min(var(--tcl-image-width, 200px), 100%);
   border-radius: 5px;
 }
-.tcl-preview img {
+/* The placeholder canvas has the image's intrinsic size, so the same rules give the same box. */
+.tcl-preview img, .tcl-preview-placeholder {
   display: block;
   max-width: 100%;
   max-height: var(--tcl-image-height, 200px);
   height: auto;
   border-radius: 5px;
 }
+.tcl-preview-placeholder { background: var(--tcl-preview-base); }
 .tcl-preview-blur .tcl-preview:not(:hover, :focus-within) .tcl-preview-picture { overflow: hidden; }
 .tcl-preview-blur .tcl-preview:not(:hover, :focus-within) img { filter: blur(13px); }
 .tcl-preview-zoom .tcl-preview:is(:hover, :focus-within) img {

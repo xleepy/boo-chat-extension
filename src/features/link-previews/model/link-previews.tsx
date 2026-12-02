@@ -6,9 +6,12 @@ import { I18nProvider } from '@/shared/ui/i18n';
 import { changePreviewSite } from '@/entities/preview-site';
 import type { PreviewSitePurpose } from '@/entities/preview-site';
 import { LinkPreviewView } from '../ui/link-preview-view';
-import type { PreviewAction, PreviewPhase } from '../ui/link-preview-view';
+import type { PreviewAction, PreviewPhase, PreviewSize } from '../ui/link-preview-view';
 import { fetchPreviewImage, hasPreviewHeaders } from '../api/preview-image';
 import { maxPreviewPixels } from '../api/raster-budget';
+import { runPreviewTask } from './preview-queue';
+import { watchPreviewZone } from './preview-zone';
+import type { PreviewZone } from './preview-zone';
 
 const timeoutMs = 8_000;
 
@@ -39,16 +42,18 @@ interface LoadingPreview {
   decoding?: { decoder: HTMLImageElement; objectUrl: string };
 }
 
-type PreviewResult = { kind: 'consent' } | { kind: 'ready'; objectUrl: string };
+type PreviewResult = { kind: 'consent' } | { kind: 'ready'; objectUrl: string; size: PreviewSize };
 type PreviewState = { kind: 'idle' } | LoadingPreview | PreviewResult | { kind: 'failed' };
 
 class LinkPreview {
   private readonly purpose: 'image' | 'link';
   private placement?: PreviewPlacement;
   private view?: { element: HTMLSpanElement; root: Root };
-  private observer?: IntersectionObserver;
+  private watching?: { target: Element; stop: () => void };
   private task?: PreviewTask;
   private state: PreviewState = { kind: 'idle' };
+  // The size of the last shown image. A released preview keeps this space until the image returns.
+  private size?: PreviewSize;
   private once = false;
   private saving?: 'pending' | 'unconfirmed';
 
@@ -69,31 +74,24 @@ class LinkPreview {
   }
 
   mount(placement: PreviewPlacement): void {
-    if (this.placement?.anchor !== placement.anchor) {
-      this.observer?.disconnect();
-      this.observer = undefined;
-    }
     this.placement = placement;
     this.sync();
   }
 
   sync(): void {
-    const placement = this.placement;
-    if (!placement) {
+    if (!this.placement) {
       return;
     }
 
     const task = this.allowedTask();
     if (task !== this.task) {
+      // The user's choice loads the image at once, even when its link has scrolled away.
+      const isChosen = task === 'image' && (this.once || this.saving === 'pending');
       this.reset();
       this.task = task;
-    }
-    if (task && !this.observer && this.state.kind === 'idle') {
-      if (task === 'image' && (this.once || this.saving === 'pending')) {
+      if (isChosen) {
         this.saving = undefined;
         void this.load(task, 'selection');
-      } else {
-        this.observeVisibility(placement.anchor, task);
       }
     }
     this.refresh();
@@ -123,27 +121,57 @@ class LinkPreview {
     }
   }
 
-  private observeVisibility(anchor: HTMLAnchorElement, task: PreviewTask): void {
-    const observer = new IntersectionObserver((entries) => {
-      if (this.observer !== observer || !anchor.isConnected) {
-        return;
-      }
-      const isVisible = entries.some((entry) => entry.isIntersecting);
-      if (!isVisible || this.allowedTask() !== task) {
-        return;
-      }
+  private readonly changeZone = (zone: PreviewZone): void => {
+    const { state, task } = this;
+    if (!this.placement?.anchor.isConnected || this.allowedTask() !== task) {
+      return;
+    }
 
-      observer.disconnect();
-      this.observer = undefined;
-      if (task === 'offer') {
-        this.state = { kind: 'consent' };
-        this.refresh();
-      } else {
-        void this.load(task, 'visibility');
-      }
-    });
-    this.observer = observer;
-    observer.observe(anchor);
+    if (zone === 'away') {
+      this.release();
+      return;
+    }
+    if (state.kind !== 'idle' || !task) {
+      return;
+    }
+    if (task === 'offer') {
+      this.state = { kind: 'consent' };
+      this.refresh();
+    } else {
+      void this.load(task, 'visibility');
+    }
+  };
+
+  // Frees the image and cancels a pending request. The image's space stays reserved.
+  private release(): void {
+    const { kind } = this.state;
+    if (kind !== 'ready' && kind !== 'loading') {
+      return;
+    }
+    const size = this.size;
+    this.reset();
+    this.size = size;
+    this.refresh();
+  }
+
+  // Watches `target` while a zone change can load, release, or restore the preview, and stops
+  // otherwise. A new target reports its zone again. Pass nothing to stop.
+  private watch(target?: Element): void {
+    const { kind } = this.state;
+    const needsZone =
+      kind === 'loading' || kind === 'ready' || (kind === 'idle' && this.task !== undefined);
+    let next: Element | undefined;
+    if (needsZone) {
+      next = target;
+    }
+    if (this.watching?.target === next) {
+      return;
+    }
+    this.watching?.stop();
+    this.watching = undefined;
+    if (next) {
+      this.watching = { target: next, stop: watchPreviewZone(next, this.changeZone) };
+    }
   }
 
   private refresh(): void {
@@ -152,16 +180,18 @@ class LinkPreview {
       return;
     }
     const { anchor, changes, mode } = placement;
+    const size = this.size;
     const isSelectedLoading = state.kind === 'loading' && state.trigger === 'selection';
-    if (state.kind !== 'ready' && state.kind !== 'consent' && !isSelectedLoading) {
+    if (!size && state.kind !== 'consent' && !isSelectedLoading) {
       const view = this.view;
       const hadFocus = view?.element.contains(document.activeElement);
       view?.root.render(null);
       view?.element.remove();
       changes.setHidden(anchor, false);
       if (hadFocus) {
-        anchor.focus();
+        anchor.focus({ preventScroll: true });
       }
+      this.watch(anchor);
       return;
     }
 
@@ -169,8 +199,10 @@ class LinkPreview {
     let imageUrl: string | undefined;
     let statusKey: MessageKey | undefined;
     if (state.kind === 'ready') {
-      phase = 'ready';
       imageUrl = state.objectUrl;
+    }
+    if (size) {
+      phase = 'ready';
     } else if (isSelectedLoading) {
       phase = 'loading';
     } else if (this.saving === 'pending') {
@@ -189,7 +221,7 @@ class LinkPreview {
     if (element.previousSibling !== anchor) {
       changes.insertAfter(anchor, element);
     }
-    const replacesSource = mode === 'preview' && state.kind === 'ready';
+    const replacesSource = mode === 'preview' && size !== undefined;
     const content = (
       <I18nProvider store={this.locale} languageRoot={element}>
         <LinkPreviewView
@@ -200,6 +232,7 @@ class LinkPreview {
           targetHost={this.source.target.host}
           requestHost={this.requestUrl.host}
           imageUrl={imageUrl}
+          imageSize={size}
           showDestination={replacesSource}
           onChoose={this.choose}
         />
@@ -217,6 +250,7 @@ class LinkPreview {
       root.render(content);
     }
     changes.setHidden(anchor, replacesSource);
+    this.watch(element);
   }
 
   private readonly choose = (action: PreviewAction, event: MouseEvent): void => {
@@ -265,9 +299,19 @@ class LinkPreview {
       this.state = { kind: 'failed' };
       this.refresh();
     };
-    pending.deadline = window.setTimeout(fail, timeoutMs);
+    // Image downloads wait for a free slot. The time limit starts with the request.
+    const read = () => {
+      pending.deadline = window.setTimeout(fail, timeoutMs);
+      return this.readPreview(request, pending);
+    };
     try {
-      const result = await this.readPreview(request, pending);
+      let result: PreviewResult | undefined;
+      if (request === 'image') {
+        const isUrgent = trigger === 'selection';
+        result = await runPreviewTask(pending.controller.signal, read, isUrgent);
+      } else {
+        result = await read();
+      }
       if (this.state !== pending) {
         return;
       }
@@ -278,7 +322,11 @@ class LinkPreview {
       const stillAllowed = this.allowedTask() === request;
       if (!stillAllowed || !this.placement?.anchor.isConnected) {
         this.reset();
+        this.refresh();
         return;
+      }
+      if (result.kind === 'ready') {
+        this.size = result.size;
       }
       this.state = result;
       this.refresh();
@@ -310,17 +358,20 @@ class LinkPreview {
     pending.decoding = { decoder, objectUrl };
     decoder.src = objectUrl;
     await decoder.decode();
-    const pixels = decoder.naturalWidth * decoder.naturalHeight;
+    const size = { width: decoder.naturalWidth, height: decoder.naturalHeight };
+    const pixels = size.width * size.height;
     if (pixels === 0 || pixels > maxPreviewPixels) {
       return;
     }
     decoder.removeAttribute('src');
-    return { kind: 'ready', objectUrl };
+    return { kind: 'ready', objectUrl, size };
   }
 
+  // Cancels the preview and forgets the image size. Stops watching the zone too, so the next
+  // watch reports the current zone again.
   private reset(): void {
-    this.observer?.disconnect();
-    this.observer = undefined;
+    this.watch();
+    this.size = undefined;
     const state = this.state;
     this.state = { kind: 'idle' };
     if (state.kind === 'loading') {

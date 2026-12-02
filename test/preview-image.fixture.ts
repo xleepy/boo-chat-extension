@@ -1,11 +1,14 @@
 import { watchPreviewSites } from '@/entities/preview-site';
 import type { PreviewSitePurpose } from '@/entities/preview-site';
 import { defaults } from '@/entities/settings';
+import type { Settings } from '@/entities/settings';
 import { MessagePreviews } from '@/features/link-previews';
 import { createLocaleStore } from '@/shared/i18n';
 import { ChatRows } from '@/widgets/chat-messages';
 import chatStyles from '../extension/chat.css';
+import { fetchPreviewImage } from '../src/features/link-previews/api/preview-image';
 import { rasterPreviewPreparers } from '../src/features/link-previews/api/raster-metadata';
+import { runPreviewTask } from '../src/features/link-previews/model/preview-queue';
 import {
   MessageChanges,
   MessageRenderer,
@@ -23,14 +26,20 @@ const samples = {
     'UklGRg4BAABXRUJQVlA4WAoAAAACAAAAAwAAAwAAQU5JTQYAAAD/////AABBTk1GcAAAAAAAAAAAAAMAAAMAAPQBAAJWUDggWAAAAPABAJ0BKgQABAACADQlsALsLQzBsACyCAD+3h1vzRY/3/dbZLegE5jtnkSoq//lyf9j/+bpeTv5opgQzJ///nFX5X/GBb/k3//5Gn/RgX5//1N/86gkgABBTk1GagAAAAAAAAEAAAMAAAEAAPQBAABWUDggUgAAAHQCAJ0BKgQAAgAAADQlqAJ0RwBkgH6AAt2suogA/k3f6/w9ddR3Cr8I7Zl80/9Rp/2MtVB///3Gf//I0/7GWqg//58S718ymfNTm+MMpioAAAA=',
 };
 
+const animationSamples = [
+  { type: 'image/apng', terminatorLength: 12 },
+  { type: 'image/gif', terminatorLength: 1 },
+] as const;
+
 function readBytes(base64: string): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(atob(base64), (byte) => byte.charCodeAt(0));
 }
 
-function canvasImage(type: string): Uint8Array<ArrayBuffer> {
+function canvasImage(type: string, width = 4, height = 4): Uint8Array<ArrayBuffer> {
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 4;
-  canvas.getContext('2d')?.fillRect(0, 0, 4, 4);
+  canvas.width = width;
+  canvas.height = height;
+  canvas.getContext('2d')?.fillRect(0, 0, width, height);
   const [metadata, data] = canvas.toDataURL(type).split(',', 2);
   expect(metadata === 'data:' + type + ';base64', 'Canvas could not create ' + type);
   return readBytes(data);
@@ -132,12 +141,103 @@ function checkApngFrameBudget(): void {
     { frames: 512, defaultImage: 'poster', accepted: false },
   ] as const;
   for (const { frames, defaultImage, accepted } of cases) {
-    const preview = preparePreview('image/apng', animatedPng(frames, defaultImage));
+    const bytes = animatedPng(frames, defaultImage);
+    for (const input of [bytes, bytes.subarray(0, -12)]) {
+      expect(
+        Boolean(preparePreview('image/apng', input)) === accepted,
+        'APNG frame budget for ' + frames + ' and ' + defaultImage,
+      );
+    }
+  }
+
+  for (const frames of [4, 5]) {
+    const bytes = animatedPng(frames, 'first-frame').subarray(0, -12);
+    const header = new DataView(bytes.buffer);
+    header.setUint32(16, 4000);
+    header.setUint32(20, 4000);
     expect(
-      Boolean(preview) === accepted,
-      'APNG frame budget for ' + frames + ' and ' + defaultImage,
+      Boolean(preparePreview('image/apng', bytes)) === (frames === 4),
+      'Limit the total canvas pixels of APNG frames to 64 million',
     );
   }
+}
+
+function checkGifFrameBudget(): void {
+  const gif = readBytes(samples['image/gif']);
+  const offsets = Array.from(gif.keys()).filter(
+    (offset) => gif[offset] === 0x21 && gif[offset + 1] === 0xf9 && gif[offset + 2] === 4,
+  );
+  expect(offsets.length === 2, 'The fixture has one graphic control extension per frame');
+  const secondFrameStart = offsets[1];
+  const prefix = gif.subarray(0, secondFrameStart);
+  const frame = gif.subarray(secondFrameStart, -1);
+  for (const frames of [512, 513]) {
+    const input = joinBytes([prefix, ...Array.from({ length: frames - 1 }, () => frame)]);
+    expect(
+      Boolean(preparePreview('image/gif', input)) === (frames === 512),
+      'Limit GIFs without a trailer to 512 frames',
+    );
+  }
+}
+
+function checkPreviewTerminators(png: Uint8Array<ArrayBuffer>): void {
+  for (const [type, bytes] of [
+    ['image/png', png],
+    ...animationSamples.map(({ type }) => [type, readBytes(samples[type])] as const),
+  ] as const) {
+    const withTrailingData = joinBytes([bytes, new Uint8Array(4)]);
+    expect(
+      preparePreview(type, withTrailingData) === withTrailingData,
+      'Accept bytes after the image terminator for ' + type,
+    );
+  }
+
+  const pngWithoutIend = png.subarray(0, -12);
+  const textChunk = pngChunk('tEXt', new TextEncoder().encode('Title\0Example'));
+  const pngWithPartialText = joinBytes([pngWithoutIend, textChunk.subarray(0, -1)]);
+  expect(
+    preparePreview('image/png', pngWithPartialText) === pngWithPartialText,
+    'Delegate chunks after the first static IDAT to Chrome',
+  );
+
+  for (const { type, terminatorLength } of animationSamples) {
+    const bytes = readBytes(samples[type]);
+    for (const missing of new Set([1, terminatorLength])) {
+      const restored = preparePreview(type, bytes.subarray(0, -missing));
+      expect(
+        restored?.length === bytes.length && restored.every((byte, index) => byte === bytes[index]),
+        'Restore the missing terminator bytes for ' + type,
+      );
+    }
+    expect(
+      !preparePreview(type, bytes.subarray(0, -terminatorLength - 1)),
+      'Reject a truncation inside the final data block for ' + type,
+    );
+  }
+
+  const maxBytes = 5 * 1024 * 1024;
+  const apng = readBytes(samples['image/apng']).subarray(0, -12);
+  const fdAT = new TextEncoder().encode('fdAT');
+  const lastFrameData = apng.findIndex((_, offset) =>
+    fdAT.every((byte, index) => byte === apng[offset + index]),
+  );
+  expect(lastFrameData > 4, 'The fixture has a separate data chunk for the final frame');
+  expect(
+    !preparePreview('image/apng', apng.subarray(0, lastFrameData - 4)),
+    'Require frame data before restoring IEND after a frame control chunk',
+  );
+
+  // The padding chunk and the restored IEND each add 12 bytes of framing.
+  const padding = pngChunk('npAd', new Uint8Array(maxBytes - apng.length - 24));
+  expect(
+    preparePreview('image/apng', joinBytes([apng, padding]))?.byteLength === maxBytes,
+    'Allow a restored preview of exactly 5 MiB',
+  );
+  // A complete, empty ancillary chunk pushes the result over the byte limit.
+  expect(
+    !preparePreview('image/apng', joinBytes([apng, padding, pngChunk('npAd', new Uint8Array())])),
+    'Count the restored terminator toward the 5 MiB limit',
+  );
 }
 
 function jpegAppSegment(marker: number, contents: string): Uint8Array<ArrayBuffer> {
@@ -229,6 +329,36 @@ function makeAnchor(url: string): HTMLAnchorElement {
   return anchor;
 }
 
+/**
+ * Runs `check` against a chat on the page: an empty `<main>` root under the extension's chat
+ * styles, with ChatRows mounted on it and `fetch` in place of `window.fetch`. ChatRows renders
+ * rows with `settings` once `check` calls `rows.invalidate()` or `rows.enqueue()`. Afterwards,
+ * even when `check` throws, unmounts the rows, restores `window.fetch`, and removes the root
+ * and the styles.
+ */
+async function withChat(
+  { settings = defaults, fetch }: { settings?: Settings; fetch: typeof window.fetch },
+  check: (chat: { root: HTMLElement; rows: ChatRows }) => Promise<void>,
+): Promise<void> {
+  const root = document.createElement('main');
+  const style = document.createElement('style');
+  style.textContent = chatStyles;
+  document.body.append(root);
+  document.head.append(style);
+  const rows = new ChatRows(createLocaleStore('en'), () => ({ settings, emotes: new Map() }));
+  const originalFetch = window.fetch;
+  window.fetch = fetch;
+  try {
+    rows.mount(root);
+    await check({ root, rows });
+  } finally {
+    rows.mount(undefined);
+    window.fetch = originalFetch;
+    root.remove();
+    style.remove();
+  }
+}
+
 async function checkPinnedLinks(): Promise<void> {
   const urls = ['https://example.test/channel', 'https://example.test/image.jpg'];
   function messageRow(className: string): HTMLElement {
@@ -246,22 +376,14 @@ async function checkPinnedLinks(): Promise<void> {
   pinnedCard.className = 'pinned-chat__highlight-card';
   pinnedCard.append(messageRow('chat-line__message'));
   const chatRow = messageRow('chat-line__message');
-  const root = document.createElement('main');
-  root.append(pinnedRow, pinnedCard, chatRow);
-  document.body.append(root);
 
-  const rows = new ChatRows(createLocaleStore('en'), () => ({
-    settings: defaults,
-    emotes: new Map(),
-  }));
-  const originalFetch = window.fetch;
   const requests: (string | undefined)[] = [];
-  window.fetch = async (_input, options) => {
+  const serveJpegHeaders: typeof window.fetch = async (_input, options) => {
     requests.push(options?.method);
     return new Response(null, { headers: { 'Content-Type': 'image/jpeg' } });
   };
-  rows.mount(root);
-  try {
+  await withChat({ fetch: serveJpegHeaders }, async ({ root, rows }) => {
+    root.append(pinnedRow, pinnedCard, chatRow);
     rows.updatePreviewSites('headers', new Set(['https://example.test']));
     rows.invalidate();
     await waitFor(
@@ -283,11 +405,7 @@ async function checkPinnedLinks(): Promise<void> {
       requests.join(' ') === 'HEAD HEAD',
       'Only the ordinary chat row should request preview headers',
     );
-  } finally {
-    rows.mount(undefined);
-    window.fetch = originalFetch;
-    root.remove();
-  }
+  });
 }
 
 async function installPreviewStorage(origin: string): Promise<Record<string, unknown>> {
@@ -430,6 +548,9 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
     link.nextElementSibling?.querySelector<HTMLButtonElement>(`[data-tcl-action="${action}"]`);
   const imagePreview = (link: HTMLAnchorElement) =>
     link.nextElementSibling?.querySelector<HTMLImageElement>('.tcl-preview-picture img[src]');
+  // A released preview keeps its picture box with a placeholder instead of the image.
+  const keepsPreview = (link: HTMLAnchorElement) =>
+    link.nextElementSibling?.querySelector('.tcl-preview-picture > :is(img[src], canvas)');
   const showsOnlyLink = (link: HTMLElement) =>
     !link.nextElementSibling?.matches('.tcl-preview') && !link.matches('.tcl-source-hidden');
 
@@ -620,6 +741,10 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
     forgetButton.focus();
     result.dataset.previewConsent = 'forget';
     await waitFor(() => !sites.link.has(origin), 'Revoke the automatic link check permission');
+    expect(
+      keepsPreview(knownImageLink),
+      'Revoking link checks preserves the preview of the recognized image URL',
+    );
     imageLink.scrollIntoView({ block: 'center' });
     await waitFor(
       () => previewButton(imageLink, 'once')?.getAttribute('aria-disabled') === 'false',
@@ -630,10 +755,6 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
     expect(sites.link.has(savedLinkOrigin), 'Keep a different existing permission');
     expect(sites.image.has(origin), 'Keep the original image permission in storage');
     expect(!imageLink.classList.contains('tcl-source-hidden'), 'Restore the original link');
-    expect(
-      imagePreview(knownImageLink)?.naturalWidth === 4,
-      'Revoking link checks preserves the preview of the recognized image URL',
-    );
 
     const forgetHeaders = headerPermissionList?.querySelector('button');
     expect(forgetHeaders, 'Offer a button to revoke header checks');
@@ -642,7 +763,7 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
     await waitFor(() => !sites.headers.has(origin), 'Revoke header checks separately');
     expect(showsOnlyLink(imageLink), 'Remove the consent controls after revoking header checks');
     expect(document.activeElement === headerInput, 'Return focus to the site input');
-    expect(imagePreview(manualImageLink)?.naturalWidth === 4, 'Keep a one-time preview visible');
+    expect(keepsPreview(manualImageLink), 'Keep a one-time preview');
   } finally {
     settingsLifetime.abort();
     settingsPanel.remove();
@@ -657,18 +778,18 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
   }
 }
 
-async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> {
-  function chatLink(url: string) {
-    const row = document.createElement('div');
-    row.className = 'chat-line__message';
-    const body = document.createElement('span');
-    body.dataset.aTarget = 'chat-line-message-body';
-    const link = makeAnchor(url);
-    body.append(link);
-    row.append(body);
-    return { row, body, link };
-  }
+function chatLink(url: string) {
+  const row = document.createElement('div');
+  row.className = 'chat-line__message';
+  const body = document.createElement('span');
+  body.dataset.aTarget = 'chat-line-message-body';
+  const link = makeAnchor(url);
+  body.append(link);
+  row.append(body);
+  return { row, body, link };
+}
 
+async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> {
   const discordOrigin = 'https://media.discordapp.net';
   const onceUrl =
     discordOrigin + '/attachments/123/456/latest.png?ex=123&is=456&hm=abc&format=webp';
@@ -682,31 +803,13 @@ async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> 
   const savedUrl = 'https://i.giphy.com/BooSave.webp';
   const autoUrl = 'https://i.giphy.com/BooAuto.webp';
 
-  const root = document.createElement('main');
   const scroll = document.createElement('div');
   scroll.style.cssText = 'height: 100px; overflow: auto; overflow-anchor: none';
   once.row.style.minHeight = '250px';
   scroll.append(once.row);
-  root.append(scroll, saved.row, ordinary.row);
-  document.body.append(root);
-  const style = document.createElement('style');
-  style.textContent = chatStyles;
-  document.head.append(style);
-  window.scrollTo(0, 0);
 
-  const rows = new ChatRows(createLocaleStore('en'), () => ({
-    settings: defaults,
-    emotes: new Map(),
-  }));
-  rows.mount(root);
-  let savedSites: ReadonlySet<string> = new Set();
-  const unwatch = watchPreviewSites('image', (sites) => {
-    savedSites = sites;
-    rows.updatePreviewSites('image', sites);
-  });
-  const originalFetch = window.fetch;
   const requests: string[] = [];
-  window.fetch = async (input, options) => {
+  const serveWebp: typeof window.fetch = async (input, options) => {
     requests.push(options?.method + ' ' + String(input));
     return new Response(webp, { headers: { 'Content-Type': 'image/webp' } });
   };
@@ -715,96 +818,338 @@ async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> 
     row.querySelector<HTMLButtonElement>('[data-tcl-action="once"]');
   const image = (row: HTMLElement) =>
     row.querySelector<HTMLImageElement>('.tcl-preview-picture img');
-  try {
-    rows.invalidate();
-    await waitFor(
-      () => banner(once.row) && banner(saved.row),
-      'Offer visible recognized image links',
-    );
-    const replacementLink = makeAnchor(once.link.href);
-    once.body.replaceChildren(replacementLink);
-    rows.enqueue(once.row);
-    await waitFor(
-      () => primary(once.row),
-      'Keep the first preview offer when Twitch replaces its link',
-    );
-    expect(requests.length === 0, 'A local offer makes no preview request before consent');
+  await withChat({ fetch: serveWebp }, async ({ root, rows }) => {
+    root.append(scroll, saved.row, ordinary.row);
+    window.scrollTo(0, 0);
+    let savedSites: ReadonlySet<string> = new Set();
+    const unwatch = watchPreviewSites('image', (sites) => {
+      savedSites = sites;
+      rows.updatePreviewSites('image', sites);
+    });
+    try {
+      rows.invalidate();
+      await waitFor(
+        () => banner(once.row) && banner(saved.row),
+        'Offer visible recognized image links',
+      );
+      const replacementLink = makeAnchor(once.link.href);
+      once.body.replaceChildren(replacementLink);
+      rows.enqueue(once.row);
+      await waitFor(
+        () => primary(once.row),
+        'Keep the first preview offer when Twitch replaces its link',
+      );
+      expect(requests.length === 0, 'A local offer makes no preview request before consent');
 
-    const onceButton = primary(once.row);
-    expect(onceButton, 'Offer a one-time preview');
-    onceButton.focus({ preventScroll: true });
-    scroll.scrollTop =
-      replacementLink.getBoundingClientRect().bottom - scroll.getBoundingClientRect().top + 1;
-    expect(
-      replacementLink.getBoundingClientRect().bottom < scroll.getBoundingClientRect().top &&
-        onceButton.getBoundingClientRect().top >= scroll.getBoundingClientRect().top,
-      'Leave the offer visible with the original link clipped',
-    );
-    result.dataset.previewConsent = 'banner-once';
-    await waitFor(() => image(once.row)?.naturalWidth === 4, 'Load once without scrolling back');
-    expect(!savedSites.has(discordOrigin), 'A one-time action grants no site permission');
-    expect(
-      !banner(once.row) && once.row.contains(document.activeElement),
-      'Move focus to the ready preview',
-    );
+      const onceButton = primary(once.row);
+      expect(onceButton, 'Offer a one-time preview');
+      onceButton.focus({ preventScroll: true });
+      scroll.scrollTop =
+        replacementLink.getBoundingClientRect().bottom - scroll.getBoundingClientRect().top + 1;
+      expect(
+        replacementLink.getBoundingClientRect().bottom < scroll.getBoundingClientRect().top &&
+          onceButton.getBoundingClientRect().top >= scroll.getBoundingClientRect().top,
+        'Leave the offer visible with the original link clipped',
+      );
+      result.dataset.previewConsent = 'banner-once';
+      await waitFor(() => image(once.row)?.naturalWidth === 4, 'Load once without scrolling back');
+      expect(!savedSites.has(discordOrigin), 'A one-time action grants no site permission');
+      expect(
+        !banner(once.row) && once.row.contains(document.activeElement),
+        'Move focus to the ready preview',
+      );
 
-    once.row.remove();
-    rows.releaseRemoved(once.row);
-    root.append(later.row);
-    rows.enqueue(later.row);
-    await waitFor(
-      () => primary(later.row),
-      'Offer a one-time preview on a new image from the same unapproved site',
-    );
-    expect(requests.join('\n') === 'GET ' + onceUrl, 'Request only the selected image');
-    const laterButton = primary(later.row);
-    expect(laterButton, 'Keep the one-time action available for the new image');
-    laterButton.focus({ preventScroll: true });
-    result.dataset.previewConsent = 'banner-later';
-    await waitFor(
-      () => image(later.row)?.naturalWidth === 4,
-      'Load the new Discord image on demand',
-    );
+      once.row.remove();
+      rows.releaseRemoved(once.row);
+      root.append(later.row);
+      rows.enqueue(later.row);
+      await waitFor(
+        () => primary(later.row),
+        'Offer a one-time preview on a new image from the same unapproved site',
+      );
+      expect(requests.join('\n') === 'GET ' + onceUrl, 'Request only the selected image');
+      const laterButton = primary(later.row);
+      expect(laterButton, 'Keep the one-time action available for the new image');
+      laterButton.focus({ preventScroll: true });
+      result.dataset.previewConsent = 'banner-later';
+      await waitFor(
+        () => image(later.row)?.naturalWidth === 4,
+        'Load the new Discord image on demand',
+      );
 
-    saved.row.querySelector<HTMLButtonElement>('.tcl-preview-more')?.click();
-    const remember = saved.row.querySelector<HTMLButtonElement>('[data-tcl-action="remember"]');
-    expect(
-      remember?.textContent === 'Always show from i.giphy.com',
-      'Disclose the real image host',
-    );
-    remember.focus({ preventScroll: true });
-    result.dataset.previewConsent = 'banner-remember';
-    await waitFor(
-      () => image(saved.row)?.naturalWidth === 4,
-      'Load the selected preview after saving',
-    );
-    expect(
-      savedSites.has('https://i.giphy.com') && !savedSites.has('https://giphy.com'),
-      'Save the resolved image origin',
-    );
-    root.append(nextSaved.row);
-    rows.enqueue(nextSaved.row);
-    await waitFor(
-      () => image(nextSaved.row)?.naturalWidth === 4,
-      'Load a later visible image automatically',
-    );
-    expect(
-      requests.join('\n') ===
-        [onceUrl, laterUrl, savedUrl, autoUrl].map((url) => 'GET ' + url).join('\n'),
-      'Keep automatic and manual previews free of redundant requests',
-    );
-    expect(!banner(ordinary.row), 'Leave ordinary links without a preview offer');
-    expect(!banner(saved.row) && !banner(nextSaved.row), 'Leave only previews after authorization');
-  } finally {
-    window.fetch = originalFetch;
-    unwatch();
-    rows.mount(undefined);
-    root.remove();
-    style.remove();
+      saved.row.querySelector<HTMLButtonElement>('.tcl-preview-more')?.click();
+      const remember = saved.row.querySelector<HTMLButtonElement>('[data-tcl-action="remember"]');
+      expect(
+        remember?.textContent === 'Always show from i.giphy.com',
+        'Disclose the real image host',
+      );
+      remember.focus({ preventScroll: true });
+      result.dataset.previewConsent = 'banner-remember';
+      await waitFor(
+        () => image(saved.row)?.naturalWidth === 4,
+        'Load the selected preview after saving',
+      );
+      expect(
+        savedSites.has('https://i.giphy.com') && !savedSites.has('https://giphy.com'),
+        'Save the resolved image origin',
+      );
+      root.append(nextSaved.row);
+      rows.enqueue(nextSaved.row);
+      await waitFor(
+        () => image(nextSaved.row)?.naturalWidth === 4,
+        'Load a later visible image automatically',
+      );
+      expect(
+        requests.join('\n') ===
+          [onceUrl, laterUrl, savedUrl, autoUrl].map((url) => 'GET ' + url).join('\n'),
+        'Keep automatic and manual previews free of redundant requests',
+      );
+      expect(!banner(ordinary.row), 'Leave ordinary links without a preview offer');
+      expect(
+        !banner(saved.row) && !banner(nextSaved.row),
+        'Leave only previews after authorization',
+      );
+    } finally {
+      unwatch();
+    }
+  });
+}
+
+async function nextFrames(count: number): Promise<void> {
+  for (let frame = 0; frame < count; frame++) {
+    await new Promise((resolve) => requestAnimationFrame(resolve));
   }
 }
 
+async function checkPreviewQueue(): Promise<void> {
+  const started: string[] = [];
+  const finish = new Map<string, () => void>();
+  const run = (name: string, signal = new AbortController().signal, isUrgent = false) =>
+    runPreviewTask(
+      signal,
+      () =>
+        new Promise<string>((resolve) => {
+          started.push(name);
+          finish.set(name, () => resolve(name));
+        }),
+      isUrgent,
+    );
+  const settle = () => new Promise((resolve) => setTimeout(resolve));
+
+  const ordinary = ['first', 'second', 'third', 'fourth'].map((name) => run(name));
+  const dropped = new AbortController();
+  const droppedTask = run('dropped', dropped.signal);
+  const urgentTask = run('urgent', undefined, true);
+  await settle();
+  expect(started.join() === 'first,second,third', 'Run three preview tasks at a time');
+  dropped.abort();
+  expect(
+    await droppedTask.then(
+      () => false,
+      () => true,
+    ),
+    'Drop an aborted task before it starts',
+  );
+  finish.get('first')?.();
+  await settle();
+  expect(started.at(-1) === 'urgent', 'Start the user-selected preview before waiting ones');
+  finish.get('second')?.();
+  await settle();
+  expect(
+    started.join() === 'first,second,third,urgent,fourth',
+    'Start waiting previews in order and skip a dropped one',
+  );
+  for (const name of ['third', 'urgent', 'fourth']) {
+    finish.get(name)?.();
+  }
+  expect(
+    (await Promise.all([...ordinary, urgentTask])).join() === 'first,second,third,fourth,urgent',
+    'Return each task result',
+  );
+}
+
+async function checkOffscreenPreviews(mediaMode: 'both' | 'preview'): Promise<void> {
+  const origin = 'https://offscreen.example.test';
+  // Non-square images larger than the 200 px preview box check both size limits.
+  const tall = chatLink(origin + '/tall.png');
+  const wide = chatLink(origin + '/wide.png');
+  const images = new Map([
+    [tall.link.href, canvasImage('image/png', 300, 600)],
+    [wide.link.href, canvasImage('image/png', 600, 150)],
+  ]);
+  const spacer = () => {
+    const element = document.createElement('div');
+    element.style.height = '1000px';
+    return element;
+  };
+  const scroll = document.createElement('div');
+  scroll.style.cssText = 'height: 200px; overflow: auto; overflow-anchor: none';
+  scroll.append(tall.row, spacer(), wide.row, spacer());
+
+  const requests: string[] = [];
+  const cancelled: string[] = [];
+  let holdsRequests = false;
+  const serveImages: typeof window.fetch = async (input, options) => {
+    const url = String(input);
+    requests.push(url);
+    if (holdsRequests) {
+      return new Promise((_, reject) => {
+        options?.signal?.addEventListener('abort', () => {
+          cancelled.push(url);
+          reject(options.signal?.reason);
+        });
+      });
+    }
+    return new Response(images.get(url), { headers: { 'Content-Type': 'image/png' } });
+  };
+  const revoked = new Set<string>();
+  const originalRevoke = URL.revokeObjectURL;
+  URL.revokeObjectURL = (url) => {
+    revoked.add(url);
+    originalRevoke.call(URL, url);
+  };
+  const image = (row: HTMLElement) =>
+    row.querySelector<HTMLImageElement>('.tcl-preview-picture img[src]');
+  const placeholder = (row: HTMLElement) => row.querySelector('.tcl-preview-placeholder');
+  const requestCount = (url: string) => requests.filter((request) => request === url).length;
+  // Puts the top of `element` at `offset` px below the top of the chat area.
+  const scrollTo = (element: Element, offset: number) => {
+    scroll.scrollTop +=
+      element.getBoundingClientRect().top - scroll.getBoundingClientRect().top - offset;
+  };
+  const label = ' in ' + mediaMode + ' mode';
+  const settings = { ...defaults, mediaMode };
+
+  await withChat({ settings, fetch: serveImages }, async ({ root, rows }) => {
+    root.style.cssText = 'position: fixed; inset: 0 auto auto 0; width: 300px';
+    root.append(scroll);
+    rows.updatePreviewSites('image', new Set([origin]));
+    rows.invalidate();
+    for (const { row, link, naturalWidth } of [
+      { ...tall, naturalWidth: 300 },
+      { ...wide, naturalWidth: 600 },
+    ]) {
+      const url = link.href;
+      scrollTo(row, 0);
+      await waitFor(
+        () => image(row)?.naturalWidth === naturalWidth,
+        'Load a visible preview' + label,
+      );
+      const shown = image(row);
+      const preview = row.querySelector('.tcl-preview');
+      expect(shown && preview, 'Show the preview of ' + url);
+      const { width, height } = shown.getBoundingClientRect();
+      const scrollHeight = scroll.scrollHeight;
+      const requested = requestCount(url);
+
+      scrollTo(preview, -preview.getBoundingClientRect().height - 150);
+      await nextFrames(3);
+      expect(image(row) === shown, 'Keep a preview within 200 px of the chat area' + label);
+
+      scrollTo(preview, -preview.getBoundingClientRect().height - 260);
+      const scrollTop = scroll.scrollTop;
+      await waitFor(
+        () => !image(row) && placeholder(row),
+        'Release a preview 200 px beyond the chat area' + label,
+      );
+      expect(revoked.has(shown.src), 'Revoke the Blob URL of a released preview');
+      const space = placeholder(row)?.getBoundingClientRect();
+      expect(
+        space?.width === width && space.height === height,
+        `Reserve the ${width}x${height} image box, not ${space?.width}x${space?.height}` + label,
+      );
+      expect(
+        scroll.scrollHeight === scrollHeight && scroll.scrollTop === scrollTop,
+        'Keep the chat position after releasing a preview' + label,
+      );
+      expect(
+        link.classList.contains('tcl-source-hidden') === (mediaMode === 'preview'),
+        'Keep the link state of a released preview' + label,
+      );
+
+      rows.enqueue(row);
+      rows.updatePreviewSites('image', new Set([origin]));
+      await nextFrames(3);
+      expect(
+        placeholder(row) && requestCount(url) === requested,
+        'Keep a released preview idle while the chat renders again' + label,
+      );
+
+      scrollTo(row, 0);
+      await waitFor(() => image(row), 'Restore a preview that returns' + label);
+      expect(requestCount(url) === requested + 1, 'Download a returning preview once' + label);
+    }
+
+    // A request that has not finished is cancelled when its link leaves the band.
+    scrollTo(tall.row, 0);
+    await waitFor(() => image(tall.row), 'Restore the first preview' + label);
+    tall.row.remove();
+    rows.releaseRemoved(tall.row);
+    holdsRequests = true;
+    const late = chatLink(origin + '/late.png');
+    images.set(late.link.href, canvasImage('image/png', 4, 4));
+    scroll.prepend(late.row);
+    rows.enqueue(late.row);
+    await waitFor(
+      () => requestCount(late.link.href) === 1,
+      'Request a preview that becomes visible' + label,
+    );
+    scrollTo(wide.row, 0);
+    await waitFor(
+      () => cancelled.includes(late.link.href),
+      'Cancel a pending request 200 px beyond the chat area' + label,
+    );
+    expect(!late.row.querySelector('.tcl-preview'), 'Leave a cancelled preview as a link' + label);
+    holdsRequests = false;
+    scroll.scrollTop = 0;
+    await waitFor(
+      () => image(late.row)?.naturalWidth === 4,
+      'Request a cancelled preview again when it returns' + label,
+    );
+  }).finally(() => {
+    URL.revokeObjectURL = originalRevoke;
+  });
+}
+
+async function showAnimationPreviews(): Promise<void> {
+  const blobs: { label: string; blob: Blob }[] = [];
+  const originalFetch = window.fetch;
+  try {
+    const { signal } = new AbortController();
+    for (const { type, terminatorLength } of animationSamples) {
+      const bytes = readBytes(samples[type]);
+      window.fetch = async () =>
+        new Response(bytes.subarray(0, -terminatorLength), { headers: { 'Content-Type': type } });
+      const repaired = await fetchPreviewImage(
+        new URL('https://images.example.test/frame'),
+        signal,
+      );
+      blobs.push(
+        { label: type + ' original', blob: new Blob([bytes], { type }) },
+        { label: type + ' repaired', blob: repaired },
+      );
+    }
+  } finally {
+    window.fetch = originalFetch;
+  }
+
+  const strip = document.createElement('div');
+  strip.style.display = 'flex';
+  document.body.append(strip);
+  await Promise.all(
+    blobs.map(({ label, blob }) => {
+      const image = new Image(4, 4);
+      image.dataset.animationSample = label;
+      image.src = URL.createObjectURL(blob);
+      strip.append(image);
+      return image.decode();
+    }),
+  );
+}
+
 async function exercisePreviews(): Promise<void> {
+  // Runs first, while no preview holds a slot.
+  await checkPreviewQueue();
   const png = canvasImage('image/png');
   const jpeg = canvasImage('image/jpeg');
   const webp = canvasImage('image/webp');
@@ -821,16 +1166,21 @@ async function exercisePreviews(): Promise<void> {
     expect(!preparePreview(type, bytes.subarray(0, 12)), 'Reject a truncated preview for ' + type);
   }
 
+  checkPreviewTerminators(png);
   expect(!preparePreview('image/jpeg', png), 'Require the declared format to match the bytes');
   const dimensionsOnly = png.slice();
   new DataView(dimensionsOnly.buffer).setUint32(16, 5_000_000);
   expect(!preparePreview('image/png', dimensionsOnly), 'Reject dimensions beyond the pixel budget');
   checkApngFrameBudget();
+  checkGifFrameBudget();
   checkMultiPictureJpeg(jpeg);
   checkAvifLinks();
   await checkPinnedLinks();
   await checkExtensionlessLinks(jpeg);
   await checkInlineActions(webp);
+  await checkOffscreenPreviews('both');
+  await checkOffscreenPreviews('preview');
+  await showAnimationPreviews();
 }
 
 const result = document.querySelector<HTMLOutputElement>('#result')!;
