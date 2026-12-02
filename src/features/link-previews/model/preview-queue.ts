@@ -1,11 +1,11 @@
 const maxRunning = 3;
 
-const waiting: { start(): void }[] = [];
+const waiting: (() => void)[] = [];
 let running = 0;
 
 function startWaiting(): void {
   while (running < maxRunning && waiting.length) {
-    waiting.shift()?.start();
+    waiting.shift()?.();
   }
 }
 
@@ -26,21 +26,19 @@ export function runPreviewTask<T>(
       reject(signal.reason);
       return;
     }
-    const entry = {
-      start() {
-        signal.removeEventListener('abort', drop);
-        running++;
-        Promise.resolve()
-          .then(task)
-          .then(resolve, reject)
-          .finally(() => {
-            running--;
-            startWaiting();
-          });
-      },
+    const start = () => {
+      signal.removeEventListener('abort', drop);
+      running++;
+      Promise.resolve()
+        .then(task)
+        .then(resolve, reject)
+        .finally(() => {
+          running--;
+          startWaiting();
+        });
     };
     const drop = () => {
-      const index = waiting.indexOf(entry);
+      const index = waiting.indexOf(start);
       if (index >= 0) {
         waiting.splice(index, 1);
       }
@@ -48,9 +46,9 @@ export function runPreviewTask<T>(
     };
     signal.addEventListener('abort', drop, { once: true });
     if (urgent) {
-      waiting.unshift(entry);
+      waiting.unshift(start);
     } else {
-      waiting.push(entry);
+      waiting.push(start);
     }
     startWaiting();
   });

@@ -133,7 +133,7 @@ function gifPaletteBytes(packed: number): number {
 }
 
 // Both image data and extension data use zero-terminated lists of sub-blocks.
-function skipGifSubBlocks(view: DataView, offset: number): number | undefined {
+function skipGifSubBlocks(view: DataView, offset: number): number {
   while (offset < view.byteLength) {
     const length = view.getUint8(offset++);
     if (length === 0) {
@@ -141,6 +141,7 @@ function skipGifSubBlocks(view: DataView, offset: number): number | undefined {
     }
     offset += length;
   }
+  throw new Error('Incomplete GIF sub-blocks');
 }
 
 function prepareGifPreview(bytes: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> | undefined {
@@ -159,11 +160,7 @@ function prepareGifPreview(bytes: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuff
     }
     offset++;
     if (marker === 0x21) {
-      const end = skipGifSubBlocks(view, offset + 1);
-      if (end === undefined) {
-        return;
-      }
-      offset = end;
+      offset = skipGifSubBlocks(view, offset + 1);
       continue;
     }
     if (marker !== 0x2c || offset + 9 > view.byteLength) {
@@ -183,11 +180,7 @@ function prepareGifPreview(bytes: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuff
     ) {
       return;
     }
-    const end = skipGifSubBlocks(view, offset + 10 + gifPaletteBytes(view.getUint8(offset + 8)));
-    if (end === undefined) {
-      return;
-    }
-    offset = end;
+    offset = skipGifSubBlocks(view, offset + 10 + gifPaletteBytes(view.getUint8(offset + 8)));
   }
   if (frames > 0) {
     return completePreview(bytes, offset, gifEnd);

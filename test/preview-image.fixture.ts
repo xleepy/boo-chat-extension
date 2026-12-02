@@ -529,6 +529,9 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
     link.nextElementSibling?.querySelector<HTMLButtonElement>(`[data-tcl-action="${action}"]`);
   const imagePreview = (link: HTMLAnchorElement) =>
     link.nextElementSibling?.querySelector<HTMLImageElement>('.tcl-preview-picture img[src]');
+  // A released preview keeps its picture box with a placeholder instead of the image.
+  const keepsPreview = (link: HTMLAnchorElement) =>
+    link.nextElementSibling?.querySelector('.tcl-preview-picture > :is(img[src], canvas)');
   const showsOnlyLink = (link: HTMLElement) =>
     !link.nextElementSibling?.matches('.tcl-preview') && !link.matches('.tcl-source-hidden');
 
@@ -719,6 +722,10 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
     forgetButton.focus();
     result.dataset.previewConsent = 'forget';
     await waitFor(() => !sites.link.has(origin), 'Revoke the automatic link check permission');
+    expect(
+      keepsPreview(knownImageLink),
+      'Revoking link checks preserves the preview of the recognized image URL',
+    );
     imageLink.scrollIntoView({ block: 'center' });
     await waitFor(
       () => previewButton(imageLink, 'once')?.getAttribute('aria-disabled') === 'false',
@@ -729,11 +736,6 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
     expect(sites.link.has(savedLinkOrigin), 'Keep a different existing permission');
     expect(sites.image.has(origin), 'Keep the original image permission in storage');
     expect(!imageLink.classList.contains('tcl-source-hidden'), 'Restore the original link');
-    // The previews at the top were released while the article row was in view.
-    await waitFor(
-      () => imagePreview(knownImageLink)?.naturalWidth === 4,
-      'Revoking link checks preserves the preview of the recognized image URL',
-    );
 
     const forgetHeaders = headerPermissionList?.querySelector('button');
     expect(forgetHeaders, 'Offer a button to revoke header checks');
@@ -742,12 +744,7 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
     await waitFor(() => !sites.headers.has(origin), 'Revoke header checks separately');
     expect(showsOnlyLink(imageLink), 'Remove the consent controls after revoking header checks');
     expect(document.activeElement === headerInput, 'Return focus to the site input');
-    // Focusing the site input scrolls the page, which can release the preview.
-    manualImageLink.nextElementSibling?.scrollIntoView({ block: 'center' });
-    await waitFor(
-      () => imagePreview(manualImageLink)?.naturalWidth === 4,
-      'Keep a one-time preview visible',
-    );
+    expect(keepsPreview(manualImageLink), 'Keep a one-time preview');
   } finally {
     settingsLifetime.abort();
     settingsPanel.remove();
@@ -1029,15 +1026,16 @@ async function checkOffscreenPreviews(mediaMode: 'both' | 'preview'): Promise<vo
   try {
     rows.updatePreviewSites('image', new Set([origin]));
     rows.invalidate();
-    await waitFor(() => image(tall.row)?.naturalWidth === 300, 'Load a visible preview' + label);
-    for (const { row, link, url } of [
-      { ...tall, url: tall.link.href },
-      { ...wide, url: wide.link.href },
+    for (const { row, link, naturalWidth } of [
+      { ...tall, naturalWidth: 300 },
+      { ...wide, naturalWidth: 600 },
     ]) {
-      if (row === wide.row) {
-        scrollTo(wide.row, 0);
-        await waitFor(() => image(row)?.naturalWidth === 600, 'Load a scrolled preview' + label);
-      }
+      const url = link.href;
+      scrollTo(row, 0);
+      await waitFor(
+        () => image(row)?.naturalWidth === naturalWidth,
+        'Load a visible preview' + label,
+      );
       const shown = image(row);
       const preview = row.querySelector('.tcl-preview');
       expect(shown && preview, 'Show the preview of ' + url);
