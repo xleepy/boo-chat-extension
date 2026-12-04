@@ -1,7 +1,8 @@
 import type { Emote } from '@/entities/emote';
-import { emoteImage, isSevenTVId, sevenTVImageUrl, sevenTVLargeImageUrl } from '@/entities/emote';
+import { emoteImage, isSevenTVId, largeEmoteImage, sevenTVImageUrl } from '@/entities/emote';
 import type { Settings } from '@/entities/settings';
 import type { MessagePreviews } from '@/features/link-previews';
+import { externalLink } from '../lib/external-link';
 
 export function webUrl(text: string): URL | undefined {
   const address = /^www\./i.test(text) ? 'https://' + text : text;
@@ -52,15 +53,6 @@ function imageLinkUrl(url: URL): string | undefined {
     (hostname === 'kappa.lol' || hostname.endsWith('.kappa.lol')) &&
     /^\/[a-z0-9_-]+\/?$/i.test(pathname);
   if ((imageFile || kappa) && url.protocol === 'https:') return url.href;
-}
-
-function link(text: string, href: string): HTMLAnchorElement {
-  const anchor = document.createElement('a');
-  anchor.textContent = text;
-  anchor.href = href;
-  anchor.target = '_blank';
-  anchor.rel = 'noopener noreferrer';
-  return anchor;
 }
 
 export class MessageChanges {
@@ -114,6 +106,8 @@ interface Word {
   suffix: string;
 }
 
+type ChatWord = Word & ({ emote: Emote } | { url: URL });
+
 function splitPunctuation(token: string): Word {
   const prefix = token.match(/^[("'[{<«“‘]+/u)?.[0] ?? '';
   let content = token.slice(prefix.length);
@@ -131,6 +125,32 @@ function splitPunctuation(token: string): Word {
   return { prefix, content, suffix };
 }
 
+function parseChatWord(token: string, emotes: ReadonlyMap<string, Emote>): ChatWord | undefined {
+  // Twitch can append a combining grapheme joiner to a repeated message.
+  const code = token.replaceAll('\u034f', '');
+  const exact = emotes.get(code);
+  let word: Word;
+  if (exact) {
+    word = { prefix: '', content: token, suffix: '' };
+  } else {
+    word = splitPunctuation(token);
+  }
+  const url = webUrl(word.content);
+  if (url) {
+    return { ...word, url };
+  }
+  if (exact) {
+    return { ...word, emote: exact };
+  }
+  if (code !== token) {
+    word = splitPunctuation(code);
+  }
+  const emote = emotes.get(word.content);
+  if (emote) {
+    return { ...word, emote };
+  }
+}
+
 interface EmoteComposition {
   base: HTMLImageElement;
   host: HTMLElement;
@@ -142,7 +162,7 @@ function enlargedEmoteImage(
   source: HTMLImageElement,
   onUnavailable: (image: HTMLImageElement) => void,
 ): HTMLImageElement {
-  const image = emoteImage(
+  return largeEmoteImage(
     {
       code: source.alt,
       image: source.currentSrc || source.src,
@@ -150,20 +170,8 @@ function enlargedEmoteImage(
       height: Number(source.getAttribute('height')) || source.height || 28,
     },
     true,
+    onUnavailable,
   );
-  const fallback = image.src;
-  const largeImage = sevenTVLargeImageUrl(fallback);
-  if (largeImage) {
-    image.src = largeImage;
-  }
-  image.addEventListener('error', () => {
-    if (image.src !== fallback) {
-      image.src = fallback;
-      return;
-    }
-    onUnavailable(image);
-  });
-  return image;
 }
 
 export class MessageRenderer {
@@ -175,6 +183,11 @@ export class MessageRenderer {
     private readonly emotes: ReadonlyMap<string, Emote>,
     private readonly changes: MessageChanges,
     private readonly previews: MessagePreviews,
+    private readonly bindEmotePreview?: (
+      anchor: HTMLAnchorElement,
+      emote: Emote,
+      animated: boolean,
+    ) => void,
   ) {}
 
   nativeEmote(image: HTMLImageElement): void {
@@ -208,50 +221,47 @@ export class MessageRenderer {
         continue;
       }
 
-      // Twitch can append a combining grapheme joiner to a repeated message.
-      const code = token.replaceAll('\u034f', '');
-      const exactEmote = this.emotes.get(code);
-      const rawWord = exactEmote
-        ? { prefix: '', content: token, suffix: '' }
-        : splitPunctuation(token);
-      const url = webUrl(rawWord.content);
-      const word = !url && !exactEmote && code !== token ? splitPunctuation(code) : rawWord;
-      const emote = url ? undefined : (exactEmote ?? this.emotes.get(word.content));
-      if (emote || url) {
-        replacement ??= document.createElement('span');
-        replacement.append(plainText);
-        plainText = '';
-        const composition = this.currentEmote;
-        if (composition && emote?.overlay && this.settings.zeroWidth && !word.prefix) {
-          this.addOverlay(composition, emote);
-        } else {
-          replacement.append(whitespace + word.prefix);
-          if (emote) {
-            replacement.append(this.inlineEmote(emote));
-          } else if (url) {
-            const anchor = link(word.content, url.href);
-            anchor.className = 'tcl-chat-link';
-            replacement.append(anchor);
-            this.addPreview(anchor, url);
-            this.currentEmote = undefined;
-          }
-        }
-        replacement.append(word.suffix);
-        if (word.suffix) {
-          this.currentEmote = undefined;
-        }
-      } else {
+      const word = parseChatWord(token, this.emotes);
+      if (!word) {
         plainText += whitespace + token;
+        whitespace = '';
+        this.currentEmote = undefined;
+        continue;
+      }
+
+      replacement ??= document.createElement('span');
+      replacement.append(plainText);
+      plainText = '';
+      this.appendWord(replacement, word, whitespace);
+      replacement.append(word.suffix);
+      if (word.suffix) {
         this.currentEmote = undefined;
       }
       whitespace = '';
     }
 
-    if (replacement) {
-      replacement.append(plainText + whitespace);
-      this.changes.setHidden(source, true);
-      this.changes.insertAfter(source, replacement);
+    if (!replacement) {
+      return;
     }
+    replacement.append(plainText + whitespace);
+    this.changes.setHidden(source, true);
+    this.changes.insertAfter(source, replacement);
+  }
+
+  private appendWord(parent: HTMLElement, word: ChatWord, whitespace: string): void {
+    if ('url' in word) {
+      const anchor = externalLink(word.content, word.url.href);
+      anchor.className = 'tcl-chat-link';
+      parent.append(whitespace + word.prefix, anchor);
+      this.addPreview(anchor, word.url);
+      this.currentEmote = undefined;
+      return;
+    }
+    if (this.currentEmote && word.emote.overlay && this.settings.zeroWidth && !word.prefix) {
+      this.addOverlay(this.currentEmote, word.emote);
+      return;
+    }
+    parent.append(whitespace + word.prefix, this.inlineEmote(word.emote));
   }
 
   showGiantEmote(body: HTMLElement): void {
@@ -281,9 +291,10 @@ export class MessageRenderer {
     };
     const block = document.createElement('span');
     block.className = 'tcl-giant-emote';
-    const anchor = link('', emote.page);
-    anchor.className = 'tcl-emote';
-    anchor.title = emote.code;
+    const anchor = this.emoteAnchor(emote);
+    if (base.alt !== emote.code) {
+      anchor.setAttribute('aria-label', emote.code);
+    }
     anchor.append(
       enlargedEmoteImage(base, () => {
         if (block.isConnected) {
@@ -306,14 +317,14 @@ export class MessageRenderer {
   }
 
   private inlineEmote(emote: Emote): HTMLAnchorElement {
-    const anchor = link('', emote.page);
-    anchor.className = 'tcl-emote';
-    anchor.title = emote.code;
+    const anchor = this.emoteAnchor(emote);
     const image = emoteImage(emote, this.settings.animatedEmotes);
     image.addEventListener(
       'error',
       () => {
         anchor.classList.remove('tcl-emote');
+        anchor.removeAttribute('role');
+        anchor.removeAttribute('aria-expanded');
         image.replaceWith(document.createTextNode(emote.code));
       },
       { once: true },
@@ -322,6 +333,13 @@ export class MessageRenderer {
     const composition = { base: image, host: anchor, inlineAnchor: anchor, layers: [] };
     this.currentEmote = composition;
     this.selectGiantEmote(composition, emote);
+    return anchor;
+  }
+
+  private emoteAnchor(emote: Emote): HTMLAnchorElement {
+    const anchor = externalLink('', emote.page);
+    anchor.className = 'tcl-emote';
+    this.bindEmotePreview?.(anchor, emote, this.settings.animatedEmotes);
     return anchor;
   }
 

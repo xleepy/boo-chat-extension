@@ -1,4 +1,5 @@
 import russian from '@/shared/i18n/locales/ru.json';
+import { normalizeSettings } from '@/entities/settings';
 
 const extensionId = 'fixture-extension';
 const optionsPage = 'chrome-extension://' + extensionId + '/options.html';
@@ -86,7 +87,54 @@ async function waitFor<Value>(
   return value;
 }
 
+function checkSettingsValidation(): void {
+  const input = {
+    copyMessages: false,
+    emoteMargin: -1,
+    fontSize: 0,
+    imageWidth: 800,
+    language: 'uk',
+    stripeColor: '',
+    highlightColor: '#aBc123',
+    fontFamily: '  Noto Sans  ',
+    hideRules: 'x'.repeat(12000),
+  };
+  const settings = normalizeSettings(input);
+  expect(settings.copyMessages === false && settings.fontSize === 0, 'Keep false and zero');
+  expect(
+    settings.emoteMargin === -1 && settings.imageWidth === 800,
+    'Accept both range boundaries',
+  );
+  expect(
+    settings.language === 'uk' &&
+      settings.stripeColor === '' &&
+      settings.highlightColor === input.highlightColor,
+    'Preserve supported choices and colors',
+  );
+  expect(
+    settings.fontFamily === 'Noto Sans' && input.fontFamily === '  Noto Sans  ',
+    'Trim the font without modifying the input',
+  );
+  expect(settings.hideRules === input.hideRules, 'Accept rules at the length limit');
+  const invalid = normalizeSettings({
+    copyMessages: 1,
+    emoteMargin: NaN,
+    fontSize: Infinity,
+    imageWidth: 801,
+    imageHeight: 49,
+    language: 'unknown',
+    mediaMode: 'all',
+    stripeColor: '#abc',
+    highlightColor: '',
+    fontFamily: 'url(example)',
+    hideRules: 'x'.repeat(12001),
+    unknown: true,
+  });
+  expect(Object.keys(invalid).length === 0, 'Reject invalid values and unknown keys');
+}
+
 async function exerciseImport(): Promise<void> {
+  checkSettingsValidation();
   let receive: Listener | undefined;
   const onChanged = event<[Changes, string]>();
   const local = storage((changes) => onChanged.dispatch(changes, 'local'), {

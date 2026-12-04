@@ -109,7 +109,15 @@ class Chat {
         subtree: true,
         characterData: true,
         attributes: true,
-        attributeFilter: ['data-a-target', 'data-a-user', 'href', 'aria-label', 'alt', 'src'],
+        attributeFilter: [
+          'data-a-target',
+          'data-a-user',
+          'href',
+          'aria-label',
+          'alt',
+          'src',
+          'title',
+        ],
       });
       this.rows.invalidate();
     }
@@ -137,6 +145,14 @@ class Chat {
       const element =
         record.target instanceof Element ? record.target : record.target.parentElement;
       const row = element?.closest<HTMLElement>(ROW);
+      const titleChanged = record.attributeName === 'title';
+      if (titleChanged && element?.getAttribute('title') === '') {
+        continue;
+      }
+      if (titleChanged && row) {
+        this.rows.updateReplyTooltip(row);
+        continue;
+      }
       if (row) {
         this.rows.enqueue(row);
       }

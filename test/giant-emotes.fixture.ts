@@ -145,6 +145,11 @@ async function exerciseGiantEmotes(): Promise<void> {
   const regular = rewardRow(root, 'regular-message', 'yoshiJAM');
   const wrongChannel = rewardRow(root, 'foreign-message', 'yoshiJAM');
   const untracked = rewardRow(root, 'untracked-message', 'FFZ:GE yoshiJAM');
+  const mixed = rewardRow(
+    root,
+    'mixed-message',
+    '  text (First\u034f), Glow https://example.com/a(b).  end  ',
+  );
   const layered = rewardRow(root, 'layered-message', 'First BTTV ', 'Glow Spark');
   const native = rewardRow(root, 'native-message', ' Glow');
   const nativeControl = addNativeEmote(native.body);
@@ -213,6 +218,21 @@ async function exerciseGiantEmotes(): Promise<void> {
       'Ignore redemptions from another channel',
     );
     expect(!untracked.row.querySelector('.tcl-giant-emote'), 'Require a real, tracked redemption');
+    const rendered = mixed.body.querySelector('.tcl-owned');
+    expect(
+      rendered?.textContent === '  text (),  https://example.com/a(b).  end  ',
+      'Keep whitespace and punctuation around emotes and links',
+    );
+    expect(
+      rendered.querySelector('a.tcl-chat-link')?.getAttribute('href') ===
+        'https://example.com/a(b)',
+      'Keep balanced parentheses in the URL',
+    );
+    expect(
+      rendered.querySelectorAll('a.tcl-emote').length === 2 &&
+        !rendered.querySelector('.tcl-emote-layer'),
+      'Recognize a repeated emote and stop its overlay composition at punctuation',
+    );
 
     rows.invalidate();
     await afterRender();

@@ -60,38 +60,69 @@ export const ranges = {
   highlightOpacity: [5, 100],
 } satisfies Partial<Record<SettingKey, [number, number]>>;
 
-const choices = {
+const choices: Partial<Record<SettingKey, readonly string[]>> = {
   language: ['auto', ...Object.keys(languageNames)],
   mediaMode: ['links', 'both', 'preview', 'hide'],
   chatSide: ['left', 'right'],
   deletedMode: ['twitch', 'show', 'highlight', 'hide'],
 };
 
+function isValidNumber(key: SettingKey, value: number): boolean {
+  const limits: Partial<Record<SettingKey, [number, number]>> = ranges;
+  const range = limits[key];
+  if (!range) {
+    return false;
+  }
+  const [min, max] = range;
+  return value >= min && value <= max;
+}
+
+function isValidString(key: SettingKey, input: string): boolean {
+  const allowed = choices[key];
+  if (allowed) {
+    return allowed.includes(input);
+  }
+  if (key === 'stripeColor' && input === '') {
+    return true;
+  }
+  if (key === 'highlightColor' || key === 'stripeColor') {
+    return /^#[\da-f]{6}$/i.test(input);
+  }
+  if (key === 'fontFamily') {
+    return input.length <= 80 && /^[\p{L}\p{N} ._-]*$/u.test(input);
+  }
+  return input.length <= 12000;
+}
+
+function normalizeSetting(key: SettingKey, input: unknown): Settings[SettingKey] | undefined {
+  if (typeof input !== typeof defaults[key]) {
+    return;
+  }
+  if (typeof input === 'boolean') {
+    return input;
+  }
+  if (typeof input === 'number' && isValidNumber(key, input)) {
+    return input;
+  }
+  if (typeof input !== 'string' || !isValidString(key, input)) {
+    return;
+  }
+  if (key === 'fontFamily') {
+    return input.trim();
+  }
+  return input;
+}
+
 export function normalizeSettings(value: unknown): Partial<Settings> {
-  if (!isRecord(value)) return {};
+  if (!isRecord(value)) {
+    return {};
+  }
 
-  const accepted: [string, unknown][] = [];
+  const accepted: [SettingKey, Settings[SettingKey]][] = [];
   for (const key of settingKeys) {
-    const input = value[key];
-    if (typeof input !== typeof defaults[key]) continue;
-
-    if (typeof input === 'number' && key in ranges) {
-      const [min, max] = ranges[key as keyof typeof ranges];
-      if (Number.isFinite(input) && input >= min && input <= max) accepted.push([key, input]);
-    } else if (typeof input === 'string') {
-      if (key in choices) {
-        if (choices[key as keyof typeof choices].includes(input)) accepted.push([key, input]);
-      } else if (key === 'highlightColor' || key === 'stripeColor') {
-        if (/^#[\da-f]{6}$/i.test(input) || (key === 'stripeColor' && input === ''))
-          accepted.push([key, input]);
-      } else if (key === 'fontFamily') {
-        if (input.length <= 80 && /^[\p{L}\p{N} ._-]*$/u.test(input))
-          accepted.push([key, input.trim()]);
-      } else if (input.length <= 12000) {
-        accepted.push([key, input]);
-      }
-    } else if (typeof input === 'boolean') {
-      accepted.push([key, input]);
+    const normalized = normalizeSetting(key, value[key]);
+    if (normalized !== undefined) {
+      accepted.push([key, normalized]);
     }
   }
   return Object.fromEntries(accepted);

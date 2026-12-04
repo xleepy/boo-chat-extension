@@ -37,7 +37,7 @@ function renderAction(action: CopyAction, { language, message }: Locale): void {
   const description = feedback ? message(feedback) : '';
   element.lang = language;
   button.setAttribute('aria-label', label);
-  button.title = description || label;
+  button.dataset.tclTooltip = description || label;
   icon.textContent = feedback ? feedbackIcons[feedback] : '';
   status.textContent = description;
 }

@@ -1,3 +1,5 @@
+import { betterTTVLargeImageUrl } from '../api/betterttv-format';
+import { sevenTVLargeImageUrl } from '../api/seventv-format';
 import { emoteSource } from '../model/emotes';
 import type { EmoteThumbnail } from '../model/emotes';
 
@@ -13,5 +15,24 @@ export function emoteImage(emote: EmoteThumbnail, animated: boolean): HTMLImageE
   image.decoding = 'async';
   image.referrerPolicy = 'no-referrer';
   image.src = emoteSource(emote, animated);
+  return image;
+}
+
+export function largeEmoteImage(
+  emote: EmoteThumbnail,
+  animated: boolean,
+  onUnavailable: (image: HTMLImageElement) => void,
+): HTMLImageElement {
+  const fallback = emoteSource(emote, animated);
+  let source = sevenTVLargeImageUrl(fallback) ?? betterTTVLargeImageUrl(fallback) ?? fallback;
+  const image = emoteImage({ ...emote, image: source }, true);
+  image.addEventListener('error', () => {
+    if (source !== fallback) {
+      source = fallback;
+      image.src = fallback;
+      return;
+    }
+    onUnavailable(image);
+  });
   return image;
 }

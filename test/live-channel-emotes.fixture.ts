@@ -153,7 +153,7 @@ async function exercise(): Promise<void> {
   const loader = new EmoteCatalogLoader(() => {});
   const has = (code: string) => loader.current.catalog.byCode.has(code);
   const removed = { id: removedId, code: 'RemoveMe' };
-  const existing = { id: existingId, code: 'Existing' };
+  const existing = { id: existingId, code: 'Existing', animated: true };
 
   try {
     loader.mount(root, route);
@@ -164,6 +164,12 @@ async function exercise(): Promise<void> {
     sevenTVRequests[0].respond(sevenTVSet(firstSet, 'InitialSeven'));
     betterTTVRequests[0].respond(betterTTVSet(removed, existing));
     await waitFor(() => has('Existing'), 'The initial BetterTTV response should arrive');
+    const animated = loader.current.catalog.byCode.get('Existing');
+    const image = 'https://cdn.betterttv.net/emote/' + existingId + '/2x';
+    expect(
+      animated?.image === image && animated.stillImage === image + '.png',
+      'Keep the default and still BetterTTV URLs from the channel response',
+    );
 
     const betterTTV = latestSocket('sockets.betterttv.net');
     expect(betterTTV, 'BetterTTV should start connecting before the first snapshot');

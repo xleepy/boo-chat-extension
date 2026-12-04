@@ -134,6 +134,136 @@ async function checkRenderedFixtureOutput({ evaluate }) {
   assert.fail('The browser did not report a test result.');
 }
 
+async function waitForReplies(evaluate, count) {
+  const deadline = Date.now() + 4_000;
+  while ((await evaluate("document.querySelectorAll('[data-tcl-reply-hint]').length")) < count) {
+    assert.ok(Date.now() < deadline, 'The replies did not become focusable');
+    await delay(20);
+  }
+}
+
+async function checkOverlappingReplies({ send, evaluate }) {
+  await waitForReplies(evaluate, 2);
+  const [first, second] = await evaluate(`
+    Array.from(document.querySelectorAll('[data-tcl-reply-hint]'), quote => {
+      const rect = quote.getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    })
+  `);
+  const move = (point) => send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+  const author = () => evaluate("document.querySelector('.tcl-chat-tooltip-author')?.textContent");
+  const covered = ({ x, y }) =>
+    evaluate(`Boolean(document.elementFromPoint(${x}, ${y})?.closest('#tcl-chat-tooltip'))`);
+
+  await move(first);
+  assert.equal(await author(), '@first');
+  assert.ok(await covered(second), 'The long tooltip covers the next reply');
+  const readingPoint = { x: second.x, y: second.y + 60 };
+  await move(readingPoint);
+  await send('Input.dispatchMouseEvent', {
+    type: 'mouseWheel',
+    ...readingPoint,
+    deltaX: 0,
+    deltaY: 90,
+  });
+  const deadline = Date.now() + 2_000;
+  while (!(await evaluate("document.querySelector('.tcl-chat-tooltip-body')?.scrollTop"))) {
+    assert.ok(Date.now() < deadline, 'The long quote should remain scrollable');
+    await delay(20);
+  }
+
+  await move(second);
+  assert.equal(
+    await author(),
+    '@second',
+    'Switch immediately even while moving inside the old tooltip',
+  );
+  assert.ok(await covered(first), 'The short tooltip covers the previous reply');
+  await move(first);
+  assert.equal(await author(), '@first', 'Switch back through a short tooltip');
+  await delay(220);
+  assert.equal(await author(), '@first', 'A pending dismissal must not close the new tooltip');
+}
+
+async function checkTooltipKeyboard({ send, evaluate }) {
+  await waitForReplies(evaluate, 1);
+  await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  async function press(key, windowsVirtualKeyCode, modifiers = 0) {
+    const event = { key, code: key, windowsVirtualKeyCode, modifiers };
+    await send('Input.dispatchKeyEvent', { ...event, type: 'rawKeyDown' });
+    await send('Input.dispatchKeyEvent', { ...event, type: 'keyUp' });
+  }
+  const scroll = () => evaluate("document.querySelector('.tcl-chat-tooltip-body')?.scrollTop");
+  await press('Tab', 9);
+  assert.equal(await scroll(), 0, 'Tab opens the long quote at its beginning');
+  await press('ArrowDown', 40);
+  const line = await scroll();
+  assert.ok(line > 0, 'ArrowDown moves down the quote');
+  await press('ArrowUp', 38);
+  assert.equal(await scroll(), 0);
+  await press('PageDown', 34);
+  assert.ok((await scroll()) > line, 'PageDown advances farther than one line');
+  await press('PageUp', 33);
+  assert.equal(await scroll(), 0);
+  assert.equal(
+    await evaluate("document.querySelector('main').scrollTop"),
+    0,
+    'Keep the chat still',
+  );
+  await press('Escape', 27);
+  assert.equal(await scroll(), undefined);
+  assert.equal(await evaluate('document.activeElement.tagName'), 'P');
+  await press('Tab', 9);
+  assert.equal(
+    await evaluate('document.activeElement.tagName'),
+    'BUTTON',
+    'Leave the quote with Tab',
+  );
+
+  const focused = (selector) =>
+    evaluate(`document.activeElement.matches(${JSON.stringify(selector)})`);
+  await press('Tab', 9);
+  assert.ok(await focused('a.tcl-emote'));
+  await press('Enter', 13);
+  await press('Tab', 9);
+  assert.ok(
+    await focused('a.tcl-chat-tooltip-provider:focus-visible'),
+    'Tab reaches the source link',
+  );
+  await press('Tab', 9, 8);
+  assert.ok(await focused('a.tcl-emote'), 'Shift+Tab returns to the emote');
+  await press('Tab', 9);
+  await press('Escape', 27);
+  assert.ok(
+    await focused('a.tcl-emote[aria-expanded="false"]'),
+    'Escape restores focus and closes the card',
+  );
+  await press('Enter', 13);
+  await press('Tab', 9);
+  await press('Tab', 9);
+  assert.equal(
+    await evaluate('document.activeElement.textContent'),
+    'After emote',
+    'Continue through the chat',
+  );
+  assert.equal(await scroll(), undefined);
+  await press('Tab', 9, 8);
+  await press('Enter', 13);
+  await press('Tab', 9);
+  const original = await evaluate('location.href');
+  await press('Enter', 13);
+  const openedBy = Date.now() + 3_000;
+  while (Date.now() < openedBy) {
+    const { targetInfos } = await send('Target.getTargets');
+    if (targetInfos.some((tab) => tab.type === 'page' && tab.url === original + '#emote')) {
+      assert.equal(await evaluate('location.href'), original, 'Keep the chat open');
+      return;
+    }
+    await delay(20);
+  }
+  assert.fail('Enter on the source link should open the emote page in another tab');
+}
+
 async function confirmFixtureActions({ send, evaluate }, { dataKey, steps }) {
   const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
   for (const step of steps) {
@@ -340,6 +470,21 @@ testInBrowser(
 testInBrowser(
   'copy actions survive chat edits, follow the locale, and report clipboard outcomes',
   'chat-copy-actions.fixture.ts',
+);
+testInBrowser(
+  'chat tooltips preserve reply context and open previews for both third-party providers',
+  'chat-tooltips.fixture.ts',
+  (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
+);
+testInBrowser(
+  'moving across overlapping reply tooltips switches immediately and preserves wheel scrolling',
+  'chat-tooltip-pointer.fixture.ts',
+  (launch) => withChromeInput(launch, checkOverlappingReplies),
+);
+testInBrowser(
+  'keyboard readers can scroll long replies and open emote sources without losing their place in chat',
+  'chat-tooltip-keyboard.fixture.ts',
+  (launch) => withChromeInput(launch, checkTooltipKeyboard),
 );
 testInBrowser(
   'FFZ:GE redemptions enlarge only the last 7TV emote in the matching chat message',
