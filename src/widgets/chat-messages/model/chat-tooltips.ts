@@ -9,7 +9,7 @@ const HOVER_GRACE_MS = 140;
 type EmotePreview = Extract<TooltipContent, { kind: 'emote' }>;
 interface OpenTooltip {
   anchor: HTMLElement;
-  kind: TooltipContent['kind'];
+  content: TooltipContent;
 }
 
 function closest<T extends HTMLElement>(target: EventTarget | null, selector: string): T | null {
@@ -26,15 +26,15 @@ function describe(anchor: HTMLElement, open: boolean): void {
   if (open) {
     descriptions.push(TOOLTIP_ID);
   }
-  if (descriptions.length) {
-    anchor.setAttribute('aria-describedby', descriptions.join(' '));
-  } else {
+  if (!descriptions.length) {
     anchor.removeAttribute('aria-describedby');
+    return;
   }
+  anchor.setAttribute('aria-describedby', descriptions.join(' '));
 }
 
 export class ChatTooltips {
-  private readonly popup = new ChatTooltip();
+  private readonly popup: ChatTooltip;
   private readonly replyHints = new ReplyHints();
   private readonly emotes = new WeakMap<HTMLAnchorElement, EmotePreview>();
   private active?: OpenTooltip;
@@ -48,12 +48,13 @@ export class ChatTooltips {
     }
   });
   private readonly copyLabel = new MutationObserver(() => {
-    if (this.active?.kind === 'copy') {
-      this.openHint(this.active.anchor);
+    if (this.active?.content.kind === 'copy') {
+      this.showHint(this.active.anchor);
     }
   });
 
   constructor(private readonly root: HTMLElement) {
+    this.popup = new ChatTooltip(root);
     const { signal } = this.events;
     root.addEventListener('pointerover', this.onPointerOver, { signal });
     root.addEventListener('pointerout', this.onPointerOut, { signal });
@@ -62,7 +63,7 @@ export class ChatTooltips {
     root.addEventListener('click', this.onClick, { capture: true, signal });
     document.addEventListener('pointerdown', this.onOutsidePress, { capture: true, signal });
     document.addEventListener('keydown', this.onKeyDown, { capture: true, signal });
-    window.addEventListener('scroll', this.schedulePosition, {
+    window.addEventListener('scroll', this.onScroll, {
       capture: true,
       passive: true,
       signal,
@@ -80,9 +81,27 @@ export class ChatTooltips {
 
   updateReply(row: HTMLElement, visible: boolean): void {
     this.replyHints.update(row, visible);
-    if (this.active?.kind === 'reply' && row.contains(this.active.anchor)) {
-      this.openHint(this.active.anchor);
+    if (this.active?.content.kind !== 'reply') {
+      return;
     }
+    const { anchor, content: previous } = this.active;
+    const content = this.replyHints.content(anchor);
+    if (!content) {
+      this.close();
+      return;
+    }
+    const changed = content.author !== previous.author || content.text !== previous.text;
+    if (changed) {
+      this.show(anchor, content);
+      return;
+    }
+    if (row.contains(anchor)) {
+      this.schedulePosition();
+    }
+  }
+
+  refreshAuthorColor(): void {
+    this.popup.refreshAuthorColor();
   }
 
   release(row: HTMLElement): void {
@@ -98,27 +117,30 @@ export class ChatTooltips {
   }
 
   private show(anchor: HTMLElement, content: TooltipContent): void {
-    this.cancelClose();
     if (this.active?.anchor !== anchor) {
-      this.close();
-      this.active = { anchor, kind: content.kind };
-      this.visibility.observe(anchor);
-      this.resize.observe(this.root);
-      this.resize.observe(anchor);
-      this.resize.observe(this.popup.element);
-      if (content.kind === 'copy') {
-        this.copyLabel.observe(anchor, { attributes: true, attributeFilter: ['data-tcl-tooltip'] });
-      } else {
-        describe(anchor, true);
-      }
-      if (content.kind === 'emote') {
-        anchor.setAttribute('aria-expanded', 'true');
-        anchor.setAttribute('aria-controls', TOOLTIP_ID);
-      }
+      this.attach(anchor, content.kind);
     }
+    this.active = { anchor, content };
     this.popup.element.lang = anchor.closest('[lang]')?.getAttribute('lang') ?? '';
     this.popup.show(content);
     this.position();
+  }
+
+  private attach(anchor: HTMLElement, kind: TooltipContent['kind']): void {
+    this.close();
+    this.visibility.observe(anchor);
+    this.resize.observe(this.root);
+    this.resize.observe(anchor);
+    this.resize.observe(this.popup.element);
+    if (kind === 'copy') {
+      this.copyLabel.observe(anchor, { attributes: true, attributeFilter: ['data-tcl-tooltip'] });
+      return;
+    }
+    describe(anchor, true);
+    if (kind === 'emote') {
+      anchor.setAttribute('aria-expanded', 'true');
+      anchor.setAttribute('aria-controls', TOOLTIP_ID);
+    }
   }
 
   private close(): void {
@@ -133,10 +155,10 @@ export class ChatTooltips {
     this.copyLabel.disconnect();
     this.resize.disconnect();
     this.visibility.disconnect();
-    if (active.kind !== 'copy') {
+    if (active.content.kind !== 'copy') {
       describe(active.anchor, false);
     }
-    if (active.kind === 'emote') {
+    if (active.content.kind === 'emote') {
       active.anchor.setAttribute('aria-expanded', 'false');
       active.anchor.removeAttribute('aria-controls');
     }
@@ -145,24 +167,31 @@ export class ChatTooltips {
 
   private position(): void {
     const anchor = this.active?.anchor;
-    if (anchor && (!this.root.contains(anchor) || !this.popup.position(anchor, this.root))) {
+    if (anchor && (!this.root.contains(anchor) || !this.popup.position(anchor))) {
       this.close();
     }
   }
 
-  private readonly schedulePosition = (): void => {
-    if (this.active && !this.frame) {
-      this.frame = requestAnimationFrame(() => {
-        this.frame = 0;
-        this.position();
-      });
+  private readonly onScroll = (event: Event): void => {
+    if (!contains(this.popup.element, event.target)) {
+      this.schedulePosition();
     }
+  };
+
+  private readonly schedulePosition = (): void => {
+    if (!this.active || this.frame) {
+      return;
+    }
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      this.position();
+    });
   };
 
   private readonly cancelClose = (): void => window.clearTimeout(this.closeTimer);
 
   private readonly scheduleClose = (): void => {
-    if (this.active?.kind === 'emote') {
+    if (this.active?.content.kind === 'emote') {
       return;
     }
     this.cancelClose();
@@ -177,14 +206,25 @@ export class ChatTooltips {
   };
 
   private openHint(anchor: HTMLElement): void {
-    if (this.active?.kind === 'emote') {
+    if (this.active?.content.kind === 'emote') {
       return;
     }
+    this.cancelClose();
+    this.showHint(anchor);
+  }
+
+  private showHint(anchor: HTMLElement): void {
     const copy = anchor.dataset.tclTooltip;
-    const content = copy ? { kind: 'copy' as const, text: copy } : this.replyHints.content(anchor);
-    if (content) {
-      this.show(anchor, content);
-    } else if (this.active?.anchor === anchor) {
+    if (copy) {
+      this.show(anchor, { kind: 'copy', text: copy });
+      return;
+    }
+    const reply = this.replyHints.content(anchor);
+    if (reply) {
+      this.show(anchor, reply);
+      return;
+    }
+    if (this.active?.anchor === anchor) {
       this.close();
     }
   }
@@ -228,8 +268,11 @@ export class ChatTooltips {
 
   private toggleEmote(target: EventTarget | null): boolean {
     const anchor = closest<HTMLAnchorElement>(target, 'a.tcl-emote');
-    const emote = anchor && this.emotes.get(anchor);
-    if (!anchor || !emote) {
+    if (!anchor) {
+      return false;
+    }
+    const emote = this.emotes.get(anchor);
+    if (!emote) {
       return false;
     }
     if (this.active?.anchor === anchor) {
@@ -259,22 +302,55 @@ export class ChatTooltips {
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     if (event.key === 'Escape' && this.active) {
+      if (contains(this.popup.element, event.target)) {
+        this.active.anchor.focus({ preventScroll: true });
+      }
       this.close();
       event.preventDefault();
       return;
     }
-    if (
-      event.key === ' ' &&
-      !event.defaultPrevented &&
-      !event.repeat &&
-      !event.ctrlKey &&
-      !event.metaKey &&
-      !event.altKey &&
-      this.root.contains(event.target instanceof Node ? event.target : null) &&
-      this.toggleEmote(event.target)
-    ) {
-      event.preventDefault();
-      event.stopPropagation();
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) {
+      return;
     }
+    if (!this.handleChatKey(event)) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
   };
+
+  private handleChatKey(event: KeyboardEvent): boolean {
+    if (event.key === 'Tab' && this.active?.content.kind === 'emote') {
+      return this.tabThroughEmote(event, this.active.anchor);
+    }
+    const toggle = event.key === ' ' && !event.repeat && contains(this.root, event.target);
+    if (toggle) {
+      return this.toggleEmote(event.target);
+    }
+    if (
+      event.shiftKey ||
+      this.active?.content.kind !== 'reply' ||
+      event.target !== this.active.anchor
+    ) {
+      return false;
+    }
+    return this.popup.scrollByKey(event.key);
+  }
+
+  private tabThroughEmote(event: KeyboardEvent, anchor: HTMLElement): boolean {
+    // The popup lives at the end of document.body. Keep its link next to the emote in tab order.
+    if (event.target === anchor && !event.shiftKey) {
+      this.popup.focusEmoteLink();
+      return true;
+    }
+    const fromLink = contains(this.popup.element, event.target);
+    if (fromLink) {
+      anchor.focus({ preventScroll: true });
+    }
+    if (fromLink && event.shiftKey) {
+      return true;
+    }
+    this.close();
+    return false;
+  }
 }

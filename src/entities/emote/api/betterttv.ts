@@ -1,15 +1,12 @@
 import type { Emote } from '../model/emotes';
 import type { BetterTTVEmoteChange } from '../model/betterttv-channel-changes';
+import { betterTTVImageUrl, isBetterTTVId } from './betterttv-format';
 import { watchEmoteSocket } from './emote-socket';
 import { fetchPublicJson } from './public-json';
 import { isRecord } from '@/shared/lib/validation';
 
 const API = 'https://api.betterttv.net/3/cached';
 const EVENT_API = 'wss://sockets.betterttv.net/ws';
-
-function isEmoteId(value: unknown): value is string {
-  return typeof value === 'string' && /^[\da-f]{24}$/i.test(value);
-}
 
 function isEmoteCode(value: unknown): value is string {
   return typeof value === 'string' && /^[^\s]{1,100}$/u.test(value);
@@ -24,16 +21,16 @@ function normalizeEmote(value: unknown): Emote | undefined {
   if (!isRecord(value)) return;
 
   const { id, code, imageType, animated, modifier, width, height } = value;
-  if (!isEmoteId(id) || !isEmoteCode(code)) return;
-  const image = 'https://cdn.betterttv.net/emote/' + id + '/2x';
+  if (!isBetterTTVId(id) || !isEmoteCode(code)) return;
+  const hasAnimation = animated === true || imageType === 'gif';
 
   return {
     provider: 'betterTTV',
     id,
     code,
     page: 'https://betterttv.com/emotes/' + id,
-    image,
-    stillImage: animated === true || imageType === 'gif' ? image + '.png' : undefined,
+    image: betterTTVImageUrl(id),
+    stillImage: hasAnimation ? betterTTVImageUrl(id, 'static') : undefined,
     width: imageDimension(width),
     height: imageDimension(height),
     listed: true,
@@ -82,13 +79,13 @@ function readEmoteChange(
         return;
       }
       const { id, code } = data.emote;
-      if (!isEmoteId(id) || !isEmoteCode(code)) {
+      if (!isBetterTTVId(id) || !isEmoteCode(code)) {
         return;
       }
       return { kind: 'rename', id, code };
     }
     case 'emote_delete':
-      if (!isEmoteId(data.emoteId)) {
+      if (!isBetterTTVId(data.emoteId)) {
         return;
       }
       return { kind: 'remove', id: data.emoteId };

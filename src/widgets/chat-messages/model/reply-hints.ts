@@ -3,99 +3,198 @@ import type { TooltipContent } from '../ui/chat-tooltip';
 
 const REPLY_LINE = '.reply-line, [class*="reply-line--"], .chat-line__reply';
 const REPLY_AUTHOR = /^\s*[^@]*(@[\da-z_]{1,25})\s*[:：]\s*([\s\S]*)$/i;
-const CONTROL = 'button, a[href], [role="button"], [tabindex]';
+const ACTION = 'button, a[href], [role="button"]';
+const CONTROL = ACTION + ', [tabindex]';
 export const REPLY_HINT = '[data-tcl-reply-hint]';
 
 type ReplyContent = Extract<TooltipContent, { kind: 'reply' }>;
 
-interface ReplyHint {
+interface ReplyQuote {
   label: HTMLElement;
-  trigger: HTMLElement;
-  visibleText: string;
+  visible: ReplyContent;
+  content: ReplyContent;
   title: string | null;
   ownsTitle: boolean;
+}
+
+interface ReplyControl {
+  trigger: HTMLElement;
   addedTabIndex: boolean;
 }
 
-function findLabel(row: HTMLElement, previous: ReplyHint | undefined): HTMLElement | undefined {
-  const quote = row.querySelector<HTMLElement>(REPLY_LINE);
-  if (quote?.closest(ROW) === row) {
-    if (quote.matches('p')) {
+interface ReplyHint {
+  quote: ReplyQuote;
+  control: ReplyControl;
+}
+
+function parseReply(text: string): ReplyContent {
+  const match = REPLY_AUTHOR.exec(text);
+  if (match) {
+    return { kind: 'reply', author: match[1], text: match[2] };
+  }
+  return { kind: 'reply', text };
+}
+
+function matchesMessage(visible: string, full: string): boolean {
+  if (visible === full) {
+    return true;
+  }
+  const prefix = visible.replace(/(?:…|\.\.\.)$/, '').trimEnd();
+  return prefix.length > 0 && prefix !== visible && full.startsWith(prefix);
+}
+
+function replyContent(
+  label: HTMLElement,
+  visible: ReplyContent,
+  title: string | null,
+): ReplyContent {
+  const text = title?.trim();
+  if (!text) {
+    return visible;
+  }
+  // With separate author and message spans, even a leading @mention belongs to the message.
+  const first = label.firstElementChild;
+  const separateAuthor = first?.nextElementSibling && first.textContent.trim() === visible.author;
+  if (separateAuthor || (visible.author && matchesMessage(visible.text, text))) {
+    return { ...visible, text };
+  }
+  const full = parseReply(text);
+  if (full.author) {
+    return full;
+  }
+  return { ...visible, text };
+}
+
+function savedTitle(previous: ReplyQuote, visible: ReplyContent): string | null {
+  const { visible: old, content, title } = previous;
+  if (old.author === visible.author && old.text === visible.text) {
+    return title;
+  }
+  if (!title || !visible.author) {
+    return null;
+  }
+  // Twitch can write a message-only title before replacing both the author and the excerpt.
+  const message = title.trim();
+  if (old.author !== visible.author && matchesMessage(old.text, message)) {
+    return null;
+  }
+  if (matchesMessage(visible.text, message)) {
+    return title;
+  }
+  // Older titles include a reply header. Both the author and the excerpt must still match.
+  if (content.author === visible.author && matchesMessage(visible.text, content.text)) {
+    return title;
+  }
+  return null;
+}
+
+function readQuote(label: HTMLElement, previous?: ReplyQuote): ReplyQuote {
+  const visible = parseReply(label.textContent.trim());
+  const suppressed =
+    previous?.label === label && previous.ownsTitle && label.getAttribute('title') === '';
+  let title = label.title || null;
+  if (suppressed) {
+    title = savedTitle(previous, visible);
+  }
+  if (label.matches(ACTION) && title && !REPLY_AUTHOR.test(title)) {
+    title = null;
+  }
+  const content = replyContent(label, visible, title);
+  return { label, visible, content, title, ownsTitle: suppressed || title !== null };
+}
+
+function findQuote(row: HTMLElement, previous?: ReplyQuote): ReplyQuote | undefined {
+  const line = row.querySelector<HTMLElement>(REPLY_LINE);
+  if (line?.closest(ROW) === row) {
+    return readQuote(line.querySelector('p') ?? line, previous);
+  }
+
+  // Twitch also renders a plain paragraph with the author in the text and only the message in title.
+  for (const label of row.querySelectorAll<HTMLParagraphElement>('p[title]')) {
+    if (label.closest(ROW) !== row || label.closest(BODY)) {
+      continue;
+    }
+    const quote = readQuote(label, previous);
+    if (quote.ownsTitle && quote.content.author) {
       return quote;
     }
-    return quote.querySelector<HTMLElement>('p') ?? quote;
   }
-  // Some Twitch rows only mark the reply with the quoted paragraph's title.
-  const titled = Array.from(row.querySelectorAll<HTMLElement>('p[title]')).find(
-    (element) =>
-      element.closest(ROW) === row && !element.closest(BODY) && REPLY_AUTHOR.test(element.title),
-  );
-  if (titled) {
-    return titled;
+}
+
+function restoreTitle(quote: ReplyQuote): void {
+  const { label } = quote;
+  if (!quote.ownsTitle || label.getAttribute('title') !== '') {
+    return;
   }
-  if (previous?.label.closest(ROW) === row) {
-    return previous.label;
+  const title = savedTitle(quote, parseReply(label.textContent.trim()));
+  if (title === null) {
+    label.removeAttribute('title');
+    return;
   }
+  label.title = title;
+}
+
+function ownsTabIndex(control: ReplyControl): boolean {
+  return control.addedTabIndex && control.trigger.getAttribute('tabindex') === '0';
+}
+
+function findTrigger(row: HTMLElement, label: HTMLElement, previous?: ReplyControl): HTMLElement {
+  let control = label.closest<HTMLElement>(CONTROL);
+  // A tabindex added by Boo must not hide a new button wrapped around the paragraph.
+  if (
+    previous &&
+    control === previous.trigger &&
+    ownsTabIndex(previous) &&
+    !control.matches(ACTION)
+  ) {
+    control = control.parentElement?.closest<HTMLElement>(CONTROL) ?? null;
+  }
+  if (control && control !== row && control.closest(ROW) === row) {
+    return control;
+  }
+  return label;
+}
+
+function bindControl(trigger: HTMLElement): ReplyControl {
+  const addedTabIndex = !trigger.hasAttribute('tabindex') && trigger.tabIndex < 0;
+  if (addedTabIndex) {
+    trigger.tabIndex = 0;
+  }
+  trigger.setAttribute('data-tcl-reply-hint', '');
+  return { trigger, addedTabIndex };
 }
 
 export class ReplyHints {
   private readonly byRow = new Map<HTMLElement, ReplyHint>();
-  private readonly byTrigger = new WeakMap<HTMLElement, ReplyHint>();
+  private readonly byTrigger = new WeakMap<HTMLElement, ReplyContent>();
 
   update(row: HTMLElement, visible: boolean): void {
-    const previous = this.byRow.get(row);
-    const label = visible ? findLabel(row, previous) : undefined;
-    const visibleText = label?.textContent?.trim() ?? '';
-    const nativeTitle = label?.getAttribute('title');
-    let title = nativeTitle || null;
-    if (label?.matches('button, a[href], [role="button"]') && title && !REPLY_AUTHOR.test(title)) {
-      title = null;
+    if (!visible) {
+      this.remove(row);
+      return;
     }
-    if (!label || (!title && !visibleText)) {
+    const previous = this.byRow.get(row);
+    const quote = findQuote(row, previous?.quote);
+    if (!quote || (!quote.content.author && !quote.content.text)) {
       this.remove(row);
       return;
     }
 
-    let hint = previous;
-    if (hint?.label !== label) {
-      this.remove(row);
-      const control = label.closest<HTMLElement>(CONTROL);
-      let trigger = label;
-      if (control?.closest(ROW) === row && control !== row) {
-        trigger = control;
-      }
-      const addedTabIndex = !trigger.hasAttribute('tabindex') && trigger.tabIndex < 0;
-      if (addedTabIndex) {
-        trigger.tabIndex = 0;
-      }
-      trigger.setAttribute('data-tcl-reply-hint', '');
-      hint = { label, trigger, visibleText, title, ownsTitle: false, addedTabIndex };
-      this.byRow.set(row, hint);
-      this.byTrigger.set(trigger, hint);
-    } else {
-      if (nativeTitle !== '' || visibleText !== hint.visibleText) {
-        hint.title = title;
-      }
-      hint.visibleText = visibleText;
+    if (previous && previous.quote.label !== quote.label) {
+      restoreTitle(previous.quote);
     }
-    if (title !== null) {
-      // An empty title also masks an ancestor's tooltip while pointing at the quote.
-      label.title = '';
-      hint.ownsTitle = true;
+    if (quote.ownsTitle && quote.label.title) {
+      quote.label.title = '';
     }
+
+    const trigger = findTrigger(row, quote.label, previous?.control);
+    const control = this.updateControl(trigger, previous?.control);
+    this.byRow.set(row, { quote, control });
+    this.byTrigger.set(trigger, quote.content);
   }
 
   content(trigger: HTMLElement): ReplyContent | undefined {
-    const hint = this.byTrigger.get(trigger);
-    if (!hint) {
-      return;
-    }
-    const text = hint.title?.trim() || hint.visibleText;
-    const match = REPLY_AUTHOR.exec(text);
-    if (match?.[2]) {
-      return { kind: 'reply', author: match[1], text: match[2] };
-    }
-    return { kind: 'reply', text };
+    return this.byTrigger.get(trigger);
   }
 
   remove(row: HTMLElement): void {
@@ -103,19 +202,27 @@ export class ReplyHints {
     if (!hint) {
       return;
     }
-    const { label, trigger, title, ownsTitle, addedTabIndex } = hint;
-    if (ownsTitle && label.getAttribute('title') === '') {
-      if (title === null) {
-        label.removeAttribute('title');
-      } else {
-        label.title = title;
-      }
+    restoreTitle(hint.quote);
+    this.unbind(hint.control);
+    this.byRow.delete(row);
+  }
+
+  private updateControl(trigger: HTMLElement, previous?: ReplyControl): ReplyControl {
+    if (previous?.trigger === trigger) {
+      return previous;
     }
-    if (addedTabIndex && trigger.getAttribute('tabindex') === '0') {
+    if (previous) {
+      this.unbind(previous);
+    }
+    return bindControl(trigger);
+  }
+
+  private unbind(control: ReplyControl): void {
+    const { trigger } = control;
+    if (ownsTabIndex(control)) {
       trigger.removeAttribute('tabindex');
     }
     trigger.removeAttribute('data-tcl-reply-hint');
-    this.byRow.delete(row);
     this.byTrigger.delete(trigger);
   }
 }

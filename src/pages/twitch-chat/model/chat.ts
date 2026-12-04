@@ -145,10 +145,12 @@ class Chat {
       const element =
         record.target instanceof Element ? record.target : record.target.parentElement;
       const row = element?.closest<HTMLElement>(ROW);
-      if (record.type === 'attributes' && record.attributeName === 'title') {
-        if (row && element?.getAttribute('title') !== '') {
-          this.rows.updateReplyTooltip(row);
-        }
+      const titleChanged = record.attributeName === 'title';
+      if (titleChanged && element?.getAttribute('title') === '') {
+        continue;
+      }
+      if (titleChanged && row) {
+        this.rows.updateReplyTooltip(row);
         continue;
       }
       if (row) {

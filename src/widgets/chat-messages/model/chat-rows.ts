@@ -12,6 +12,7 @@ import {
   TEXT,
   isTwitchGiantEmoteReward,
 } from '@/shared/lib/twitch';
+import { USERNAME } from '../lib/chat-author';
 import { matchRule, readRules } from '../lib/filters';
 import type { MessageText } from '../lib/filters';
 import { MessagePreviews } from '@/features/link-previews';
@@ -24,7 +25,6 @@ export const OWNED = '.tcl-owned';
 const CHAT_LINK = 'a.link-fragment, a[data-a-target="chat-message-link"]';
 const PART = [TEXT, NATIVE_EMOTE, CHAT_LINK, ':is(' + BODY + ') a'].join(', ');
 const BADGE_IMAGE = 'img.chat-badge, [data-a-target="chat-badge"] img';
-const USERNAME = '.chat-author__display-name, [data-a-target="chat-message-username"]';
 const FRAME_BUDGET = 7;
 
 const behaviorKeys: ReadonlySet<SettingKey> = new Set([
@@ -188,6 +188,9 @@ export class ChatRows {
   }
 
   updateSettings(patch: Partial<Settings>): void {
+    if (patch.showNameColors !== undefined) {
+      this.tooltips?.refreshAuthorColor();
+    }
     if (patch.hideRules !== undefined) this.hideRules = readRules(patch.hideRules);
     if (patch.highlightRules !== undefined) this.highlightRules = readRules(patch.highlightRules);
     const keys = Object.keys(patch) as SettingKey[];

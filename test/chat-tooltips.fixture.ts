@@ -2,6 +2,7 @@ import chatStyles from '../extension/chat.css';
 import { largeEmoteImage, sevenTVImageUrl } from '@/entities/emote';
 import type { Emote, EmoteProvider } from '@/entities/emote';
 import { defaults } from '@/entities/settings';
+import { applyAppearance } from '@/features/chat-appearance';
 import { createLocaleStore } from '@/shared/i18n';
 import { ChatRows } from '@/widgets/chat-messages';
 
@@ -14,11 +15,13 @@ function expect(condition: unknown, message: string): asserts condition {
 }
 
 function makeEmote(code: string, provider: EmoteProvider): Emote {
+  const id = '54fa8f1401e468494b85b537';
+  const host = provider === 'sevenTV' ? '7tv.app' : 'betterttv.com';
   return {
     code,
     provider,
-    id: '54fa8f1401e468494b85b537',
-    page: 'https://example.com/emote',
+    id,
+    page: 'https://' + host + '/emotes/' + id,
     image: pixel,
     width: 28,
     height: 28,
@@ -30,9 +33,254 @@ function makeEmote(code: string, provider: EmoteProvider): Emote {
 const awaitRender = () => new Promise<void>((resolve) => window.setTimeout(resolve, 55));
 const tooltip = () => document.querySelector<HTMLElement>('#tcl-chat-tooltip');
 
+function checkProviderLink(emote: Emote): void {
+  const link = tooltip()?.querySelector<HTMLAnchorElement>('a.tcl-chat-tooltip-provider');
+  expect(link?.href === emote.page, 'Link to the displayed emote on its provider website');
+  expect(link.target === '_blank', 'Keep Twitch open in its own tab');
+  expect(
+    link.relList.contains('noopener') && link.relList.contains('noreferrer'),
+    'Isolate the new tab',
+  );
+  expect(
+    link.getAttribute('aria-label')?.includes(emote.code),
+    'Identify the emote for screen readers',
+  );
+  link.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse' }));
+  expect(link.isConnected, 'Pressing the source link must keep it available for the click');
+}
+
+function hover(element: HTMLElement): void {
+  element.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
+}
+
+function replyAuthorColor(): string {
+  const author = tooltip()?.querySelector('.tcl-chat-tooltip-author');
+  expect(author, 'Show the quoted author');
+  return getComputedStyle(author).color;
+}
+
+function checkReplyAuthorColor(chat: ChatRows, root: HTMLElement, quote: HTMLElement): void {
+  const source = document.createElement('div');
+  source.className = 'chat-line__message';
+  const name = source.appendChild(document.createElement('span'));
+  name.className = 'chat-author__display-name';
+  name.dataset.aUser = 'PixelTea';
+  name.textContent = 'Localized display name';
+  name.style.color = 'rgb(255, 105, 180)';
+  document.body.prepend(source);
+  hover(quote);
+  expect(replyAuthorColor() === 'rgb(191, 148, 255)', 'Ignore names outside the current chat');
+
+  root.append(source);
+  hover(quote);
+  expect(
+    replyAuthorColor() === getComputedStyle(name).color,
+    'Match the login regardless of casing',
+  );
+  applyAppearance({ ...defaults, showNameColors: false });
+  chat.updateSettings({ showNameColors: false });
+  const popup = tooltip();
+  expect(
+    popup && replyAuthorColor() === getComputedStyle(popup).color,
+    'Turning off name colors also updates the open tooltip',
+  );
+  applyAppearance(defaults);
+  chat.updateSettings({ showNameColors: true });
+  expect(replyAuthorColor() === name.style.color, 'Restore the author color when enabled again');
+
+  source.dataset.aUser = 'pixeltea';
+  delete name.dataset.aUser;
+  source.style.setProperty('--name-color', 'rgb(0, 255, 127)');
+  name.style.color = 'var(--name-color)';
+  quote.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  applyAppearance({ ...defaults, showNameColors: false });
+  chat.updateSettings({ showNameColors: false });
+  hover(quote);
+  expect(replyAuthorColor() !== 'rgb(0, 255, 127)', 'Open the hint with name colors disabled');
+  applyAppearance(defaults);
+  chat.updateSettings({ showNameColors: true });
+  expect(
+    replyAuthorColor() === 'rgb(0, 255, 127)',
+    'Resolve the row color when enabling name colors on an already open hint',
+  );
+  source.remove();
+  hover(quote);
+  expect(
+    replyAuthorColor() === 'rgb(191, 148, 255)',
+    'Use the theme accent after the author leaves the chat history',
+  );
+  document.documentElement.classList.add('tw-root--theme-light');
+  expect(
+    replyAuthorColor() === 'rgb(101, 34, 198)',
+    'Follow the light theme without a matching author',
+  );
+  document.documentElement.classList.remove('tw-root--theme-light');
+}
+
+async function checkTwitchReply(chat: ChatRows, root: HTMLElement): Promise<void> {
+  const row = document.createElement('div');
+  row.className = 'chat-line__message';
+  row.tabIndex = 0;
+  const bodyText = row.appendChild(document.createElement('div'));
+  bodyText.dataset.aTarget = 'chat-line-message-body';
+  const ordinary = bodyText.appendChild(document.createElement('p'));
+  ordinary.textContent = '@reader: an ordinary chat message';
+  ordinary.title = 'Keep this title';
+  const quote = row.appendChild(document.createElement('p'));
+  const author = document.createElement('span');
+  author.dir = 'auto';
+  author.textContent = '@pixeltea';
+  const message = document.createElement('span');
+  message.dir = 'auto';
+  message.textContent = 'Is this the original message?';
+  quote.append('Replying to ', author, ': ', message);
+  quote.title = message.textContent;
+  root.prepend(row);
+  chat.enqueue(row);
+  await awaitRender();
+  expect(
+    ordinary.title === 'Keep this title' && !ordinary.hasAttribute('tabindex'),
+    'Ignore mentions inside the message body',
+  );
+  expect(
+    quote.getAttribute('title') === '' && quote.tabIndex === 0,
+    'Replace the native Twitch hint',
+  );
+  hover(message);
+  expect(
+    tooltip()?.querySelector('.tcl-chat-tooltip-author')?.textContent === '@pixeltea' &&
+      tooltip()?.textContent === '@pixeltea' + message.textContent,
+    'Use a message-only title in the Twitch paragraph without a reply class',
+  );
+  checkReplyAuthorColor(chat, root, quote);
+  message.textContent = '@reader: is this the original message?';
+  quote.title = message.textContent;
+  chat.updateReplyTooltip(row);
+  expect(
+    tooltip()?.textContent === '@pixeltea' + message.textContent,
+    'Read the author from the paragraph and keep mentions in the message',
+  );
+
+  const updated = '@pixeltea: the new full message';
+  quote.title = updated;
+  chat.updateReplyTooltip(row);
+  await awaitRender();
+  message.textContent = '@pixeltea: the new…';
+  chat.enqueue(row);
+  await awaitRender();
+  expect(
+    tooltip()?.querySelector('.tcl-chat-tooltip-body')?.lastChild?.textContent === updated,
+    'Keep the full title and the repeated author mention when Twitch updates the text later',
+  );
+  chat.updateReplyTooltip(row, false);
+  expect(quote.title === updated, 'Restore the complete title after separate updates');
+  chat.updateReplyTooltip(row);
+  hover(message);
+  author.textContent = '@other';
+  chat.updateReplyTooltip(row);
+  expect(
+    tooltip()?.textContent === '@other' + message.textContent,
+    'Do not reuse an earlier author’s full message when the abbreviated text happens to match',
+  );
+  quote.title = 'A different complete message';
+  chat.updateReplyTooltip(row);
+  author.textContent = '@pixeltea';
+  message.textContent = 'A different...';
+  chat.updateReplyTooltip(row);
+  expect(
+    tooltip()?.textContent === '@pixelteaA different complete message',
+    'Accept a new message-only title written before both the author and the excerpt change',
+  );
+  message.textContent = 'A different message';
+  chat.updateReplyTooltip(row);
+  expect(
+    tooltip()?.textContent === '@pixelteaA different message',
+    'Discard an unrelated saved title',
+  );
+
+  const longMessage = 'A long quoted message. '.repeat(160).trimEnd();
+  quote.title = longMessage;
+  chat.updateReplyTooltip(row);
+  const body = tooltip()?.querySelector<HTMLElement>('.tcl-chat-tooltip-body');
+  expect(body && body.scrollHeight > body.clientHeight + 60, 'Constrain a long reply to the chat');
+  body.scrollTop = 60;
+  await awaitRender();
+  expect(body.scrollTop === 60, 'Keep the reading position after scrolling inside the tooltip');
+  root.style.height = '460px';
+  window.dispatchEvent(new Event('resize'));
+  await awaitRender();
+  expect(body.scrollTop === 60, 'Measuring the tooltip again must preserve its scroll position');
+  chat.updateReplyTooltip(row);
+  expect(body.scrollTop === 60, 'Refreshing an unchanged row must preserve its scroll position');
+  root.style.height = '490px';
+
+  quote.dispatchEvent(new PointerEvent('pointerout', { bubbles: true }));
+  quote.title = 'Updated after leaving';
+  chat.updateReplyTooltip(row);
+  await new Promise((resolve) => window.setTimeout(resolve, 220));
+  expect(!tooltip(), 'Refreshing a quote after pointerout must not cancel dismissal');
+  quote.title = longMessage;
+  chat.updateReplyTooltip(row);
+  hover(message);
+
+  const button = document.createElement('button');
+  button.setAttribute('aria-describedby', 'native-description');
+  row.append(button);
+  button.append(quote);
+  chat.updateReplyTooltip(row);
+  expect(!quote.hasAttribute('tabindex') && !tooltip(), 'Release the standalone paragraph');
+  button.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+  expect(
+    tooltip()?.textContent?.endsWith(longMessage),
+    'Use the new button and keep the full quote',
+  );
+
+  const replacement = document.createElement('button');
+  button.replaceWith(replacement);
+  replacement.append(quote);
+  chat.updateReplyTooltip(row);
+  expect(
+    !tooltip() &&
+      !button.hasAttribute('data-tcl-reply-hint') &&
+      button.getAttribute('aria-describedby') === 'native-description',
+    'Detach the old button and preserve its native description',
+  );
+  hover(quote);
+  expect(
+    tooltip()?.textContent?.endsWith(longMessage),
+    'Keep the full quote across button replacement',
+  );
+  replacement.replaceWith(quote);
+  chat.updateReplyTooltip(row);
+  quote.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+  expect(
+    quote.tabIndex === 0 && tooltip()?.textContent?.endsWith(longMessage),
+    'Restore keyboard access after unwrapping',
+  );
+  chat.updateReplyTooltip(row, false);
+  expect(quote.title === longMessage, 'Restore the original title after reparenting');
+
+  chat.updateReplyTooltip(row);
+  hover(quote);
+  quote.removeAttribute('title');
+  quote.textContent = 'An ordinary paragraph';
+  chat.updateReplyTooltip(row);
+  hover(quote);
+  expect(
+    !tooltip() &&
+      !quote.hasAttribute('title') &&
+      !quote.hasAttribute('tabindex') &&
+      !quote.hasAttribute('data-tcl-reply-hint'),
+    'Release a reused paragraph without restoring the old quote',
+  );
+  row.remove();
+  chat.releaseRemoved(row);
+}
+
 async function exercise(): Promise<void> {
   document.head.appendChild(document.createElement('style')).textContent = chatStyles;
   const root = document.body.appendChild(document.createElement('main'));
+  root.className = 'chat-room';
   root.style.cssText = 'width: 250px; height: 490px; padding-top: 85px; box-sizing: border-box';
   document.body.style.margin = '16px';
 
@@ -57,16 +305,25 @@ async function exercise(): Promise<void> {
   const locale = createLocaleStore('en');
   let settings = { ...defaults, copyMessages: true };
   const chat = new ChatRows(locale, () => ({ settings, emotes }));
+  let finishCopy: () => void = () => {
+    throw new Error('Expected a pending clipboard write');
+  };
   Object.defineProperty(navigator, 'clipboard', {
-    value: { writeText: () => Promise.resolve() },
+    value: {
+      writeText: () =>
+        new Promise<void>((resolve) => {
+          finishCopy = resolve;
+        }),
+    },
   });
   chat.mount(root);
   try {
+    await checkTwitchReply(chat, root);
     chat.invalidate();
     await awaitRender();
     expect(quote.getAttribute('title') === '', 'Replace the browser title on the quoted message');
     expect(reply.title === 'Open thread', 'Preserve the separate thread control title');
-    quote.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
+    hover(quote);
     expect(
       tooltip()?.querySelector('.tcl-chat-tooltip-author')?.textContent === '@pixeltea' &&
         tooltip()?.textContent?.endsWith('This is a long message: keep its complete text.'),
@@ -76,6 +333,23 @@ async function exercise(): Promise<void> {
       reply.getAttribute('aria-describedby') === 'native-description tcl-chat-tooltip',
       'Keep the original accessible description while the custom hint is open',
     );
+    quote.title = '@pixeltea: a message starting with a mention';
+    chat.updateReplyTooltip(row);
+    quote.textContent = 'Replying to @pixeltea: @pixeltea: a message…';
+    chat.updateReplyTooltip(row);
+    expect(
+      tooltip()?.textContent === '@pixeltea@pixeltea: a message starting with a mention',
+      'Keep a leading mention even when the quote has no separate author span',
+    );
+    quote.title = 'Replying to @other: The reply preview changed.';
+    chat.updateReplyTooltip(row);
+    expect(
+      tooltip()?.textContent === '@otherThe reply preview changed.',
+      'A full reply header can update the author before the visible text changes',
+    );
+    quote.textContent = 'Replying to @pixeltea: The reply preview…';
+    chat.updateReplyTooltip(row);
+    expect(tooltip()?.textContent === '@pixelteaThe reply preview…', 'Discard the stale header');
     quote.title = 'Replying to @pixeltea: The reply preview changed.';
     chat.updateReplyTooltip(row);
     expect(quote.getAttribute('title') === '', 'Suppress a title rewritten by Twitch');
@@ -92,8 +366,12 @@ async function exercise(): Promise<void> {
     copy.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
     expect(tooltip()?.textContent === 'Copy message', 'Focus shows the copy hint');
     copy.click();
-    await awaitRender();
+    copy.dispatchEvent(new PointerEvent('pointerout', { bubbles: true }));
+    finishCopy();
+    await new Promise((resolve) => window.setTimeout(resolve, 0));
     expect(tooltip()?.textContent === 'Copied', 'Clipboard feedback updates the open hint');
+    await new Promise((resolve) => window.setTimeout(resolve, 220));
+    expect(!tooltip(), 'Late clipboard feedback must not keep the tooltip open after pointerout');
 
     const [first, second] = row.querySelectorAll<HTMLAnchorElement>('.tcl-emote');
     expect(first && second, 'Both third-party emotes are available');
@@ -104,6 +382,7 @@ async function exercise(): Promise<void> {
         tooltip()?.querySelector('.tcl-chat-tooltip-name')?.textContent === sevenTV.code,
       'The first click opens the 7TV preview',
     );
+    checkProviderLink(sevenTV);
     expect(
       tooltip()?.querySelector('img')?.getBoundingClientRect().width === 76,
       'The preview enlarges the image to 76 pixels',
@@ -120,6 +399,7 @@ async function exercise(): Promise<void> {
         second.getAttribute('aria-expanded') === 'true',
       'Space switches to the BetterTTV preview',
     );
+    checkProviderLink(betterTTV);
     second.click();
     expect(!tooltip(), 'Clicking the same emote dismisses its preview');
     let followsLink = false;
@@ -160,6 +440,26 @@ async function exercise(): Promise<void> {
   );
 
   const still = 'https://cdn.betterttv.net/emote/' + betterTTV.id + '/2x.png';
+  const animated = 'https://cdn.betterttv.net/emote/' + betterTTV.id + '/2x';
+  const animatedImage = largeEmoteImage(
+    { ...betterTTV, image: animated, stillImage: still },
+    true,
+    () => {},
+  );
+  expect(
+    animatedImage.src === 'https://cdn.betterttv.net/emote/' + betterTTV.id + '/3x',
+    'Enlarge animated BetterTTV images without forcing a still frame',
+  );
+  for (const image of [
+    animated.replace(betterTTV.id, 'invalid'),
+    animated + '?v=1',
+    animated.replace('cdn.betterttv.net', 'example.com'),
+  ]) {
+    expect(
+      largeEmoteImage({ ...betterTTV, image }, true, () => {}).src === image,
+      'Leave unrecognized image URLs unchanged',
+    );
+  }
   const bttvImage = largeEmoteImage({ ...betterTTV, stillImage: still }, false, () => {});
   expect(bttvImage.src.endsWith('/3x.png'), 'Use the high-resolution still BetterTTV image');
   bttvImage.dispatchEvent(new Event('error'));

@@ -1,3 +1,4 @@
+import { betterTTVLargeImageUrl } from '../api/betterttv-format';
 import { sevenTVLargeImageUrl } from '../api/seventv-format';
 import { emoteSource } from '../model/emotes';
 import type { EmoteThumbnail } from '../model/emotes';
@@ -23,13 +24,7 @@ export function largeEmoteImage(
   onUnavailable: (image: HTMLImageElement) => void,
 ): HTMLImageElement {
   const fallback = emoteSource(emote, animated);
-  const betterTTV = /^(https:\/\/cdn\.betterttv\.net\/emote\/[\da-f]{24}\/)2x(\.png)?$/i.exec(
-    fallback,
-  );
-  let source = sevenTVLargeImageUrl(fallback) ?? fallback;
-  if (betterTTV) {
-    source = betterTTV[1] + '3x' + (betterTTV[2] ?? '');
-  }
+  let source = sevenTVLargeImageUrl(fallback) ?? betterTTVLargeImageUrl(fallback) ?? fallback;
   const image = emoteImage({ ...emote, image: source }, true);
   image.addEventListener('error', () => {
     if (source !== fallback) {
