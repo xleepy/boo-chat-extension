@@ -2,6 +2,7 @@ import type { Emote } from '@/entities/emote';
 import { emoteImage, isSevenTVId, largeEmoteImage, sevenTVImageUrl } from '@/entities/emote';
 import type { Settings } from '@/entities/settings';
 import type { MessagePreviews } from '@/features/link-previews';
+import { externalLink } from '../lib/external-link';
 
 export function webUrl(text: string): URL | undefined {
   const address = /^www\./i.test(text) ? 'https://' + text : text;
@@ -52,15 +53,6 @@ function imageLinkUrl(url: URL): string | undefined {
     (hostname === 'kappa.lol' || hostname.endsWith('.kappa.lol')) &&
     /^\/[a-z0-9_-]+\/?$/i.test(pathname);
   if ((imageFile || kappa) && url.protocol === 'https:') return url.href;
-}
-
-function link(text: string, href: string): HTMLAnchorElement {
-  const anchor = document.createElement('a');
-  anchor.textContent = text;
-  anchor.href = href;
-  anchor.target = '_blank';
-  anchor.rel = 'noopener noreferrer';
-  return anchor;
 }
 
 export class MessageChanges {
@@ -114,6 +106,8 @@ interface Word {
   suffix: string;
 }
 
+type ChatWord = Word & ({ emote: Emote } | { url: URL });
+
 function splitPunctuation(token: string): Word {
   const prefix = token.match(/^[("'[{<«“‘]+/u)?.[0] ?? '';
   let content = token.slice(prefix.length);
@@ -129,6 +123,32 @@ function splitPunctuation(token: string): Word {
     content = content.slice(0, -1);
   }
   return { prefix, content, suffix };
+}
+
+function parseChatWord(token: string, emotes: ReadonlyMap<string, Emote>): ChatWord | undefined {
+  // Twitch can append a combining grapheme joiner to a repeated message.
+  const code = token.replaceAll('\u034f', '');
+  const exact = emotes.get(code);
+  let word: Word;
+  if (exact) {
+    word = { prefix: '', content: token, suffix: '' };
+  } else {
+    word = splitPunctuation(token);
+  }
+  const url = webUrl(word.content);
+  if (url) {
+    return { ...word, url };
+  }
+  if (exact) {
+    return { ...word, emote: exact };
+  }
+  if (code !== token) {
+    word = splitPunctuation(code);
+  }
+  const emote = emotes.get(word.content);
+  if (emote) {
+    return { ...word, emote };
+  }
 }
 
 interface EmoteComposition {
@@ -201,50 +221,47 @@ export class MessageRenderer {
         continue;
       }
 
-      // Twitch can append a combining grapheme joiner to a repeated message.
-      const code = token.replaceAll('\u034f', '');
-      const exactEmote = this.emotes.get(code);
-      const rawWord = exactEmote
-        ? { prefix: '', content: token, suffix: '' }
-        : splitPunctuation(token);
-      const url = webUrl(rawWord.content);
-      const word = !url && !exactEmote && code !== token ? splitPunctuation(code) : rawWord;
-      const emote = url ? undefined : (exactEmote ?? this.emotes.get(word.content));
-      if (emote || url) {
-        replacement ??= document.createElement('span');
-        replacement.append(plainText);
-        plainText = '';
-        const composition = this.currentEmote;
-        if (composition && emote?.overlay && this.settings.zeroWidth && !word.prefix) {
-          this.addOverlay(composition, emote);
-        } else {
-          replacement.append(whitespace + word.prefix);
-          if (emote) {
-            replacement.append(this.inlineEmote(emote));
-          } else if (url) {
-            const anchor = link(word.content, url.href);
-            anchor.className = 'tcl-chat-link';
-            replacement.append(anchor);
-            this.addPreview(anchor, url);
-            this.currentEmote = undefined;
-          }
-        }
-        replacement.append(word.suffix);
-        if (word.suffix) {
-          this.currentEmote = undefined;
-        }
-      } else {
+      const word = parseChatWord(token, this.emotes);
+      if (!word) {
         plainText += whitespace + token;
+        whitespace = '';
+        this.currentEmote = undefined;
+        continue;
+      }
+
+      replacement ??= document.createElement('span');
+      replacement.append(plainText);
+      plainText = '';
+      this.appendWord(replacement, word, whitespace);
+      replacement.append(word.suffix);
+      if (word.suffix) {
         this.currentEmote = undefined;
       }
       whitespace = '';
     }
 
-    if (replacement) {
-      replacement.append(plainText + whitespace);
-      this.changes.setHidden(source, true);
-      this.changes.insertAfter(source, replacement);
+    if (!replacement) {
+      return;
     }
+    replacement.append(plainText + whitespace);
+    this.changes.setHidden(source, true);
+    this.changes.insertAfter(source, replacement);
+  }
+
+  private appendWord(parent: HTMLElement, word: ChatWord, whitespace: string): void {
+    if ('url' in word) {
+      const anchor = externalLink(word.content, word.url.href);
+      anchor.className = 'tcl-chat-link';
+      parent.append(whitespace + word.prefix, anchor);
+      this.addPreview(anchor, word.url);
+      this.currentEmote = undefined;
+      return;
+    }
+    if (this.currentEmote && word.emote.overlay && this.settings.zeroWidth && !word.prefix) {
+      this.addOverlay(this.currentEmote, word.emote);
+      return;
+    }
+    parent.append(whitespace + word.prefix, this.inlineEmote(word.emote));
   }
 
   showGiantEmote(body: HTMLElement): void {
@@ -320,7 +337,7 @@ export class MessageRenderer {
   }
 
   private emoteAnchor(emote: Emote): HTMLAnchorElement {
-    const anchor = link('', emote.page);
+    const anchor = externalLink('', emote.page);
     anchor.className = 'tcl-emote';
     this.bindEmotePreview?.(anchor, emote, this.settings.animatedEmotes);
     return anchor;
