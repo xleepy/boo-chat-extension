@@ -15,6 +15,7 @@ import {
 import { matchRule, readRules } from '../lib/filters';
 import type { MessageText } from '../lib/filters';
 import { MessagePreviews } from '@/features/link-previews';
+import { ChatTooltips } from './chat-tooltips';
 import { CopyActions } from './copy-actions';
 import { addGifToggle } from './message-actions';
 import { MessageChanges, MessageRenderer } from './message-content';
@@ -32,6 +33,7 @@ const behaviorKeys: ReadonlySet<SettingKey> = new Set([
   'mediaMode',
   'hideNativeGifs',
   'copyMessages',
+  'showReplies',
   'deletedMode',
   'hideRules',
   'highlightRules',
@@ -134,6 +136,7 @@ export function isOwnMutation(record: MutationRecord): boolean {
 export class ChatRows {
   private root?: HTMLElement;
   private copyActions?: CopyActions;
+  private tooltips?: ChatTooltips;
   private readonly rowStates = new Map<HTMLElement, RowState>();
   private readonly queue = new Set<HTMLElement>();
   private readonly previewSites: Record<PreviewSitePurpose, ReadonlySet<string>> = {
@@ -158,9 +161,11 @@ export class ChatRows {
     for (const row of this.rowStates.keys()) {
       this.releaseRow(row);
     }
+    this.tooltips?.dispose();
     this.queue.clear();
     this.root = root;
     this.copyActions = root ? new CopyActions(root, this.locale) : undefined;
+    this.tooltips = root ? new ChatTooltips(root) : undefined;
   }
 
   updatePreviewSites(purpose: PreviewSitePurpose, sites: ReadonlySet<string>): void {
@@ -203,6 +208,12 @@ export class ChatRows {
     if (this.root) this.enqueueWithin(this.root);
   }
 
+  updateReplyTooltip(row: HTMLElement, showReplies = this.context().settings.showReplies): void {
+    if (this.rowStates.has(row)) {
+      this.tooltips?.updateReply(row, showReplies && !row.classList.contains('tcl-row-hidden'));
+    }
+  }
+
   private requestFrame(): void {
     if (!this.frame && this.queue.size) this.frame = requestAnimationFrame(() => this.flushRows());
   }
@@ -228,6 +239,7 @@ export class ChatRows {
   private releaseRow(row: HTMLElement): void {
     const state = this.rowStates.get(row);
     if (state) {
+      this.tooltips?.release(row);
       this.copyActions?.remove(row);
       this.clearRow(row);
       state.previews.clear();
@@ -246,6 +258,7 @@ export class ChatRows {
     try {
       const textToCopy = this.renderMessage(row, state, context);
       this.copyActions?.update(row, textToCopy);
+      this.updateReplyTooltip(row, context.settings.showReplies);
     } finally {
       state.previews.finish();
     }
@@ -289,7 +302,13 @@ export class ChatRows {
     if (row.closest(PINNED_MESSAGE)) {
       messageSettings = { ...settings, mediaMode: 'links' };
     }
-    const renderer = new MessageRenderer(messageSettings, emotes, changes, previews);
+    const renderer = new MessageRenderer(
+      messageSettings,
+      emotes,
+      changes,
+      previews,
+      this.tooltips?.bindEmote,
+    );
     if (notice && display !== message) {
       const restored = document.createElement('span');
       restored.className = 'tcl-deleted-copy';

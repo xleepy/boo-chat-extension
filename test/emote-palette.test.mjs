@@ -342,6 +342,11 @@ testInBrowser(
   'chat-copy-actions.fixture.ts',
 );
 testInBrowser(
+  'chat tooltips preserve reply context and open previews for both third-party providers',
+  'chat-tooltips.fixture.ts',
+  (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
+);
+testInBrowser(
   'FFZ:GE redemptions enlarge only the last 7TV emote in the matching chat message',
   'giant-emotes.fixture.ts',
   (launch) => withChromeInput(launch, checkRenderedFixtureOutput),

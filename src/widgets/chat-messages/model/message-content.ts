@@ -1,5 +1,5 @@
 import type { Emote } from '@/entities/emote';
-import { emoteImage, isSevenTVId, sevenTVImageUrl, sevenTVLargeImageUrl } from '@/entities/emote';
+import { emoteImage, isSevenTVId, largeEmoteImage, sevenTVImageUrl } from '@/entities/emote';
 import type { Settings } from '@/entities/settings';
 import type { MessagePreviews } from '@/features/link-previews';
 
@@ -142,7 +142,7 @@ function enlargedEmoteImage(
   source: HTMLImageElement,
   onUnavailable: (image: HTMLImageElement) => void,
 ): HTMLImageElement {
-  const image = emoteImage(
+  return largeEmoteImage(
     {
       code: source.alt,
       image: source.currentSrc || source.src,
@@ -150,20 +150,8 @@ function enlargedEmoteImage(
       height: Number(source.getAttribute('height')) || source.height || 28,
     },
     true,
+    onUnavailable,
   );
-  const fallback = image.src;
-  const largeImage = sevenTVLargeImageUrl(fallback);
-  if (largeImage) {
-    image.src = largeImage;
-  }
-  image.addEventListener('error', () => {
-    if (image.src !== fallback) {
-      image.src = fallback;
-      return;
-    }
-    onUnavailable(image);
-  });
-  return image;
 }
 
 export class MessageRenderer {
@@ -175,6 +163,11 @@ export class MessageRenderer {
     private readonly emotes: ReadonlyMap<string, Emote>,
     private readonly changes: MessageChanges,
     private readonly previews: MessagePreviews,
+    private readonly bindEmotePreview?: (
+      anchor: HTMLAnchorElement,
+      emote: Emote,
+      animated: boolean,
+    ) => void,
   ) {}
 
   nativeEmote(image: HTMLImageElement): void {
@@ -281,9 +274,10 @@ export class MessageRenderer {
     };
     const block = document.createElement('span');
     block.className = 'tcl-giant-emote';
-    const anchor = link('', emote.page);
-    anchor.className = 'tcl-emote';
-    anchor.title = emote.code;
+    const anchor = this.emoteAnchor(emote);
+    if (base.alt !== emote.code) {
+      anchor.setAttribute('aria-label', emote.code);
+    }
     anchor.append(
       enlargedEmoteImage(base, () => {
         if (block.isConnected) {
@@ -306,14 +300,14 @@ export class MessageRenderer {
   }
 
   private inlineEmote(emote: Emote): HTMLAnchorElement {
-    const anchor = link('', emote.page);
-    anchor.className = 'tcl-emote';
-    anchor.title = emote.code;
+    const anchor = this.emoteAnchor(emote);
     const image = emoteImage(emote, this.settings.animatedEmotes);
     image.addEventListener(
       'error',
       () => {
         anchor.classList.remove('tcl-emote');
+        anchor.removeAttribute('role');
+        anchor.removeAttribute('aria-expanded');
         image.replaceWith(document.createTextNode(emote.code));
       },
       { once: true },
@@ -322,6 +316,13 @@ export class MessageRenderer {
     const composition = { base: image, host: anchor, inlineAnchor: anchor, layers: [] };
     this.currentEmote = composition;
     this.selectGiantEmote(composition, emote);
+    return anchor;
+  }
+
+  private emoteAnchor(emote: Emote): HTMLAnchorElement {
+    const anchor = link('', emote.page);
+    anchor.className = 'tcl-emote';
+    this.bindEmotePreview?.(anchor, emote, this.settings.animatedEmotes);
     return anchor;
   }
 
