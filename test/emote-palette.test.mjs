@@ -134,12 +134,59 @@ async function checkRenderedFixtureOutput({ evaluate }) {
   assert.fail('The browser did not report a test result.');
 }
 
-async function checkTooltipKeyboard({ send, evaluate }) {
+async function waitForReplies(evaluate, count) {
   const deadline = Date.now() + 4_000;
-  while (!(await evaluate("Boolean(document.querySelector('[data-tcl-reply-hint]'))"))) {
-    assert.ok(Date.now() < deadline, 'The reply did not become focusable');
+  while ((await evaluate("document.querySelectorAll('[data-tcl-reply-hint]').length")) < count) {
+    assert.ok(Date.now() < deadline, 'The replies did not become focusable');
     await delay(20);
   }
+}
+
+async function checkOverlappingReplies({ send, evaluate }) {
+  await waitForReplies(evaluate, 2);
+  const [first, second] = await evaluate(`
+    Array.from(document.querySelectorAll('[data-tcl-reply-hint]'), quote => {
+      const rect = quote.getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    })
+  `);
+  const move = (point) => send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+  const author = () => evaluate("document.querySelector('.tcl-chat-tooltip-author')?.textContent");
+  const covered = ({ x, y }) =>
+    evaluate(`Boolean(document.elementFromPoint(${x}, ${y})?.closest('#tcl-chat-tooltip'))`);
+
+  await move(first);
+  assert.equal(await author(), '@first');
+  assert.ok(await covered(second), 'The long tooltip covers the next reply');
+  const readingPoint = { x: second.x, y: second.y + 60 };
+  await move(readingPoint);
+  await send('Input.dispatchMouseEvent', {
+    type: 'mouseWheel',
+    ...readingPoint,
+    deltaX: 0,
+    deltaY: 90,
+  });
+  const deadline = Date.now() + 2_000;
+  while (!(await evaluate("document.querySelector('.tcl-chat-tooltip-body')?.scrollTop"))) {
+    assert.ok(Date.now() < deadline, 'The long quote should remain scrollable');
+    await delay(20);
+  }
+
+  await move(second);
+  assert.equal(
+    await author(),
+    '@second',
+    'Switch immediately even while moving inside the old tooltip',
+  );
+  assert.ok(await covered(first), 'The short tooltip covers the previous reply');
+  await move(first);
+  assert.equal(await author(), '@first', 'Switch back through a short tooltip');
+  await delay(220);
+  assert.equal(await author(), '@first', 'A pending dismissal must not close the new tooltip');
+}
+
+async function checkTooltipKeyboard({ send, evaluate }) {
+  await waitForReplies(evaluate, 1);
   await send('Emulation.setFocusEmulationEnabled', { enabled: true });
   async function press(key, windowsVirtualKeyCode, modifiers = 0) {
     const event = { key, code: key, windowsVirtualKeyCode, modifiers };
@@ -428,6 +475,11 @@ testInBrowser(
   'chat tooltips preserve reply context and open previews for both third-party providers',
   'chat-tooltips.fixture.ts',
   (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
+);
+testInBrowser(
+  'moving across overlapping reply tooltips switches immediately and preserves wheel scrolling',
+  'chat-tooltip-pointer.fixture.ts',
+  (launch) => withChromeInput(launch, checkOverlappingReplies),
 );
 testInBrowser(
   'keyboard readers can scroll long replies and open emote sources without losing their place in chat',

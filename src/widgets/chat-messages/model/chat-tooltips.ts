@@ -70,6 +70,7 @@ export class ChatTooltips {
     });
     window.addEventListener('resize', this.schedulePosition, { signal });
     this.popup.element.addEventListener('pointerenter', this.cancelClose, { signal });
+    this.popup.element.addEventListener('pointermove', this.onPopupPointerMove, { signal });
     this.popup.element.addEventListener('pointerleave', this.scheduleClose, { signal });
   }
 
@@ -232,6 +233,20 @@ export class ChatTooltips {
   private readonly onPointerOver = (event: PointerEvent): void => {
     const anchor = closest(event.target, TEXT_TRIGGER);
     if (anchor && event.pointerType !== 'touch' && !contains(anchor, event.relatedTarget)) {
+      this.openHint(anchor);
+    }
+  };
+
+  private readonly onPopupPointerMove = (event: PointerEvent): void => {
+    if (this.active?.content.kind !== 'reply' || event.pointerType === 'touch' || event.buttons) {
+      return;
+    }
+    // A covered reply cannot receive pointerover. Only look past our own popup.
+    const underneath = document
+      .elementsFromPoint(event.clientX, event.clientY)
+      .find((element) => !this.popup.element.contains(element));
+    const anchor = underneath?.closest<HTMLElement>(REPLY_HINT);
+    if (anchor && anchor !== this.active.anchor && this.root.contains(anchor)) {
       this.openHint(anchor);
     }
   };
