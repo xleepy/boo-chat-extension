@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useTransition } from 'react';
 import type { KeyboardEvent, MouseEvent } from 'react';
 import type { PreviewSitePurpose } from '@/entities/preview-site';
 import { FieldGroup } from '@/shared/ui/form-fields';
@@ -8,35 +8,33 @@ const labels = {
   image: 'settingsPreviewSites',
   link: 'settingsLinkCheckSites',
   headers: 'settingsPreviewHeaderSites',
+  background: 'settingsBackgroundPreviewAccess',
 } as const;
 
 type AllowSite = (input: string) => Promise<boolean>;
 
-function AddPreviewSite({ allowSite }: { allowSite: AllowSite }) {
+function AddPreviewSite({ allowSite: allowSiteAction }: { allowSite: AllowSite }) {
   const { message } = useI18n();
   const inputRef = useRef<HTMLInputElement>(null);
-  const [saving, setSaving] = useState(false);
+  const [isPending, startTransition] = useTransition();
 
-  async function addSite(): Promise<void> {
+  function addSite(): void {
     const input = inputRef.current;
-    if (!input || saving) {
+    if (!input || isPending) {
       return;
     }
     const address = input.value;
-    setSaving(true);
-    try {
-      const saved = await allowSite(address);
+    startTransition(async () => {
+      const saved = await allowSiteAction(address);
       if (saved && input.value === address) {
         input.value = '';
       }
-    } finally {
-      setSaving(false);
-    }
+    });
   }
 
   function addOnClick(event: MouseEvent<HTMLButtonElement>): void {
     if (event.isTrusted) {
-      void addSite();
+      addSite();
     }
   }
 
@@ -46,7 +44,7 @@ function AddPreviewSite({ allowSite }: { allowSite: AllowSite }) {
     }
     event.preventDefault();
     if (event.isTrusted && !event.repeat) {
-      void addSite();
+      addSite();
     }
   }
 
@@ -66,7 +64,7 @@ function AddPreviewSite({ allowSite }: { allowSite: AllowSite }) {
           onKeyDown={addOnEnter}
         />
       </label>
-      <button type="button" aria-disabled={saving} onClick={addOnClick}>
+      <button type="button" aria-disabled={isPending} onClick={addOnClick}>
         {message('settingsAllowPreviewHeaderSite')}
       </button>
     </div>

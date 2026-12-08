@@ -5,7 +5,7 @@ import { inputValue } from './form';
 import type { SettingsNotice, SettingsTab } from './form';
 import { createSettingsPanelStore } from './settings-panel-store';
 import { changePreviewSite, previewSite, watchPreviewSites } from '@/entities/preview-site';
-import type { PreviewSitePurpose } from '@/entities/preview-site';
+import type { PreviewSiteChange, PreviewSitePurpose } from '@/entities/preview-site';
 import { defaults, normalizeSettings, saveSettings, watchSettings } from '@/entities/settings';
 import type { SettingKey, Settings } from '@/entities/settings';
 import { createLocaleStore } from '@/shared/i18n';
@@ -129,11 +129,23 @@ export function mountSettingsPanel(
     }
   }
 
+  async function updateSite(change: PreviewSiteChange): Promise<boolean> {
+    try {
+      await changePreviewSite(change);
+      showStatus('saved');
+      return true;
+    } catch {
+      if (change.action === 'forget') {
+        showStatus('forgetFailed');
+      } else {
+        showStatus('saveFailed');
+      }
+      return false;
+    }
+  }
+
   function forgetSite(purpose: PreviewSitePurpose, site: string): void {
-    void changePreviewSite({ action: 'forget', purpose, site }).then(
-      () => showStatus('saved'),
-      () => showStatus('forgetFailed'),
-    );
+    void updateSite({ action: 'forget', purpose, site });
   }
 
   async function allowHeaderSite(input: string): Promise<boolean> {
@@ -149,14 +161,7 @@ export function mountSettingsPanel(
       showStatus('invalid');
       return false;
     }
-    try {
-      await changePreviewSite({ action: 'allow', purpose: 'headers', site });
-      showStatus('saved');
-      return true;
-    } catch {
-      showStatus('saveFailed');
-      return false;
-    }
+    return updateSite({ action: 'allow', purpose: 'headers', site });
   }
 
   function updatePreviewSites(purpose: PreviewSitePurpose, sites: ReadonlySet<string>): void {
@@ -197,6 +202,9 @@ export function mountSettingsPanel(
   const unwatchHeaderSites = watchPreviewSites('headers', (sites) =>
     updatePreviewSites('headers', sites),
   );
+  const unwatchBackgroundSites = watchPreviewSites('background', (sites) =>
+    updatePreviewSites('background', sites),
+  );
   container.addEventListener('change', onChange, { signal });
   signal?.addEventListener(
     'abort',
@@ -205,6 +213,7 @@ export function mountSettingsPanel(
       unwatchImageSites();
       unwatchLinkSites();
       unwatchHeaderSites();
+      unwatchBackgroundSites();
       unsubscribeLanguage?.();
       window.clearTimeout(noticeTimeout);
       root.unmount();

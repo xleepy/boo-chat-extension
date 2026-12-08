@@ -127,6 +127,9 @@
   "settingsAllowPreviewHeaderSite": {
     "message": "Allow header checks"
   },
+  "settingsBackgroundPreviewAccess": {
+    "message": "Sites granted Chrome access for previews"
+  },
   "settingsNoPreviewSites": {
     "message": "No saved sites"
   },
@@ -341,6 +344,20 @@
   },
   "previewSaveUnconfirmed": {
     "message": "Could not confirm that the site was saved"
+  },
+  "previewAuthorizing": {
+    "message": "Waiting for Chrome access…"
+  },
+  "previewAccessUnavailable": {
+    "message": "Chrome access was not granted"
+  },
+  "previewRequestSiteAccess": {
+    "message": "Request Chrome access to $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
   },
   "previewSaving": {
     "message": "Remembering site…"

@@ -154,10 +154,15 @@ async function exerciseImport(): Promise<void> {
     chrome: {
       i18n: { getMessage: () => 'en' },
       storage: { local, session, onChanged },
+      permissions: {
+        onRemoved: { addListener() {} },
+        contains: async () => false,
+      },
       runtime: {
         id: extensionId,
         getURL: () => optionsPage,
         getManifest: () => ({ name: 'Boo Chat Extension' }),
+        onConnect: { addListener() {} },
         onMessage: {
           addListener(listener: Listener) {
             receive = listener;

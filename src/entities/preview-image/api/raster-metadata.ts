@@ -344,10 +344,10 @@ function keepImageIf(fits: (view: DataView) => boolean): PreparePreview {
 }
 
 export const rasterPreviewPreparers: ReadonlyMap<string, PreparePreview> = new Map([
-  ['image/apng', preparePngPreview],
+  ['image/png', preparePngPreview],
   ['image/bmp', keepImageIf(bmpFits)],
   ['image/gif', prepareGifPreview],
   ['image/jpeg', prepareJpegPreview],
-  ['image/png', preparePngPreview],
+  ['image/apng', preparePngPreview],
   ['image/webp', keepImageIf(webpFits)],
 ]);

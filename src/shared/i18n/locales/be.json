@@ -124,6 +124,9 @@
   "settingsAllowPreviewHeaderSite": {
     "message": "Дазволіць праверку"
   },
+  "settingsBackgroundPreviewAccess": {
+    "message": "Сайты з доступам Chrome для перадпрагляду"
+  },
   "settingsNoPreviewSites": {
     "message": "Няма захаваных сайтаў"
   },
@@ -338,6 +341,20 @@
   },
   "previewSaveUnconfirmed": {
     "message": "Не ўдалося пацвердзіць захаванне сайта"
+  },
+  "previewAuthorizing": {
+    "message": "Чакаем дазволу Chrome…"
+  },
+  "previewAccessUnavailable": {
+    "message": "Доступ Chrome не дадзены"
+  },
+  "previewRequestSiteAccess": {
+    "message": "Запытаць у Chrome доступ да $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
   },
   "previewSaving": {
     "message": "Захаванне сайта…"

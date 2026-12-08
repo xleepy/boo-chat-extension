@@ -4,11 +4,12 @@ const storageKeys = {
   image: 'previewSites',
   link: 'linkCheckSites',
   headers: 'previewHeaderSites',
+  background: 'backgroundPreviewSites',
 } as const;
 
 export type PreviewSitePurpose = keyof typeof storageKeys;
 
-interface PreviewSiteChange {
+export interface PreviewSiteChange {
   action: 'allow' | 'forget';
   purpose: PreviewSitePurpose;
   site: string;
@@ -39,6 +40,12 @@ function readSites(value: unknown): Set<string> {
     }
   }
   return sites;
+}
+
+export async function readPreviewSites(purpose: PreviewSitePurpose): Promise<Set<string>> {
+  const key = storageKeys[purpose];
+  const stored = await chrome.storage.local.get(key);
+  return readSites(stored[key]);
 }
 
 export function watchPreviewSites(
@@ -89,8 +96,7 @@ export async function storePreviewSite({
   site,
 }: PreviewSiteChange): Promise<void> {
   const storageKey = storageKeys[purpose];
-  const stored = await chrome.storage.local.get(storageKey);
-  const sites = readSites(stored[storageKey]);
+  const sites = await readPreviewSites(purpose);
   const shouldAllowSite = action === 'allow';
   if (sites.has(site) === shouldAllowSite) {
     return;

@@ -13,6 +13,7 @@
   },
   "permissions": ["storage"],
   "host_permissions": ["https://api.7tv.app/*", "https://api.betterttv.net/*"],
+  "optional_host_permissions": ["https://*/*"],
   "background": {
     "service_worker": "generated/worker.js"
   },

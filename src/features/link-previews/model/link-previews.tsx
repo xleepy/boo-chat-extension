@@ -3,19 +3,25 @@ import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import type { LocaleStore, MessageKey } from '@/shared/i18n';
 import { I18nProvider } from '@/shared/ui/i18n';
+import {
+  backgroundPreviewTarget,
+  fetchBackgroundPreview,
+  fetchPreviewImage,
+  hasPreviewHeaders,
+  maxPreviewPixels,
+  requestBackgroundPreviewAccess,
+  runPreviewTask,
+} from '@/entities/preview-image';
 import { changePreviewSite } from '@/entities/preview-site';
 import type { PreviewSitePurpose } from '@/entities/preview-site';
 import { LinkPreviewView } from '../ui/link-preview-view';
 import type { PreviewAction, PreviewPhase, PreviewSize } from '../ui/link-preview-view';
-import { fetchPreviewImage, hasPreviewHeaders } from '../api/preview-image';
-import { maxPreviewPixels } from '../api/raster-budget';
-import { runPreviewTask } from './preview-queue';
 import { watchPreviewZone } from './preview-zone';
 import type { PreviewZone } from './preview-zone';
 
 const timeoutMs = 8_000;
 
-type PreviewRequest = 'headers' | 'image';
+type PreviewRequest = 'headers' | 'image' | 'background-image';
 type PreviewTask = PreviewRequest | 'offer';
 type LoadTrigger = 'visibility' | 'selection';
 
@@ -45,8 +51,13 @@ interface LoadingPreview {
 type PreviewResult = { kind: 'consent' } | { kind: 'ready'; objectUrl: string; size: PreviewSize };
 type PreviewState = { kind: 'idle' } | LoadingPreview | PreviewResult | { kind: 'failed' };
 
+function shouldDownloadImage(task: PreviewTask | undefined): task is 'image' | 'background-image' {
+  return task === 'image' || task === 'background-image';
+}
+
 class LinkPreview {
   private readonly purpose: 'image' | 'link';
+  private readonly backgroundUrl?: URL;
   private placement?: PreviewPlacement;
   private view?: { element: HTMLSpanElement; root: Root };
   private watching?: { target: Element; stop: () => void };
@@ -55,6 +66,9 @@ class LinkPreview {
   // The size of the last shown image. A released preview keeps this space until the image returns.
   private size?: PreviewSize;
   private once = false;
+  private observedBackgroundAccess = false;
+  private needsManualAccess = false;
+  private accessRequest?: 'pending' | 'unavailable';
   private saving?: 'pending' | 'unconfirmed';
 
   constructor(
@@ -67,6 +81,7 @@ class LinkPreview {
     } else {
       this.purpose = 'link';
     }
+    this.backgroundUrl = backgroundPreviewTarget(this.requestUrl.href)?.url;
   }
 
   matches({ target, image }: PreviewSource): boolean {
@@ -83,13 +98,25 @@ class LinkPreview {
       return;
     }
 
+    const hasBackgroundAccess = this.isAllowed('background', this.requestUrl.origin);
+    if (this.task === 'background-image' && this.observedBackgroundAccess && !hasBackgroundAccess) {
+      // Revoking access cancels the worker request without retrying it from Twitch.
+      this.once = false;
+      this.needsManualAccess = true;
+    }
+    this.observedBackgroundAccess = hasBackgroundAccess;
+
     const task = this.allowedTask();
     if (task !== this.task) {
+      const keepReadyImage =
+        this.task === 'image' && task === 'background-image' && this.state.kind === 'ready';
       // The user's choice loads the image at once, even when its link has scrolled away.
-      const isChosen = task === 'image' && (this.once || this.saving === 'pending');
-      this.reset();
+      const isChosen = shouldDownloadImage(task) && (this.once || this.saving === 'pending');
+      if (!keepReadyImage) {
+        this.reset();
+      }
       this.task = task;
-      if (isChosen) {
+      if (isChosen && !keepReadyImage) {
         this.saving = undefined;
         void this.load(task, 'selection');
       }
@@ -110,8 +137,20 @@ class LinkPreview {
 
   private allowedTask(): PreviewTask | undefined {
     const origin = this.requestUrl.origin;
+    const useBackground =
+      this.backgroundUrl !== undefined && (this.once || this.observedBackgroundAccess);
+    if (this.needsManualAccess && !useBackground) {
+      return 'offer';
+    }
     if (this.once || this.isAllowed(this.purpose, origin)) {
+      if (useBackground) {
+        return 'background-image';
+      }
       return 'image';
+    }
+    if (this.source.image && useBackground) {
+      // The URL already identifies a raster image, even if the host omits the MIME header.
+      return 'offer';
     }
     if (this.isAllowed('headers', origin)) {
       return 'headers';
@@ -205,11 +244,17 @@ class LinkPreview {
       phase = 'ready';
     } else if (isSelectedLoading) {
       phase = 'loading';
+    } else if (this.accessRequest === 'pending') {
+      phase = 'authorizing';
     } else if (this.saving === 'pending') {
       phase = 'saving';
     }
-    if (this.saving === 'unconfirmed' && phase === 'waiting') {
-      statusKey = 'previewSaveUnconfirmed';
+    if (phase === 'waiting') {
+      if (this.accessRequest === 'unavailable') {
+        statusKey = 'previewAccessUnavailable';
+      } else if (this.saving === 'unconfirmed') {
+        statusKey = 'previewSaveUnconfirmed';
+      }
     }
 
     if (!this.view) {
@@ -231,6 +276,8 @@ class LinkPreview {
           href={this.source.target.href}
           targetHost={this.source.target.host}
           requestHost={this.requestUrl.host}
+          needsSiteAccess={this.backgroundUrl !== undefined && !this.observedBackgroundAccess}
+          canRemember={!this.isAllowed(this.purpose, this.requestUrl.origin)}
           imageUrl={imageUrl}
           imageSize={size}
           showDestination={replacesSource}
@@ -260,18 +307,38 @@ class LinkPreview {
     }
     if (
       this.saving === 'pending' ||
+      this.accessRequest === 'pending' ||
       this.state.kind !== 'consent' ||
-      this.allowedTask() === 'image'
+      shouldDownloadImage(this.allowedTask())
     ) {
       return;
     }
     if (action === 'once') {
-      this.once = true;
-      this.sync();
-    } else {
+      void this.showOnce();
+    } else if (!this.isAllowed(this.purpose, this.requestUrl.origin)) {
       void this.remember();
     }
   };
+
+  private async showOnce(): Promise<void> {
+    if (this.backgroundUrl && !this.observedBackgroundAccess) {
+      this.accessRequest = 'pending';
+      this.refresh();
+      const allowed = await requestBackgroundPreviewAccess(this.backgroundUrl).catch(() => false);
+      this.accessRequest = undefined;
+      if (!this.placement?.anchor.isConnected) {
+        return;
+      }
+      if (!allowed) {
+        this.accessRequest = 'unavailable';
+        this.refresh();
+        return;
+      }
+    }
+    this.accessRequest = undefined;
+    this.once = true;
+    this.sync();
+  }
 
   private async remember(): Promise<void> {
     this.saving = 'pending';
@@ -306,7 +373,7 @@ class LinkPreview {
     };
     try {
       let result: PreviewResult | undefined;
-      if (request === 'image') {
+      if (shouldDownloadImage(request)) {
         const isUrgent = trigger === 'selection';
         result = await runPreviewTask(pending.controller.signal, read, isUrgent);
       } else {
@@ -330,8 +397,18 @@ class LinkPreview {
       }
       this.state = result;
       this.refresh();
-    } catch {
-      fail();
+    } catch (error) {
+      if (
+        request === 'image' &&
+        error instanceof TypeError &&
+        this.backgroundUrl &&
+        this.state === pending
+      ) {
+        this.needsManualAccess = true;
+        this.sync();
+      } else {
+        fail();
+      }
     } finally {
       window.clearTimeout(pending.deadline);
     }
@@ -349,7 +426,12 @@ class LinkPreview {
       return;
     }
 
-    const blob = await fetchPreviewImage(this.requestUrl, signal);
+    let blob: Blob;
+    if (request === 'background-image') {
+      blob = await fetchBackgroundPreview(this.requestUrl, signal);
+    } else {
+      blob = await fetchPreviewImage(this.requestUrl, signal);
+    }
     if (this.state !== pending) {
       return;
     }

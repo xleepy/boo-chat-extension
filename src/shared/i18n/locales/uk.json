@@ -127,6 +127,9 @@
   "settingsAllowPreviewHeaderSite": {
     "message": "Дозволити перевірку"
   },
+  "settingsBackgroundPreviewAccess": {
+    "message": "Сайти з доступом Chrome для попереднього перегляду"
+  },
   "settingsNoPreviewSites": {
     "message": "Немає збережених сайтів"
   },
@@ -341,6 +344,20 @@
   },
   "previewSaveUnconfirmed": {
     "message": "Не вдалося підтвердити збереження сайту"
+  },
+  "previewAuthorizing": {
+    "message": "Очікуємо дозволу Chrome…"
+  },
+  "previewAccessUnavailable": {
+    "message": "Доступ Chrome не надано"
+  },
+  "previewRequestSiteAccess": {
+    "message": "Запросити в Chrome доступ до $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
   },
   "previewSaving": {
     "message": "Збереження сайту…"

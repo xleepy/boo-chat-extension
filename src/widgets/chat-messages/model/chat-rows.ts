@@ -143,6 +143,7 @@ export class ChatRows {
     image: new Set(),
     link: new Set(),
     headers: new Set(),
+    background: new Set(),
   };
   private readonly isPreviewSiteAllowed = (purpose: PreviewSitePurpose, site: string): boolean =>
     this.previewSites[purpose].has(site);

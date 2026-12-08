@@ -1,3 +1,8 @@
+import {
+  fetchBackgroundPreview,
+  fetchPreviewImage,
+  runPreviewTask,
+} from '@/entities/preview-image';
 import { watchPreviewSites } from '@/entities/preview-site';
 import type { PreviewSitePurpose } from '@/entities/preview-site';
 import { defaults } from '@/entities/settings';
@@ -6,9 +11,7 @@ import { MessagePreviews } from '@/features/link-previews';
 import { createLocaleStore } from '@/shared/i18n';
 import { ChatRows } from '@/widgets/chat-messages';
 import chatStyles from '../extension/chat.css';
-import { fetchPreviewImage } from '../src/features/link-previews/api/preview-image';
-import { rasterPreviewPreparers } from '../src/features/link-previews/api/raster-metadata';
-import { runPreviewTask } from '../src/features/link-previews/model/preview-queue';
+import { rasterPreviewPreparers } from '../src/entities/preview-image/api/raster-metadata';
 import {
   MessageChanges,
   MessageRenderer,
@@ -408,6 +411,58 @@ async function checkPinnedLinks(): Promise<void> {
   });
 }
 
+function fixtureEvent<Args extends unknown[]>() {
+  const listeners = new Set<(...args: Args) => void>();
+  return {
+    addListener: (listener: (...args: Args) => void) => listeners.add(listener),
+    removeListener: (listener: (...args: Args) => void) => listeners.delete(listener),
+    emit(...args: Args) {
+      for (const listener of listeners) {
+        listener(...args);
+      }
+    },
+  };
+}
+
+const backgroundPortRequests: unknown[] = [];
+const chromePreviewGrants = new Set<string>();
+const chromePreviewRequests: string[] = [];
+let declinedPreviewGrant: string | undefined;
+
+function previewPorts(name: string, sender: chrome.runtime.MessageSender) {
+  const workerMessages = fixtureEvent<[unknown]>();
+  const contentMessages = fixtureEvent<[unknown]>();
+  const workerDisconnect = fixtureEvent<[]>();
+  const contentDisconnect = fixtureEvent<[]>();
+  let closed = false;
+  function disconnect() {
+    if (!closed) {
+      closed = true;
+      workerDisconnect.emit();
+      contentDisconnect.emit();
+    }
+  }
+  const worker = {
+    name,
+    sender,
+    disconnect,
+    onDisconnect: workerDisconnect,
+    onMessage: workerMessages,
+    postMessage: (message: unknown) => contentMessages.emit(message),
+  };
+  const content = {
+    name,
+    disconnect,
+    onDisconnect: contentDisconnect,
+    onMessage: contentMessages,
+    postMessage(message: unknown) {
+      backgroundPortRequests.push(message);
+      workerMessages.emit(message);
+    },
+  };
+  return { worker, content };
+}
+
 async function installPreviewStorage(origin: string): Promise<Record<string, unknown>> {
   type MessageListener = (
     message: unknown,
@@ -419,13 +474,27 @@ async function installPreviewStorage(origin: string): Promise<Record<string, unk
   const twitchSender = { id: extensionId, origin: 'https://www.twitch.tv' };
   const storedSettings: Record<string, unknown> = { previewSites: [origin] };
   const storageListeners = new Set<StorageListener>();
+  const onRemoved = fixtureEvent<[chrome.permissions.Permissions]>();
   let receiveMessage: MessageListener | undefined;
+  type FixtureWorkerPort = ReturnType<typeof previewPorts>['worker'];
+  let receiveConnection: ((port: FixtureWorkerPort) => void) | undefined;
   Object.assign(globalThis, {
     chrome: {
       runtime: {
         id: extensionId,
         getManifest: () => ({ name: 'Boo Chat Extension' }),
         getURL: (path: string) => `chrome-extension://${extensionId}/${path}`,
+        onConnect: {
+          addListener(listener: (port: FixtureWorkerPort) => void) {
+            receiveConnection = listener;
+          },
+        },
+        connect({ name }: { name: string }) {
+          expect(receiveConnection, 'The worker should listen for preview connections');
+          const { worker, content } = previewPorts(name, twitchSender);
+          receiveConnection(worker);
+          return content;
+        },
         onMessage: {
           addListener(listener: MessageListener) {
             receiveMessage = listener;
@@ -438,6 +507,32 @@ async function installPreviewStorage(origin: string): Promise<Record<string, unk
               resolve(undefined);
             }
           }),
+      },
+      permissions: {
+        onRemoved,
+        async request(permissions: chrome.permissions.Permissions) {
+          const [pattern] = permissions.origins ?? [];
+          expect(
+            permissions.origins?.length === 1 && /^https:\/\/[^*/]+\/\*$/.test(pattern),
+            'Request exactly one HTTPS host',
+          );
+          chromePreviewRequests.push(pattern);
+          if (pattern === declinedPreviewGrant) {
+            return false;
+          }
+          chromePreviewGrants.add(pattern);
+          return true;
+        },
+        async remove(permissions: chrome.permissions.Permissions) {
+          for (const pattern of permissions.origins ?? []) {
+            chromePreviewGrants.delete(pattern);
+          }
+          onRemoved.emit(permissions);
+          return true;
+        },
+        async contains(permissions: chrome.permissions.Permissions) {
+          return permissions.origins?.every((pattern) => chromePreviewGrants.has(pattern)) === true;
+        },
       },
       storage: {
         local: {
@@ -518,6 +613,7 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
     image: new Set(),
     link: new Set(),
     headers: new Set(),
+    background: new Set(),
   };
   const locale = createLocaleStore('en');
   const previews = new MessagePreviews((purpose, site) => sites[purpose].has(site), locale);
@@ -575,6 +671,12 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
         type = 'image/svg+xml';
       }
       return new Response(null, { headers: { 'Content-Type': type } });
+    }
+    if (url === knownImageUrl) {
+      return new Response(jpeg);
+    }
+    if (url === manualImageUrl) {
+      return new Response(jpeg, { headers: { 'Content-Type': 'application/octet-stream' } });
     }
     if (jpegUrls.includes(url)) {
       return new Response(jpeg, { headers: { 'Content-Type': 'image/jpeg' } });
@@ -787,6 +889,121 @@ function chatLink(url: string) {
   body.append(link);
   row.append(body);
   return { row, body, link };
+}
+
+async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<void> {
+  const firstSite = 'https://tubbo.lol';
+  const otherSite = 'https://pictures.example.net';
+  const url = firstSite + '/add30.jpg';
+  const otherUrl = otherSite + '/sample.jpg';
+  const { row } = chatLink(url);
+  const { row: other } = chatLink(otherUrl);
+  const requestStart = chromePreviewRequests.length;
+  const requests: string[] = [];
+  const fetchImage: typeof fetch = async (input, options) => {
+    requests.push(String(input));
+    expect(
+      options?.credentials === 'omit' && options.redirect === 'error',
+      'Load previews without credentials or redirects',
+    );
+    return new Response(jpeg);
+  };
+
+  await withChat({ fetch: fetchImage }, async ({ root, rows }) => {
+    const panel = document.createElement('div');
+    root.after(panel);
+    const lifetime = new AbortController();
+    const { mountSettingsPanel } = await import('@/widgets/settings-panel');
+    const unwatch = watchPreviewSites('background', (sites) =>
+      rows.updatePreviewSites('background', sites),
+    );
+    try {
+      mountSettingsPanel(panel, { locale: createLocaleStore('en'), signal: lifetime.signal });
+      panel.querySelector<HTMLButtonElement>('#tab-media')?.click();
+      const revokeButton = (site: string) =>
+        panel.querySelector<HTMLButtonElement>(`[aria-label="Forget ${site}"]`);
+      root.append(row, other);
+      rows.enqueue(row);
+      rows.enqueue(other);
+      row.scrollIntoView();
+      const previewButton = (target: HTMLElement) =>
+        target.querySelector<HTMLButtonElement>('[data-tcl-action="once"]');
+      const previewImage = (target: HTMLElement) =>
+        target.querySelector<HTMLImageElement>('.tcl-preview-picture img');
+      await waitFor(() => previewButton(row) && previewButton(other), 'Offer both visible images');
+      previewButton(row)?.click();
+      expect(
+        requests.length === 0 && chromePreviewRequests.length === requestStart,
+        'Network and browser permission require a trusted selection',
+      );
+
+      // Even if Chrome already has access, Boo's worker needs the image-site choice.
+      chromePreviewGrants.add(otherSite + '/*');
+      for (const blockedUrl of ['blob:' + url, otherUrl]) {
+        let blocked = false;
+        try {
+          await fetchBackgroundPreview(new URL(blockedUrl), new AbortController().signal);
+        } catch {
+          blocked = true;
+        }
+        expect(blocked && requests.length === 0, 'Reject an ineligible or unapproved image');
+      }
+      chromePreviewGrants.delete(otherSite + '/*');
+
+      const offer = previewButton(row);
+      expect(offer, 'Keep the one-time preview available');
+      offer.focus();
+      result.dataset.previewConsent = 'load-background';
+      await waitFor(
+        () => previewImage(row)?.naturalWidth === 4,
+        'Render a JPEG returned by the worker without a Content-Type',
+      );
+      expect(
+        requests.join() === url &&
+          backgroundPortRequests.at(-1) === url &&
+          chromePreviewRequests.at(-1) === firstSite + '/*',
+        'Fetch the selected image through the worker',
+      );
+
+      const otherOffer = previewButton(other);
+      expect(otherOffer, 'Allow another host to request access separately');
+      declinedPreviewGrant = otherSite + '/*';
+      otherOffer.focus();
+      result.dataset.previewConsent = 'deny-other-background';
+      await waitFor(
+        () =>
+          other.querySelector('.tcl-preview-status')?.textContent ===
+          'Chrome access was not granted',
+        'Keep the preview offer after Chrome declines access',
+      );
+      expect(requests.join() === url, 'A refused grant does not load an image');
+
+      declinedPreviewGrant = undefined;
+      result.dataset.previewConsent = 'load-other-background';
+      await waitFor(() => previewImage(other)?.naturalWidth === 4, 'Load from the second domain');
+      expect(
+        requests.join() === [url, otherUrl].join() &&
+          chromePreviewRequests.slice(requestStart).join() ===
+            [firstSite, otherSite, otherSite].map((site) => site + '/*').join(),
+        'Each click requests only the image domain and loads only after approval',
+      );
+
+      const revoke = revokeButton(firstSite);
+      expect(revoke, 'Keep the Chrome grant revocable');
+      revoke.focus();
+      result.dataset.previewConsent = 'revoke-background';
+      await waitFor(() => !revokeButton(firstSite), 'Remove the first site permission');
+      await waitFor(() => !previewImage(row), 'Remove the preview after revocation');
+      expect(requests.join() === [url, otherUrl].join(), 'Revocation does not retry the download');
+      expect(revokeButton(otherSite), 'Revoking a host keeps the other grant');
+      row.scrollIntoView();
+      await waitFor(() => previewButton(row), 'Offer consent when the revoked preview returns');
+    } finally {
+      unwatch();
+      lifetime.abort();
+      panel.remove();
+    }
+  });
 }
 
 async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> {
@@ -1177,6 +1394,7 @@ async function exercisePreviews(): Promise<void> {
   checkAvifLinks();
   await checkPinnedLinks();
   await checkExtensionlessLinks(jpeg);
+  await checkBackgroundAccess(jpeg);
   await checkInlineActions(webp);
   await checkOffscreenPreviews('both');
   await checkOffscreenPreviews('preview');

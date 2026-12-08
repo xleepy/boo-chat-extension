@@ -5,7 +5,7 @@ import type { MessageKey } from '@/shared/i18n';
 import { useI18n } from '@/shared/ui/i18n';
 
 export type PreviewAction = 'once' | 'remember';
-export type PreviewPhase = 'waiting' | 'saving' | 'loading' | 'ready';
+export type PreviewPhase = 'waiting' | 'authorizing' | 'saving' | 'loading' | 'ready';
 export interface PreviewSize {
   readonly width: number;
   readonly height: number;
@@ -15,11 +15,14 @@ interface PreviewControlsProps {
   phase: Exclude<PreviewPhase, 'ready'>;
   purpose: 'image' | 'link';
   requestHost: string;
+  needsSiteAccess: boolean;
+  canRemember: boolean;
   onChoose: (action: PreviewAction, event: MouseEvent['nativeEvent']) => void;
 }
 
 const primaryLabels = {
   waiting: 'previewShowOnce',
+  authorizing: 'previewAuthorizing',
   saving: 'previewSaving',
   loading: 'previewLoading',
 } as const;
@@ -28,7 +31,14 @@ const rememberLabels = {
   link: 'previewRememberLinkSite',
 } as const;
 
-function PreviewControls({ phase, purpose, requestHost, onChoose }: PreviewControlsProps) {
+function PreviewControls({
+  phase,
+  purpose,
+  requestHost,
+  needsSiteAccess,
+  canRemember,
+  onChoose,
+}: PreviewControlsProps) {
   const { message } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuId = useId();
@@ -36,7 +46,12 @@ function PreviewControls({ phase, purpose, requestHost, onChoose }: PreviewContr
   const toggle = useRef<HTMLButtonElement>(null);
   const remember = useRef<HTMLButtonElement>(null);
   const isBusy = phase !== 'waiting';
+  const showMenu = canRemember && !isBusy;
   const controlsId = (menuOpen && menuId) || undefined;
+  let title: string | undefined;
+  if (needsSiteAccess && !isBusy) {
+    title = message('previewRequestSiteAccess', [requestHost]);
+  }
 
   function chooseOnce(event: MouseEvent<HTMLButtonElement>): void {
     onChoose('once', event.nativeEvent);
@@ -84,12 +99,13 @@ function PreviewControls({ phase, purpose, requestHost, onChoose }: PreviewContr
         type="button"
         className="tcl-preview-action"
         data-tcl-action="once"
+        title={title}
         aria-disabled={isBusy}
         onClick={chooseOnce}
       >
         {message(primaryLabels[phase])}
       </button>
-      {!isBusy && (
+      {showMenu && (
         <>
           <button
             ref={toggle}
@@ -128,6 +144,8 @@ export function LinkPreviewView({
   href,
   targetHost,
   requestHost,
+  needsSiteAccess,
+  canRemember,
   imageUrl,
   imageSize,
   showDestination,
@@ -185,6 +203,8 @@ export function LinkPreviewView({
         phase={phase}
         purpose={purpose}
         requestHost={requestHost}
+        needsSiteAccess={needsSiteAccess}
+        canRemember={canRemember}
         onChoose={onChoose}
       />
       {statusKey && (
