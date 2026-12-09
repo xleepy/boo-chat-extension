@@ -5,60 +5,57 @@ import type { MessageKey } from '@/shared/i18n';
 import { useI18n } from '@/shared/ui/i18n';
 
 export type PreviewAction = 'once' | 'remember' | 'access';
+export type PreviewPhase = 'waiting' | 'saving' | 'loading' | 'access' | 'authorizing' | 'ready';
 export interface PreviewSize {
   readonly width: number;
   readonly height: number;
 }
 
-interface PreviewControlsContent {
-  kind: 'controls';
-  label: MessageKey;
-  action?: Exclude<PreviewAction, 'remember'>;
-  remember?: 'image' | 'link';
-  status?: MessageKey;
-}
-
-interface PreviewPictureContent {
-  kind: 'picture';
-  size: PreviewSize;
-  // Without an image URL, a placeholder keeps the preview's space.
-  imageUrl?: string;
-}
-
-export type PreviewContent = PreviewControlsContent | PreviewPictureContent;
-
-interface PreviewLinkProps {
-  href: string;
-  targetHost: string;
-  showDestination: boolean;
-}
-
 interface PreviewControlsProps {
-  preview: PreviewControlsContent;
+  phase: Exclude<PreviewPhase, 'ready'>;
+  purpose: 'image' | 'link';
+  canRemember: boolean;
   requestHost: string;
   onChoose: (action: PreviewAction, event: MouseEvent['nativeEvent']) => void;
 }
 
+const primaryControls: Record<
+  PreviewControlsProps['phase'],
+  { label: MessageKey; action?: 'once' | 'access' }
+> = {
+  waiting: { label: 'previewShowOnce', action: 'once' },
+  saving: { label: 'previewSaving' },
+  loading: { label: 'previewLoading' },
+  access: { label: 'previewRequestSiteAccess', action: 'access' },
+  authorizing: { label: 'previewAuthorizing' },
+};
 const rememberLabels = {
   image: 'previewRememberSite',
   link: 'previewRememberLinkSite',
 } as const;
 
-function PreviewControls({ preview, requestHost, onChoose }: PreviewControlsProps) {
+function PreviewControls({
+  phase,
+  purpose,
+  canRemember,
+  requestHost,
+  onChoose,
+}: PreviewControlsProps) {
   const { message } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuId = useId();
   const primary = useRef<HTMLButtonElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const remember = useRef<HTMLButtonElement>(null);
-  const { action, label, remember: rememberPurpose, status } = preview;
-  const showMenu = rememberPurpose !== undefined && menuOpen;
+  const { action, label } = primaryControls[phase];
+  const showRemember = canRemember && phase === 'waiting';
+  const showMenu = showRemember && menuOpen;
+  const controlsId = (showMenu && menuId) || undefined;
 
   function choosePrimary(event: MouseEvent<HTMLButtonElement>): void {
-    if (!action) {
-      return;
+    if (action) {
+      onChoose(action, event.nativeEvent);
     }
-    onChoose(action, event.nativeEvent);
   }
 
   function chooseRemember(event: MouseEvent<HTMLButtonElement>): void {
@@ -96,119 +93,122 @@ function PreviewControls({ preview, requestHost, onChoose }: PreviewControlsProp
   }
 
   return (
-    <>
-      <span className="tcl-preview-banner" onBlur={closeOnBlur} onKeyDown={closeOnEscape}>
-        <span className="tcl-preview-label">{message('previewLabel')}</span>
-        <button
-          ref={primary}
-          type="button"
-          className="tcl-preview-action"
-          data-tcl-action={action}
-          aria-disabled={action === undefined}
-          onClick={choosePrimary}
-        >
-          {message(label, [requestHost])}
-        </button>
-        {rememberPurpose && (
+    <span className="tcl-preview-banner" onBlur={closeOnBlur} onKeyDown={closeOnEscape}>
+      <span className="tcl-preview-label">{message('previewLabel')}</span>
+      <button
+        ref={primary}
+        type="button"
+        className="tcl-preview-action"
+        data-tcl-action={action}
+        aria-disabled={action === undefined}
+        onClick={choosePrimary}
+      >
+        {message(label, [requestHost])}
+      </button>
+      {showRemember && (
+        <>
           <button
             ref={toggle}
             type="button"
             className="tcl-preview-action tcl-preview-more"
             aria-label={message('previewMoreOptions')}
             aria-expanded={showMenu}
-            aria-controls={(showMenu && menuId) || undefined}
+            aria-controls={controlsId}
             onClick={toggleMenu}
           >
             ⋯
           </button>
-        )}
-        {showMenu && (
-          <span className="tcl-preview-menu" id={menuId}>
-            <button
-              ref={remember}
-              type="button"
-              className="tcl-preview-action"
-              data-tcl-action="remember"
-              onClick={chooseRemember}
-            >
-              {message(rememberLabels[rememberPurpose], [requestHost])}
-            </button>
-          </span>
-        )}
-      </span>
-      {status && (
-        <span className="tcl-preview-status" role="status">
-          {message(status)}
-        </span>
+          {showMenu && (
+            <span className="tcl-preview-menu" id={menuId}>
+              <button
+                ref={remember}
+                type="button"
+                className="tcl-preview-action"
+                data-tcl-action="remember"
+                onClick={chooseRemember}
+              >
+                {message(rememberLabels[purpose], [requestHost])}
+              </button>
+            </span>
+          )}
+        </>
       )}
-    </>
-  );
-}
-
-function PreviewPicture({
-  preview,
-  href,
-  targetHost,
-  showDestination,
-}: PreviewLinkProps & { preview: PreviewPictureContent }) {
-  const { message } = useI18n();
-  const { imageUrl, size } = preview;
-  const hasImage = imageUrl !== undefined;
-  const destination = message('previewOpenSite', [targetHost]);
-  return (
-    <a
-      className="tcl-preview-link"
-      href={href}
-      aria-label={destination}
-      target="_blank"
-      rel="noopener noreferrer"
-    >
-      <span className="tcl-preview-picture">
-        {hasImage && (
-          <img
-            src={imageUrl}
-            alt={message('previewImageAlt')}
-            decoding="async"
-            referrerPolicy="no-referrer"
-          />
-        )}
-        {!hasImage && (
-          <canvas
-            className="tcl-preview-placeholder"
-            width={size.width}
-            height={size.height}
-            aria-hidden="true"
-          />
-        )}
-      </span>
-      {showDestination && (
-        <span className="tcl-chat-link tcl-preview-destination">{destination}</span>
-      )}
-    </a>
+    </span>
   );
 }
 
 export function LinkPreviewView({
-  preview,
+  phase,
+  purpose,
+  canRemember,
+  statusKey,
   href,
   targetHost,
   requestHost,
+  imageUrl,
+  imageSize,
   showDestination,
   onChoose,
-}: Omit<PreviewControlsProps, 'preview'> & PreviewLinkProps & { preview: PreviewContent }) {
-  const showControls = preview.kind === 'controls';
+}: Omit<PreviewControlsProps, 'phase'> & {
+  phase: PreviewPhase;
+  statusKey?: MessageKey;
+  href: string;
+  targetHost: string;
+  // Without an image URL, the ready preview keeps the image's space with a blank placeholder.
+  imageUrl?: string;
+  imageSize?: PreviewSize;
+  showDestination: boolean;
+}) {
+  const { message } = useI18n();
+
+  if (phase === 'ready') {
+    const destination = message('previewOpenSite', [targetHost]);
+    const hasImage = imageUrl !== undefined;
+    return (
+      <a
+        className="tcl-preview-link"
+        href={href}
+        aria-label={destination}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <span className="tcl-preview-picture">
+          {hasImage && (
+            <img
+              src={imageUrl}
+              alt={message('previewImageAlt')}
+              decoding="async"
+              referrerPolicy="no-referrer"
+            />
+          )}
+          {!hasImage && imageSize && (
+            <canvas
+              className="tcl-preview-placeholder"
+              width={imageSize.width}
+              height={imageSize.height}
+              aria-hidden="true"
+            />
+          )}
+        </span>
+        {showDestination && (
+          <span className="tcl-chat-link tcl-preview-destination">{destination}</span>
+        )}
+      </a>
+    );
+  }
   return (
     <>
-      {showControls && (
-        <PreviewControls preview={preview} requestHost={requestHost} onChoose={onChoose} />
-      )}
-      {!showControls && (
-        <PreviewPicture
-          preview={preview}
-          href={href}
-          targetHost={targetHost}
-          showDestination={showDestination}
-        />
+      <PreviewControls
+        phase={phase}
+        purpose={purpose}
+        canRemember={canRemember}
+        requestHost={requestHost}
+        onChoose={onChoose}
+      />
+      {statusKey && (
+        <span className="tcl-preview-status" role="status">
+          {message(statusKey)}
+        </span>
       )}
     </>
   );

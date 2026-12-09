@@ -15,7 +15,7 @@ import {
 import { changePreviewSite } from '@/entities/preview-site';
 import type { PreviewSitePurpose } from '@/entities/preview-site';
 import { LinkPreviewView } from '../ui/link-preview-view';
-import type { PreviewAction, PreviewContent, PreviewSize } from '../ui/link-preview-view';
+import type { PreviewAction, PreviewPhase, PreviewSize } from '../ui/link-preview-view';
 import { watchPreviewZone } from './preview-zone';
 import type { PreviewZone } from './preview-zone';
 
@@ -237,68 +237,65 @@ class LinkPreview {
     }
   }
 
-  private previewContent(): PreviewContent | undefined {
+  private previewPhase(): PreviewPhase | undefined {
     const { state, size } = this;
-    if (state.kind === 'ready') {
-      return { kind: 'picture', size: state.size, imageUrl: state.objectUrl };
-    }
-    if (size) {
-      return { kind: 'picture', size };
+    if (state.kind === 'ready' || size) {
+      return 'ready';
     }
     if (state.kind === 'loading' && state.trigger === 'selection') {
-      return { kind: 'controls', label: 'previewLoading' };
+      return 'loading';
     }
     if (state.kind !== 'consent') {
       return;
     }
     if (this.backgroundAccess === 'requesting') {
-      return { kind: 'controls', label: 'previewAuthorizing' };
+      return 'authorizing';
     }
     if (this.saving === 'pending') {
-      return { kind: 'controls', label: 'previewSaving' };
-    }
-
-    let status: MessageKey | undefined;
-    if (this.saving === 'unconfirmed') {
-      status = 'previewSaveUnconfirmed';
-    }
-    if (this.backgroundAccess === 'unavailable') {
-      status = 'previewAccessUnavailable';
+      return 'saving';
     }
     if (this.task === 'offer-access') {
-      return { kind: 'controls', label: 'previewRequestSiteAccess', action: 'access', status };
+      return 'access';
     }
-    let remember: 'image' | 'link' | undefined;
-    if (!this.isAllowed(this.purpose, this.requestUrl.origin)) {
-      remember = this.purpose;
-    }
-    return { kind: 'controls', label: 'previewShowOnce', action: 'once', remember, status };
+    return 'waiting';
   }
 
-  private hidePreview({ anchor, changes }: PreviewPlacement): void {
-    const view = this.view;
-    const hadFocus = view?.element.contains(document.activeElement);
-    view?.root.render(null);
-    view?.element.remove();
-    changes.setHidden(anchor, false);
-    if (hadFocus) {
-      anchor.focus({ preventScroll: true });
-    }
-    this.watch(anchor);
+  private get canRemember(): boolean {
+    return !this.isAllowed(this.purpose, this.requestUrl.origin);
   }
 
   private refresh(): void {
-    const { placement } = this;
+    const { state, placement } = this;
     if (!placement) {
       return;
     }
-    const preview = this.previewContent();
-    if (!preview) {
-      this.hidePreview(placement);
+    const { anchor, changes, mode } = placement;
+    const size = this.size;
+    const phase = this.previewPhase();
+    if (!phase) {
+      const view = this.view;
+      const hadFocus = view?.element.contains(document.activeElement);
+      view?.root.render(null);
+      view?.element.remove();
+      changes.setHidden(anchor, false);
+      if (hadFocus) {
+        anchor.focus({ preventScroll: true });
+      }
+      this.watch(anchor);
       return;
     }
 
-    const { anchor, changes, mode } = placement;
+    let imageUrl: string | undefined;
+    if (state.kind === 'ready') {
+      imageUrl = state.objectUrl;
+    }
+    let statusKey: MessageKey | undefined;
+    if (phase === 'access' && this.backgroundAccess === 'unavailable') {
+      statusKey = 'previewAccessUnavailable';
+    } else if ((phase === 'waiting' || phase === 'access') && this.saving === 'unconfirmed') {
+      statusKey = 'previewSaveUnconfirmed';
+    }
+
     if (!this.view) {
       const element = document.createElement('span');
       element.className = 'tcl-preview';
@@ -308,14 +305,19 @@ class LinkPreview {
     if (element.previousSibling !== anchor) {
       changes.insertAfter(anchor, element);
     }
-    const replacesSource = mode === 'preview' && preview.kind === 'picture';
+    const replacesSource = mode === 'preview' && size !== undefined;
     const content = (
       <I18nProvider store={this.locale} languageRoot={element}>
         <LinkPreviewView
-          preview={preview}
+          phase={phase}
+          purpose={this.purpose}
+          canRemember={this.canRemember}
+          statusKey={statusKey}
           href={this.source.target.href}
           targetHost={this.source.target.host}
           requestHost={this.requestUrl.host}
+          imageUrl={imageUrl}
+          imageSize={size}
           showDestination={replacesSource}
           onChoose={this.choose}
         />
@@ -323,7 +325,7 @@ class LinkPreview {
     );
 
     const shouldMoveFocus =
-      this.state.kind === 'ready' &&
+      state.kind === 'ready' &&
       (element.contains(document.activeElement) ||
         (replacesSource && document.activeElement === anchor));
     if (shouldMoveFocus) {
@@ -343,23 +345,20 @@ class LinkPreview {
     if (this.allowedTask() !== this.task) {
       return;
     }
-    const preview = this.previewContent();
-    if (preview?.kind !== 'controls') {
-      return;
-    }
-    if (action === 'remember' && preview.remember) {
-      void this.remember();
-      return;
-    }
-    if (action !== preview.action) {
-      return;
-    }
-    if (action === 'access') {
+    const phase = this.previewPhase();
+    if (phase === 'access' && action === 'access') {
       void this.requestAccess();
       return;
     }
-    this.once = true;
-    this.sync('selection');
+    if (phase !== 'waiting') {
+      return;
+    }
+    if (action === 'once') {
+      this.once = true;
+      this.sync('selection');
+    } else if (action === 'remember' && this.canRemember) {
+      void this.remember();
+    }
   };
 
   private async requestAccess(): Promise<void> {

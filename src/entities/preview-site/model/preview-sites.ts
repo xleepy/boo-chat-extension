@@ -8,11 +8,8 @@ const storageKeys = {
 } as const;
 
 export type PreviewSitePurpose = keyof typeof storageKeys;
-export const previewSitePurposes: readonly PreviewSitePurpose[] = Object.keys(
-  storageKeys,
-) as PreviewSitePurpose[];
 
-export interface PreviewSiteChange {
+interface PreviewSiteChange {
   action: 'allow' | 'forget';
   purpose: PreviewSitePurpose;
   site: string;
@@ -34,13 +31,12 @@ export function previewSite(value: unknown): string | undefined {
 
 function readSites(value: unknown): Set<string> {
   const sites = new Set<string>();
-  if (!Array.isArray(value)) {
-    return sites;
-  }
-  for (const entry of value) {
-    const site = previewSite(entry);
-    if (site) {
-      sites.add(site);
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      const site = previewSite(entry);
+      if (site) {
+        sites.add(site);
+      }
     }
   }
   return sites;

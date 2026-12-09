@@ -24,40 +24,6 @@ function writeSettings(input: unknown): Promise<void> {
   });
 }
 
-function isRefreshChannelMissing(channelId: string | undefined, refreshAfter: unknown): boolean {
-  return refreshAfter !== undefined && !channelId;
-}
-
-function isValidRefreshTimestamp(value: unknown): value is number {
-  return (
-    typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= Date.now()
-  );
-}
-
-function loadRequestedEmotes({ provider, channelId, refreshAfter }: Record<string, unknown>) {
-  if (provider !== 'sevenTV' && provider !== 'betterTTV') {
-    return;
-  }
-  if (channelId !== undefined && (typeof channelId !== 'string' || !/^\d{1,20}$/.test(channelId))) {
-    return;
-  }
-  if (isRefreshChannelMissing(channelId, refreshAfter)) {
-    return;
-  }
-  if (refreshAfter !== undefined && !isValidRefreshTimestamp(refreshAfter)) {
-    return;
-  }
-  return loadEmotes(provider, { channelId, refreshAfter });
-}
-
-function recordRequestedEmote(value: unknown): Promise<void> | undefined {
-  const emote = parseRecentSelection(value);
-  if (!emote) {
-    return;
-  }
-  return queueWrite(() => saveRecentEmote(emote));
-}
-
 function pruneBackgroundPreviewAccess(): Promise<void> {
   return queueWrite(async () => {
     const sites = await readPreviewSites('background');
@@ -155,19 +121,33 @@ void pruneBackgroundPreviewAccess().catch(() => {});
 installBackgroundPreviewLoader(async (site) => (await readPreviewSites('background')).has(site));
 
 chrome.runtime.onMessage.addListener((raw: unknown, sender, respond) => {
-  if (sender.id !== chrome.runtime.id || !isRecord(raw)) {
-    return false;
-  }
+  if (sender.id !== chrome.runtime.id || !isRecord(raw)) return false;
 
   const isTwitch = sender.origin === 'https://www.twitch.tv';
   const isOptions = sender.url === chrome.runtime.getURL('options.html');
-  const { type } = raw;
+  const { type, channelId, provider } = raw;
   let result: Promise<unknown> | undefined;
 
   if (type === 'load-emotes' && isTwitch) {
-    result = loadRequestedEmotes(raw);
+    if (provider !== 'sevenTV' && provider !== 'betterTTV') return false;
+    if (channelId !== undefined && (typeof channelId !== 'string' || !/^\d{1,20}$/.test(channelId)))
+      return false;
+    const { refreshAfter } = raw;
+    if (
+      refreshAfter !== undefined &&
+      (!channelId ||
+        typeof refreshAfter !== 'number' ||
+        !Number.isSafeInteger(refreshAfter) ||
+        refreshAfter < 0 ||
+        refreshAfter > Date.now())
+    ) {
+      return false;
+    }
+    result = loadEmotes(provider, { channelId, refreshAfter });
   } else if (type === 'record-recent-emote' && isTwitch) {
-    result = recordRequestedEmote(raw.emote);
+    const emote = parseRecentSelection(raw.emote);
+    if (!emote) return false;
+    result = queueWrite(() => saveRecentEmote(emote));
   } else if (type === 'save-settings' && (isOptions || isTwitch)) {
     result = writeSettings(raw.settings);
   } else if (type === 'stage-legacy-settings' && isTwitch && sender.frameId === 0) {

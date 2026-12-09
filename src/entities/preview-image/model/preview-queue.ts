@@ -9,16 +9,6 @@ function startWaiting(): void {
   }
 }
 
-function runTask<T>(task: () => Promise<T>): Promise<T> {
-  running++;
-  return Promise.resolve()
-    .then(task)
-    .finally(() => {
-      running--;
-      startWaiting();
-    });
-}
-
 /**
  * Runs `task` once fewer than three preview tasks are running, so a burst of visible previews
  * downloads and decodes a few images at a time. Waiting tasks start in order. An `urgent` task,
@@ -31,30 +21,35 @@ export function runPreviewTask<T>(
   task: () => Promise<T>,
   urgent = false,
 ): Promise<T> {
-  if (signal.aborted) {
-    return Promise.reject(signal.reason);
-  }
-  if (running < maxRunning) {
-    return runTask(task);
-  }
-
-  const { promise, resolve, reject } = Promise.withResolvers<T>();
-  const start = () => {
-    signal.removeEventListener('abort', drop);
-    resolve(runTask(task));
-  };
-  const drop = () => {
-    const index = waiting.indexOf(start);
-    if (index >= 0) {
-      waiting.splice(index, 1);
+  return new Promise<T>((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason);
+      return;
     }
-    reject(signal.reason);
-  };
-  signal.addEventListener('abort', drop, { once: true });
-  if (urgent) {
-    waiting.unshift(start);
-  } else {
-    waiting.push(start);
-  }
-  return promise;
+    const start = () => {
+      signal.removeEventListener('abort', drop);
+      running++;
+      Promise.resolve()
+        .then(task)
+        .then(resolve, reject)
+        .finally(() => {
+          running--;
+          startWaiting();
+        });
+    };
+    const drop = () => {
+      const index = waiting.indexOf(start);
+      if (index >= 0) {
+        waiting.splice(index, 1);
+      }
+      reject(signal.reason);
+    };
+    signal.addEventListener('abort', drop, { once: true });
+    if (urgent) {
+      waiting.unshift(start);
+    } else {
+      waiting.push(start);
+    }
+    startWaiting();
+  });
 }
