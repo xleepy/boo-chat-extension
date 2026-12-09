@@ -24,6 +24,16 @@ function writeSettings(input: unknown): Promise<void> {
   });
 }
 
+function isRefreshChannelMissing(channelId: string | undefined, refreshAfter: unknown): boolean {
+  return refreshAfter !== undefined && !channelId;
+}
+
+function isValidRefreshTimestamp(value: unknown): value is number {
+  return (
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= Date.now()
+  );
+}
+
 function loadRequestedEmotes({ provider, channelId, refreshAfter }: Record<string, unknown>) {
   if (provider !== 'sevenTV' && provider !== 'betterTTV') {
     return;
@@ -31,14 +41,10 @@ function loadRequestedEmotes({ provider, channelId, refreshAfter }: Record<strin
   if (channelId !== undefined && (typeof channelId !== 'string' || !/^\d{1,20}$/.test(channelId))) {
     return;
   }
-  if (
-    refreshAfter !== undefined &&
-    (!channelId ||
-      typeof refreshAfter !== 'number' ||
-      !Number.isSafeInteger(refreshAfter) ||
-      refreshAfter < 0 ||
-      refreshAfter > Date.now())
-  ) {
+  if (isRefreshChannelMissing(channelId, refreshAfter)) {
+    return;
+  }
+  if (refreshAfter !== undefined && !isValidRefreshTimestamp(refreshAfter)) {
     return;
   }
   return loadEmotes(provider, { channelId, refreshAfter });

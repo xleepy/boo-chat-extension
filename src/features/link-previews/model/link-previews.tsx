@@ -450,12 +450,10 @@ class LinkPreview {
       this.state = result;
       this.refresh();
     } catch (error) {
-      const needsAccess =
-        request === 'image' &&
-        error instanceof TypeError &&
-        this.backgroundUrl &&
-        this.state === pending;
-      if (!needsAccess) {
+      const isCurrentRequest = this.state === pending;
+      const canOfferBackgroundAccess =
+        request === 'image' && error instanceof TypeError && this.backgroundUrl !== undefined;
+      if (!isCurrentRequest || !canOfferBackgroundAccess) {
         fail();
         return;
       }

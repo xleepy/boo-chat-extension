@@ -24,14 +24,16 @@ async function encodePreview(blob: Blob): Promise<PreviewImageMessage> {
   return { type: blob.type, base64: btoa(parts.join('')) };
 }
 
+function isPreviewImageMessage(value: unknown): value is PreviewImageMessage {
+  return isRecord(value) && typeof value.type === 'string' && typeof value.base64 === 'string';
+}
+
+function isSupportedPreviewPayload({ type, base64 }: PreviewImageMessage): boolean {
+  return rasterPreviewPreparers.has(type) && base64.length <= maxEncodedLength;
+}
+
 function decodePreview(reply: unknown): Blob {
-  if (
-    !isRecord(reply) ||
-    typeof reply.type !== 'string' ||
-    !rasterPreviewPreparers.has(reply.type) ||
-    typeof reply.base64 !== 'string' ||
-    reply.base64.length > maxEncodedLength
-  ) {
+  if (!isPreviewImageMessage(reply) || !isSupportedPreviewPayload(reply)) {
     throw new Error('Background preview image unavailable');
   }
   const binary = atob(reply.base64);
@@ -94,15 +96,15 @@ async function loadGrantedPreview(
   return encodePreview(await fetchPreviewImage(url, signal));
 }
 
+function isTwitchPreviewSender(sender: chrome.runtime.MessageSender | undefined): boolean {
+  return sender?.id === chrome.runtime.id && sender.origin === 'https://www.twitch.tv';
+}
+
 export function installBackgroundPreviewLoader(
   isApproved: (site: string) => Promise<boolean>,
 ): void {
   chrome.runtime.onConnect.addListener((port) => {
-    if (
-      port.name !== portName ||
-      port.sender?.id !== chrome.runtime.id ||
-      port.sender.origin !== 'https://www.twitch.tv'
-    ) {
+    if (port.name !== portName || !isTwitchPreviewSender(port.sender)) {
       return;
     }
 

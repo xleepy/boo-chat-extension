@@ -12,12 +12,21 @@ function requestPreview(url: URL, method: 'GET' | 'HEAD', signal: AbortSignal): 
   });
 }
 
-function readPreviewType(response: Response): string | undefined {
-  const length = response.headers.get('content-length');
+function canHavePreviewBody({ ok, status }: Response): boolean {
+  return ok && status !== 204 && status !== 205;
+}
+
+function hasUnusablePreviewSize(headers: Headers): boolean {
+  const length = headers.get('content-length');
+  if (length === null) {
+    return false;
+  }
   const size = Number(length);
-  const hasNoContent =
-    response.status === 204 || response.status === 205 || (length !== null && size === 0);
-  if (!response.ok || hasNoContent || size > maxPreviewBytes) {
+  return size === 0 || size > maxPreviewBytes;
+}
+
+function readPreviewType(response: Response): string | undefined {
+  if (!canHavePreviewBody(response) || hasUnusablePreviewSize(response.headers)) {
     return;
   }
   return response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase() ?? '';
