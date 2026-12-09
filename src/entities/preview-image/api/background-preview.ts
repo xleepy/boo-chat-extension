@@ -48,27 +48,26 @@ function decodePreview(reply: unknown): Blob {
 export async function fetchBackgroundPreview(url: URL, signal: AbortSignal): Promise<Blob> {
   signal.throwIfAborted();
   const port = chrome.runtime.connect({ name: portName });
-  let onAbort: (() => void) | undefined;
+  // A port reports completion through events. Closing it also cancels the worker's fetch.
+  const { promise, resolve, reject } = Promise.withResolvers<unknown>();
+  const onAbort = () => reject(signal.reason);
   try {
-    // A port reports completion through events. Closing it also cancels the worker's fetch.
-    const reply = await new Promise<unknown>((resolve, reject) => {
-      onAbort = () => reject(signal.reason);
-      signal.addEventListener('abort', onAbort, { once: true });
-      port.onMessage.addListener(resolve);
-      port.onDisconnect.addListener(() => {
-        const message = chrome.runtime.lastError?.message ?? 'Image preview connection closed';
-        reject(new Error(message));
-      });
-      port.postMessage(url.href);
+    signal.addEventListener('abort', onAbort, { once: true });
+    port.onMessage.addListener(resolve);
+    port.onDisconnect.addListener(() => {
+      const message = chrome.runtime.lastError?.message ?? 'Image preview connection closed';
+      reject(new Error(message));
     });
-    signal.throwIfAborted();
-    return decodePreview(reply);
-  } finally {
-    if (onAbort) {
-      signal.removeEventListener('abort', onAbort);
-    }
-    port.disconnect();
+    port.postMessage(url.href);
+  } catch (error) {
+    reject(error);
   }
+  const reply = await promise.finally(() => {
+    signal.removeEventListener('abort', onAbort);
+    port.disconnect();
+  });
+  signal.throwIfAborted();
+  return decodePreview(reply);
 }
 
 export async function requestBackgroundPreviewAccess(url: URL): Promise<boolean> {

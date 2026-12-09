@@ -1,5 +1,5 @@
 import { Suspense } from 'react';
-import type { FormEvent, ReactNode } from 'react';
+import type { FormEvent } from 'react';
 import { useStore } from 'zustand';
 import { previewSitePurposes } from '@/entities/preview-site';
 import type { PreviewSitePurpose } from '@/entities/preview-site';
@@ -44,20 +44,6 @@ export function SettingsForm({
   const { settings, tab, notice, previewSites } = useStore(store);
   const { message } = useI18n();
   const loading = <p role="status">{message('settingsLoading')}</p>;
-  let status = '';
-  if (notice) {
-    status = message(settingsNotices[notice]);
-  }
-  let legacyImportReview;
-  if (showLegacyImport) {
-    legacyImportReview = <LegacyImportReview />;
-  }
-  let closeButton: ReactNode;
-  if (dismiss) {
-    closeButton = (
-      <CloseButton label={message('settingsClose')} dismiss={dismiss} className="settings-close" />
-    );
-  }
 
   const allowSiteByPurpose: Partial<
     Record<PreviewSitePurpose, SettingsFormProps['allowHeaderSite']>
@@ -80,10 +66,7 @@ export function SettingsForm({
     if (id === 'about') {
       return { id, label: title, content: <AboutProject />, focusable: true };
     }
-    let siteLists: ReactNode;
-    if (id === 'media') {
-      siteLists = previewSiteLists;
-    }
+    const showPreviewSiteLists = id === 'media';
     return {
       id,
       label: title,
@@ -92,7 +75,7 @@ export function SettingsForm({
           <Suspense fallback={loading}>
             <SettingsTabFields tab={id} initialSettings={initialSettings} settings={settings} />
           </Suspense>
-          {siteLists}
+          {showPreviewSiteLists && previewSiteLists}
         </>
       ),
     };
@@ -103,11 +86,17 @@ export function SettingsForm({
       <header>
         <h1 id="settings-title">{settingsTitle}</h1>
         <output id="status" role="status" aria-live="polite">
-          {status}
+          {notice && message(settingsNotices[notice])}
         </output>
-        {closeButton}
+        {dismiss && (
+          <CloseButton
+            label={message('settingsClose')}
+            dismiss={dismiss}
+            className="settings-close"
+          />
+        )}
       </header>
-      {legacyImportReview}
+      {showLegacyImport && <LegacyImportReview />}
       <TabList label={message('settings')} items={items} active={tab} onSelect={selectTab} />
       <form onSubmit={commitFocusedField}>
         <TabPanels items={items} active={tab} />

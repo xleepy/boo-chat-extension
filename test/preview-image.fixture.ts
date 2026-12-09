@@ -502,13 +502,14 @@ async function installPreviewStorage(origin: string): Promise<Record<string, unk
             receiveMessage = listener;
           },
         },
-        sendMessage: (message: unknown) =>
-          new Promise((resolve) => {
-            expect(receiveMessage, 'The worker should listen for permission changes');
-            if (!receiveMessage(message, twitchSender, resolve)) {
-              resolve(undefined);
-            }
-          }),
+        async sendMessage(message: unknown): Promise<unknown> {
+          expect(receiveMessage, 'The worker should listen for permission changes');
+          const { promise, resolve } = Promise.withResolvers<unknown>();
+          if (!receiveMessage(message, twitchSender, resolve)) {
+            resolve(undefined);
+          }
+          return promise;
+        },
       },
       permissions: {
         onRemoved,
@@ -1225,11 +1226,12 @@ async function checkPreviewQueue(): Promise<void> {
   const run = (name: string, signal = new AbortController().signal, isUrgent = false) =>
     runPreviewTask(
       signal,
-      () =>
-        new Promise<string>((resolve) => {
-          started.push(name);
-          finish.set(name, () => resolve(name));
-        }),
+      () => {
+        const { promise, resolve } = Promise.withResolvers<string>();
+        started.push(name);
+        finish.set(name, () => resolve(name));
+        return promise;
+      },
       isUrgent,
     );
   const settle = () => new Promise((resolve) => setTimeout(resolve));

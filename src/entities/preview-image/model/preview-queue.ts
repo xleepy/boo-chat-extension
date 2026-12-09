@@ -38,23 +38,23 @@ export function runPreviewTask<T>(
     return runTask(task);
   }
 
-  return new Promise<T>((resolve, reject) => {
-    const start = () => {
-      signal.removeEventListener('abort', drop);
-      resolve(runTask(task));
-    };
-    const drop = () => {
-      const index = waiting.indexOf(start);
-      if (index >= 0) {
-        waiting.splice(index, 1);
-      }
-      reject(signal.reason);
-    };
-    signal.addEventListener('abort', drop, { once: true });
-    if (urgent) {
-      waiting.unshift(start);
-    } else {
-      waiting.push(start);
+  const { promise, resolve, reject } = Promise.withResolvers<T>();
+  const start = () => {
+    signal.removeEventListener('abort', drop);
+    resolve(runTask(task));
+  };
+  const drop = () => {
+    const index = waiting.indexOf(start);
+    if (index >= 0) {
+      waiting.splice(index, 1);
     }
-  });
+    reject(signal.reason);
+  };
+  signal.addEventListener('abort', drop, { once: true });
+  if (urgent) {
+    waiting.unshift(start);
+  } else {
+    waiting.push(start);
+  }
+  return promise;
 }

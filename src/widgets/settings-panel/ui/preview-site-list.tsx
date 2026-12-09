@@ -85,13 +85,9 @@ export function PreviewSiteList({
   allowSite?: AllowSite;
 }) {
   const { message } = useI18n();
-  let addSite;
-  if (allowSite) {
-    addSite = <AddPreviewSite allowSite={allowSite} />;
-  }
   return (
     <FieldGroup label={message(labels[purpose])}>
-      {addSite}
+      {allowSite && <AddPreviewSite allowSite={allowSite} />}
       <p hidden={sites.length !== 0}>{message('settingsNoPreviewSites')}</p>
       <ul className="tcl-preview-sites" hidden={sites.length === 0}>
         {sites.map((site) => (

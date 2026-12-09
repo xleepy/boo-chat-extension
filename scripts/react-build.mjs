@@ -31,7 +31,7 @@ const compiler = {
 export const reactBuildOptions = {
   bundle: true,
   format: 'iife',
-  target: 'chrome111',
+  target: 'chrome119',
   jsx: 'automatic',
   define: { 'process.env.NODE_ENV': '"production"' },
   loader: { '.css': 'text' },
