@@ -434,6 +434,7 @@ testInBrowser(
           'banner-once',
           'banner-later',
           'banner-remember',
+          'banner-giphy-gif',
         ],
       });
       await checkAnimationPlayback(input);

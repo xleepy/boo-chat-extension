@@ -1096,6 +1096,8 @@ async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> 
   const nextSaved = chatLink('https://giphy.com/gifs/boo-BooAuto');
   const savedUrl = 'https://i.giphy.com/BooSave.webp';
   const autoUrl = 'https://i.giphy.com/BooAuto.webp';
+  const giphyGifUrl = 'https://media3.giphy.com/media/v1.fixture/DirectGif/giphy.gif?cid=boo';
+  const giphyGif = chatLink(giphyGifUrl);
 
   const scroll = document.createElement('div');
   scroll.style.cssText = 'height: 100px; overflow: auto; overflow-anchor: none';
@@ -1104,8 +1106,14 @@ async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> 
 
   const requestStart = chromePreviewRequests.length;
   const requests: string[] = [];
-  const serveWebp: typeof window.fetch = async (input, options) => {
-    requests.push(options?.method + ' ' + String(input));
+  const servePreview: typeof window.fetch = async (input, options) => {
+    const url = String(input);
+    requests.push(options?.method + ' ' + url);
+    if (url === giphyGifUrl) {
+      return new Response(readBytes(samples['image/gif']), {
+        headers: { 'Content-Type': 'image/gif' },
+      });
+    }
     return new Response(webp, { headers: { 'Content-Type': 'image/webp' } });
   };
   const banner = (row: HTMLElement) => row.querySelector('.tcl-preview-banner');
@@ -1113,7 +1121,7 @@ async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> 
     row.querySelector<HTMLButtonElement>('[data-tcl-action="once"]');
   const image = (row: HTMLElement) =>
     row.querySelector<HTMLImageElement>('.tcl-preview-picture img');
-  await withChat({ fetch: serveWebp }, async ({ root, rows }) => {
+  await withChat({ fetch: servePreview }, async ({ root, rows }) => {
     root.append(scroll, saved.row, ordinary.row);
     window.scrollTo(0, 0);
     let savedSites: ReadonlySet<string> = new Set();
@@ -1194,10 +1202,20 @@ async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> 
         () => image(nextSaved.row)?.naturalWidth === 4,
         'Load a later visible image automatically',
       );
+
+      const requestCount = requests.length;
+      root.append(giphyGif.row);
+      giphyGif.row.scrollIntoView();
+      rows.enqueue(giphyGif.row);
+      await waitFor(() => primary(giphyGif.row), 'Offer the direct GIF from its own GIPHY origin');
+      expect(requests.length === requestCount, 'Wait for consent on the direct GIF origin');
+      primary(giphyGif.row)?.focus();
+      result.dataset.previewConsent = 'banner-giphy-gif';
+      await waitFor(() => image(giphyGif.row)?.naturalWidth === 4, 'Show the direct GIPHY GIF');
       expect(
         requests.join('\n') ===
-          [onceUrl, laterUrl, savedUrl, autoUrl].map((url) => 'GET ' + url).join('\n'),
-        'Keep automatic and manual previews free of redundant requests',
+          [onceUrl, laterUrl, savedUrl, autoUrl, giphyGifUrl].map((url) => 'GET ' + url).join('\n'),
+        'Use each expected URL, including the complete direct GIF URL, exactly once',
       );
       expect(
         chromePreviewRequests.length === requestStart,
