@@ -303,7 +303,7 @@ async function checkAnimationPlayback({ send, evaluate }) {
     const { x, y, width, height } = image.getBoundingClientRect();
     return { label: image.dataset.animationSample, clip: { x, y, width, height, scale: 1 } };
   })`);
-  assert.equal(images.length, 4, 'Chrome should display two originals and two repaired previews.');
+  assert.equal(images.length, 2, 'Chrome should display both downloaded animations.');
   const frames = new Map(images.map(({ label }) => [label, new Set()]));
   const deadline = Date.now() + 2_500;
   while (Date.now() < deadline && [...frames.values()].some((seen) => seen.size < 2)) {
@@ -318,14 +318,7 @@ async function checkAnimationPlayback({ send, evaluate }) {
   }
 
   for (const type of ['image/apng', 'image/gif']) {
-    const original = frames.get(type + ' original');
-    const repaired = frames.get(type + ' repaired');
-    assert.equal(original.size, 2, 'Chrome should paint both original frames for ' + type);
-    assert.deepEqual(
-      repaired,
-      original,
-      'Chrome should paint the same two repaired frames for ' + type,
-    );
+    assert.equal(frames.get(type)?.size, 2, 'Chrome should paint both frames for ' + type);
   }
 }
 
@@ -411,7 +404,7 @@ async function checkRecentEmoteHistory({ send, evaluate }) {
 }
 
 testInBrowser(
-  'image previews validate raster metadata, animation limits, and separate link permissions',
+  'image previews bound downloads, decode animations, and preserve separate link permissions',
   'preview-image.fixture.ts',
   (launch) =>
     withChromeInput(launch, async (input) => {

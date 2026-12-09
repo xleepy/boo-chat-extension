@@ -1,6 +1,7 @@
 import {
   fetchBackgroundPreview,
   fetchPreviewImage,
+  hasPreviewHeaders,
   runPreviewTask,
 } from '@/entities/preview-image';
 import { watchPreviewSites } from '@/entities/preview-site';
@@ -12,28 +13,18 @@ import { createLocaleStore } from '@/shared/i18n';
 import { ChatRows } from '@/widgets/chat-messages';
 import chatStyles from '../extension/chat.css';
 import { maxPreviewBytes } from '../src/entities/preview-image/api/raster-budget';
-import { rasterPreviewPreparers } from '../src/entities/preview-image/api/raster-metadata';
 import {
   MessageChanges,
   MessageRenderer,
 } from '../src/widgets/chat-messages/model/message-content';
 
-// 4×4 BMP and two-frame APNG, GIF and WebP samples.
+// Two-frame, 4×4 APNG and GIF samples.
 const samples = {
   'image/apng':
     'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAACXBIWXMAAAABAAAAAQBPJcTWAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAAEAAAABAAAAAAAAAAAAAEAAgAAWWFSWQAAACJJREFUeJxjYGBg+A/G/0EUiAVk/IcIInGARD2I8b+B4T8AyHYT7S92iioAAAAaZmNUTAAAAAEAAAAEAAAAAQAAAAAAAAADAAEAAgAAwH0cmwAAABlmZEFUAAAAAnicY/jfwMDwn4Gh/v9/hv8AI+wF+wUP+F8AAAAASUVORK5CYII=',
-  'image/bmp':
-    'Qk1mAAAAAAAAADYAAAAoAAAABAAAAAQAAAABABgAAAAAADAAAAAAAAAAAAAAAAAAAAAAAAAAAAD8AAD8AAD8AAD8AAD8AAD8AAD8AAD8AAD8AAD8AAD8AAD8AAD8AAD8AAD8AAD8',
   'image/gif':
     'R0lGODlhBAAEAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAMgAAACwAAAAABAAEAAAICQABCBxIsCCAgAAh+QQBMgABACwAAAAABAAEAIEAAP8AAAAAAAAAAAAICQABCBxIsCCAgAA7',
-  'image/webp':
-    'UklGRg4BAABXRUJQVlA4WAoAAAACAAAAAwAAAwAAQU5JTQYAAAD/////AABBTk1GcAAAAAAAAAAAAAMAAAMAAPQBAAJWUDggWAAAAPABAJ0BKgQABAACADQlsALsLQzBsACyCAD+3h1vzRY/3/dbZLegE5jtnkSoq//lyf9j/+bpeTv5opgQzJ///nFX5X/GBb/k3//5Gn/RgX5//1N/86gkgABBTk1GagAAAAAAAAEAAAMAAAEAAPQBAABWUDggUgAAAHQCAJ0BKgQAAgAAADQlqAJ0RwBkgH6AAt2suogA/k3f6/w9ddR3Cr8I7Zl80/9Rp/2MtVB///3Gf//I0/7GWqg//58S718ymfNTm+MMpioAAAA=',
 };
-
-const animationSamples = [
-  { type: 'image/apng', terminatorLength: 12 },
-  { type: 'image/gif', terminatorLength: 1 },
-] as const;
 
 function readBytes(base64: string): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(atob(base64), (byte) => byte.charCodeAt(0));
@@ -55,236 +46,73 @@ function expect(condition: unknown, message: string): asserts condition {
   }
 }
 
-function preparePreview(
-  type: string,
-  bytes: Uint8Array<ArrayBuffer>,
-): Uint8Array<ArrayBuffer> | undefined {
+async function checkPreviewDownloads(jpeg: Uint8Array<ArrayBuffer>): Promise<void> {
+  const url = new URL('https://images.example.test/preview');
+  const { signal } = new AbortController();
+  const originalFetch = window.fetch;
   try {
-    return rasterPreviewPreparers.get(type)?.(bytes);
-  } catch {
-    return;
-  }
-}
+    const cases = [
+      { header: 'Image/JPEG; test=sample', type: 'image/jpeg', offersPreview: true },
+      {
+        header: 'application/octet-stream',
+        type: 'application/octet-stream',
+        offersPreview: false,
+      },
+      { header: undefined, type: '', offersPreview: false },
+    ];
+    for (const { header, type, offersPreview } of cases) {
+      const headers = new Headers();
+      if (header !== undefined) {
+        headers.set('Content-Type', header);
+      }
+      window.fetch = async (_url, options) => {
+        const body = options?.method === 'HEAD' ? null : jpeg;
+        return new Response(body, { headers });
+      };
+      expect(
+        (await hasPreviewHeaders(url, signal)) === offersPreview,
+        'Only a named image type should offer a preview from HEAD',
+      );
+      const blob = await fetchPreviewImage(url, signal);
+      const downloaded = new Uint8Array(await blob.arrayBuffer());
+      expect(blob.type === type, 'Preserve the response MIME type in the preview Blob');
+      expect(
+        downloaded.length === jpeg.length &&
+          downloaded.every((byte, index) => byte === jpeg[index]),
+        'Pass through the original response bytes',
+      );
+    }
 
-function joinBytes(chunks: Uint8Array[]): Uint8Array<ArrayBuffer> {
-  const bytes = new Uint8Array(chunks.reduce((length, chunk) => length + chunk.length, 0));
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.length;
-  }
-  return bytes;
-}
-
-function pngChunk(type: string, payload: Uint8Array): Uint8Array<ArrayBuffer> {
-  const chunk = new Uint8Array(12 + payload.length);
-  const view = new DataView(chunk.buffer);
-  view.setUint32(0, payload.length);
-  chunk.set(new TextEncoder().encode(type), 4);
-  chunk.set(payload, 8);
-  let crc = 0xffffffff;
-  for (const byte of chunk.subarray(4, -4)) {
-    crc ^= byte;
-    for (let bit = 0; bit < 8; bit++) {
-      if (crc & 1) {
-        crc = (crc >>> 1) ^ 0xedb88320;
-      } else {
-        crc >>>= 1;
+    let cancelled = false;
+    let closeBody: (() => void) | undefined;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        // Keep the stream open after crossing the limit. The downloader must not wait for EOF.
+        controller.enqueue(new Uint8Array(maxPreviewBytes));
+        controller.enqueue(Uint8Array.of(1));
+        closeBody = () => controller.close();
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    window.fetch = async () => new Response(body, { headers: { 'Content-Type': 'image/jpeg' } });
+    const download = fetchPreviewImage(url, signal).catch((failure: unknown) => failure);
+    try {
+      await waitFor(() => cancelled, 'Cancel an oversized response before the stream ends');
+      const failure = await download;
+      expect(
+        failure instanceof Error && failure.message === 'Preview image too large',
+        'Reject a response over the 5 MiB limit without Content-Length',
+      );
+    } finally {
+      if (!cancelled) {
+        closeBody?.();
       }
     }
+  } finally {
+    window.fetch = originalFetch;
   }
-  view.setUint32(chunk.length - 4, crc ^ 0xffffffff);
-  return chunk;
-}
-
-function frameControl(sequence: number): Uint8Array<ArrayBuffer> {
-  const data = new Uint8Array(26);
-  const view = new DataView(data.buffer);
-  view.setUint32(0, sequence);
-  view.setUint32(4, 1);
-  view.setUint32(8, 1);
-  view.setUint16(20, 1);
-  view.setUint16(22, 30);
-  return pngChunk('fcTL', data);
-}
-
-function animatedPng(
-  frameCount: number,
-  defaultImage: 'first-frame' | 'poster',
-): Uint8Array<ArrayBuffer> {
-  const signature = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
-  const header = new Uint8Array([0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0]);
-  const control = new Uint8Array(8);
-  new DataView(control.buffer).setUint32(0, frameCount);
-  // Deflated RGB scanline for a single red pixel, with filter 0.
-  const pixels = readBytes('eJxj+M/AAAADAQEA');
-  const chunks = [signature, pngChunk('IHDR', header), pngChunk('acTL', control)];
-  let sequence = 0;
-  let firstExtraFrame = 0;
-  if (defaultImage === 'first-frame') {
-    chunks.push(frameControl(sequence++));
-    firstExtraFrame = 1;
-  }
-  chunks.push(pngChunk('IDAT', pixels));
-  for (let frame = firstExtraFrame; frame < frameCount; frame++) {
-    chunks.push(frameControl(sequence++));
-    const data = new Uint8Array(4 + pixels.length);
-    new DataView(data.buffer).setUint32(0, sequence++);
-    data.set(pixels, 4);
-    chunks.push(pngChunk('fdAT', data));
-  }
-  chunks.push(pngChunk('IEND', new Uint8Array()));
-  return joinBytes(chunks);
-}
-
-function checkApngFrameBudget(): void {
-  const cases = [
-    { frames: 512, defaultImage: 'first-frame', accepted: true },
-    { frames: 513, defaultImage: 'first-frame', accepted: false },
-    { frames: 511, defaultImage: 'poster', accepted: true },
-    { frames: 512, defaultImage: 'poster', accepted: false },
-  ] as const;
-  for (const { frames, defaultImage, accepted } of cases) {
-    const bytes = animatedPng(frames, defaultImage);
-    for (const input of [bytes, bytes.subarray(0, -12)]) {
-      expect(
-        Boolean(preparePreview('image/apng', input)) === accepted,
-        'APNG frame budget for ' + frames + ' and ' + defaultImage,
-      );
-    }
-  }
-
-  for (const frames of [4, 5]) {
-    const bytes = animatedPng(frames, 'first-frame').subarray(0, -12);
-    const header = new DataView(bytes.buffer);
-    header.setUint32(16, 4000);
-    header.setUint32(20, 4000);
-    expect(
-      Boolean(preparePreview('image/apng', bytes)) === (frames === 4),
-      'Limit the total canvas pixels of APNG frames to 64 million',
-    );
-  }
-}
-
-function checkGifFrameBudget(): void {
-  const gif = readBytes(samples['image/gif']);
-  const offsets = Array.from(gif.keys()).filter(
-    (offset) => gif[offset] === 0x21 && gif[offset + 1] === 0xf9 && gif[offset + 2] === 4,
-  );
-  expect(offsets.length === 2, 'The fixture has one graphic control extension per frame');
-  const secondFrameStart = offsets[1];
-  const prefix = gif.subarray(0, secondFrameStart);
-  const frame = gif.subarray(secondFrameStart, -1);
-  for (const frames of [512, 513]) {
-    const input = joinBytes([prefix, ...Array.from({ length: frames - 1 }, () => frame)]);
-    expect(
-      Boolean(preparePreview('image/gif', input)) === (frames === 512),
-      'Limit GIFs without a trailer to 512 frames',
-    );
-  }
-}
-
-function checkPreviewTerminators(png: Uint8Array<ArrayBuffer>): void {
-  for (const [type, bytes] of [
-    ['image/png', png],
-    ...animationSamples.map(({ type }) => [type, readBytes(samples[type])] as const),
-  ] as const) {
-    const withTrailingData = joinBytes([bytes, new Uint8Array(4)]);
-    expect(
-      preparePreview(type, withTrailingData) === withTrailingData,
-      'Accept bytes after the image terminator for ' + type,
-    );
-  }
-
-  const pngWithoutIend = png.subarray(0, -12);
-  const textChunk = pngChunk('tEXt', new TextEncoder().encode('Title\0Example'));
-  const pngWithPartialText = joinBytes([pngWithoutIend, textChunk.subarray(0, -1)]);
-  expect(
-    preparePreview('image/png', pngWithPartialText) === pngWithPartialText,
-    'Delegate chunks after the first static IDAT to Chrome',
-  );
-
-  for (const { type, terminatorLength } of animationSamples) {
-    const bytes = readBytes(samples[type]);
-    for (const missing of new Set([1, terminatorLength])) {
-      const restored = preparePreview(type, bytes.subarray(0, -missing));
-      expect(
-        restored?.length === bytes.length && restored.every((byte, index) => byte === bytes[index]),
-        'Restore the missing terminator bytes for ' + type,
-      );
-    }
-    expect(
-      !preparePreview(type, bytes.subarray(0, -terminatorLength - 1)),
-      'Reject a truncation inside the final data block for ' + type,
-    );
-  }
-
-  const maxBytes = 5 * 1024 * 1024;
-  const apng = readBytes(samples['image/apng']).subarray(0, -12);
-  const fdAT = new TextEncoder().encode('fdAT');
-  const lastFrameData = apng.findIndex((_, offset) =>
-    fdAT.every((byte, index) => byte === apng[offset + index]),
-  );
-  expect(lastFrameData > 4, 'The fixture has a separate data chunk for the final frame');
-  expect(
-    !preparePreview('image/apng', apng.subarray(0, lastFrameData - 4)),
-    'Require frame data before restoring IEND after a frame control chunk',
-  );
-
-  // The padding chunk and the restored IEND each add 12 bytes of framing.
-  const padding = pngChunk('npAd', new Uint8Array(maxBytes - apng.length - 24));
-  expect(
-    preparePreview('image/apng', joinBytes([apng, padding]))?.byteLength === maxBytes,
-    'Allow a restored preview of exactly 5 MiB',
-  );
-  // A complete, empty ancillary chunk pushes the result over the byte limit.
-  expect(
-    !preparePreview('image/apng', joinBytes([apng, padding, pngChunk('npAd', new Uint8Array())])),
-    'Count the restored terminator toward the 5 MiB limit',
-  );
-}
-
-function jpegAppSegment(marker: number, contents: string): Uint8Array<ArrayBuffer> {
-  const data = new TextEncoder().encode(contents);
-  const segment = new Uint8Array(4 + data.length);
-  segment.set([0xff, marker]);
-  new DataView(segment.buffer).setUint16(2, data.length + 2);
-  segment.set(data, 4);
-  return segment;
-}
-
-function checkMultiPictureJpeg(jpeg: Uint8Array<ArrayBuffer>): void {
-  const xmp = jpegAppSegment(0xe1, 'http://ns.adobe.com/xap/1.0/\0');
-  const mpf = jpegAppSegment(0xe2, 'MPF\0');
-  const retained = jpegAppSegment(0xe1, 'Exif\0\0');
-  const signature = jpeg.subarray(0, 2);
-  const body = jpeg.subarray(2);
-  const preview = preparePreview(
-    'image/jpeg',
-    joinBytes([signature, xmp, mpf, retained, body, jpeg]),
-  );
-  expect(preview, 'Expected a preview for a multi-picture JPEG');
-  const expected = joinBytes([signature, retained, body]);
-  expect(
-    preview.length === expected.length && preview.every((byte, index) => byte === expected[index]),
-    'Keep the primary JPEG and its Exif data, then stop before the appended image',
-  );
-  expect(
-    !preparePreview('image/jpeg', joinBytes([signature, mpf, body.subarray(0, -2)])),
-    'Require the end of the primary JPEG in a multi-picture file',
-  );
-  const oversized = jpeg.slice();
-  const frameMarker = oversized.findIndex(
-    (byte, index) => byte === 0xff && oversized[index + 1] === 0xc0,
-  );
-  expect(frameMarker > 0, 'Expected a baseline JPEG frame from the canvas');
-  const frame = new DataView(oversized.buffer);
-  frame.setUint16(frameMarker + 5, 8192);
-  frame.setUint16(frameMarker + 7, 8192);
-  expect(
-    !preparePreview('image/jpeg', joinBytes([signature, mpf, oversized.subarray(2), jpeg])),
-    'Apply the pixel budget to the primary JPEG',
-  );
 }
 
 function checkAvifLinks(): void {
@@ -796,7 +624,7 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
     await waitFor(() => sites.link.has(origin), 'Save the automatic link check permission');
     changes.clear();
     renderLinks();
-    await waitFor(() => imagePreview(imageLink)?.naturalWidth === 4, 'Render the validated JPEG');
+    await waitFor(() => imagePreview(imageLink)?.naturalWidth === 4, 'Render the decoded JPEG');
     const automaticRequests = [
       ...manualRequests,
       ...[imageUrl, pageUrl, unsupportedUrl, malformedUrl].map((url) => 'GET ' + url),
@@ -1017,8 +845,8 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       );
       const reply = backgroundPortReplies.at(-1);
       expect(
-        reply instanceof Blob && reply.type === 'image/jpeg' && reply.size === jpeg.byteLength,
-        'Send the JPEG Blob directly through the port',
+        reply instanceof Blob && reply.type === '' && reply.size === jpeg.byteLength,
+        'Send the JPEG Blob through the port without inventing a Content-Type',
       );
 
       other.querySelector<HTMLButtonElement>('.tcl-preview-more')?.click();
@@ -1494,40 +1322,70 @@ async function checkOffscreenPreviews(mediaMode: 'both' | 'preview'): Promise<vo
   });
 }
 
-async function showAnimationPreviews(): Promise<void> {
-  const blobs: { label: string; blob: Blob }[] = [];
-  const originalFetch = window.fetch;
+async function checkOversizedDecodedPreview(png: Uint8Array<ArrayBuffer>): Promise<void> {
+  const origin = 'https://oversized.example.test';
+  const { row, link } = chatLink(origin + '/preview.png');
+  const originalDecode = HTMLImageElement.prototype.decode;
+  const originalRevoke = URL.revokeObjectURL;
+  let decodedUrl: string | undefined;
+  let revokedUrl: string | undefined;
+  HTMLImageElement.prototype.decode = async function (this: HTMLImageElement) {
+    decodedUrl = this.src;
+    Object.defineProperties(this, {
+      naturalWidth: { value: 4001 },
+      naturalHeight: { value: 4000 },
+    });
+  };
+  URL.revokeObjectURL = (url) => {
+    revokedUrl = url;
+    originalRevoke(url);
+  };
+  const fetchImage: typeof fetch = async () =>
+    new Response(png, { headers: { 'Content-Type': 'image/png' } });
   try {
-    const { signal } = new AbortController();
-    for (const { type, terminatorLength } of animationSamples) {
+    await withChat(
+      { settings: { ...defaults, mediaMode: 'preview' }, fetch: fetchImage },
+      async ({ root, rows }) => {
+        root.append(row);
+        rows.updatePreviewSites('image', new Set([origin]));
+        rows.enqueue(row);
+        row.scrollIntoView();
+        await waitFor(
+          () => decodedUrl && decodedUrl === revokedUrl,
+          'Revoke the object URL when the decoded image exceeds the pixel limit',
+        );
+        expect(
+          !row.querySelector('.tcl-preview-picture') && !link.matches('.tcl-source-hidden'),
+          'Leave the link visible when the decoded image exceeds the pixel limit',
+        );
+      },
+    );
+  } finally {
+    HTMLImageElement.prototype.decode = originalDecode;
+    URL.revokeObjectURL = originalRevoke;
+  }
+}
+
+async function showAnimationPreviews(): Promise<void> {
+  const strip = document.createElement('div');
+  strip.style.display = 'flex';
+  document.body.append(strip);
+  const originalFetch = window.fetch;
+  const { signal } = new AbortController();
+  try {
+    for (const type of ['image/apng', 'image/gif'] as const) {
       const bytes = readBytes(samples[type]);
-      window.fetch = async () =>
-        new Response(bytes.subarray(0, -terminatorLength), { headers: { 'Content-Type': type } });
-      const repaired = await fetchPreviewImage(
-        new URL('https://images.example.test/frame'),
-        signal,
-      );
-      blobs.push(
-        { label: type + ' original', blob: new Blob([bytes], { type }) },
-        { label: type + ' repaired', blob: repaired },
-      );
+      window.fetch = async () => new Response(bytes, { headers: { 'Content-Type': type } });
+      const blob = await fetchPreviewImage(new URL('https://images.example.test/frame'), signal);
+      const image = new Image(4, 4);
+      image.dataset.animationSample = type;
+      image.src = URL.createObjectURL(blob);
+      strip.append(image);
+      await image.decode();
     }
   } finally {
     window.fetch = originalFetch;
   }
-
-  const strip = document.createElement('div');
-  strip.style.display = 'flex';
-  document.body.append(strip);
-  await Promise.all(
-    blobs.map(({ label, blob }) => {
-      const image = new Image(4, 4);
-      image.dataset.animationSample = label;
-      image.src = URL.createObjectURL(blob);
-      strip.append(image);
-      return image.decode();
-    }),
-  );
 }
 
 async function exercisePreviews(): Promise<void> {
@@ -1536,27 +1394,7 @@ async function exercisePreviews(): Promise<void> {
   const png = canvasImage('image/png');
   const jpeg = canvasImage('image/jpeg');
   const webp = canvasImage('image/webp');
-  const images = new Map([
-    ['image/png', png],
-    ['image/jpeg', jpeg],
-    ['image/webp', webp],
-  ]);
-  for (const [type, bytes] of [
-    ...images,
-    ...Object.entries(samples).map(([type, data]) => [type, readBytes(data)] as const),
-  ]) {
-    expect(preparePreview(type, bytes) === bytes, 'Keep an ordinary preview for ' + type);
-    expect(!preparePreview(type, bytes.subarray(0, 12)), 'Reject a truncated preview for ' + type);
-  }
-
-  checkPreviewTerminators(png);
-  expect(!preparePreview('image/jpeg', png), 'Require the declared format to match the bytes');
-  const dimensionsOnly = png.slice();
-  new DataView(dimensionsOnly.buffer).setUint32(16, 5_000_000);
-  expect(!preparePreview('image/png', dimensionsOnly), 'Reject dimensions beyond the pixel budget');
-  checkApngFrameBudget();
-  checkGifFrameBudget();
-  checkMultiPictureJpeg(jpeg);
+  await checkPreviewDownloads(jpeg);
   checkAvifLinks();
   await checkPinnedLinks();
   await checkExtensionlessLinks(jpeg);
@@ -1564,6 +1402,7 @@ async function exercisePreviews(): Promise<void> {
   await checkInlineActions(webp);
   await checkOffscreenPreviews('both');
   await checkOffscreenPreviews('preview');
+  await checkOversizedDecodedPreview(png);
   await showAnimationPreviews();
 }
 

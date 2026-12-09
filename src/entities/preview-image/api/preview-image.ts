@@ -1,5 +1,18 @@
 import { maxPreviewBytes } from './raster-budget';
-import { rasterPreviewPreparers } from './raster-metadata';
+
+const previewImageTypes = new Set([
+  'image/apng',
+  'image/bmp',
+  'image/gif',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+]);
+
+export function isAllowedPreviewContentType(type: string): boolean {
+  const hasGenericType = type === '' || type === 'application/octet-stream';
+  return hasGenericType || previewImageTypes.has(type);
+}
 
 function requestPreview(url: URL, method: 'GET' | 'HEAD', signal: AbortSignal): Promise<Response> {
   return fetch(url.href, {
@@ -13,11 +26,10 @@ function requestPreview(url: URL, method: 'GET' | 'HEAD', signal: AbortSignal): 
 }
 
 function readPreviewType(response: Response): string | undefined {
-  const length = response.headers.get('content-length');
-  const size = Number(length);
-  const hasNoContent =
-    response.status === 204 || response.status === 205 || (length !== null && size === 0);
-  if (!response.ok || hasNoContent || size > maxPreviewBytes) {
+  const declaredSize = Number(response.headers.get('content-length') ?? Number.NaN);
+  const hasNoContent = response.status === 204 || response.status === 205;
+  const isInvalidSize = declaredSize === 0 || declaredSize > maxPreviewBytes;
+  if (!response.ok || hasNoContent || isInvalidSize) {
     return;
   }
   return response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase() ?? '';
@@ -26,69 +38,30 @@ function readPreviewType(response: Response): string | undefined {
 export async function hasPreviewHeaders(url: URL, signal: AbortSignal): Promise<boolean> {
   const response = await requestPreview(url, 'HEAD', signal);
   const type = readPreviewType(response);
-  return type !== undefined && rasterPreviewPreparers.has(type);
-}
-
-function imageFormatsForResponse(response: Response) {
-  const type = readPreviewType(response);
-  if (type === undefined) {
-    return;
-  }
-  if (type === '' || type === 'application/octet-stream') {
-    return rasterPreviewPreparers;
-  }
-  const prepare = rasterPreviewPreparers.get(type);
-  if (prepare) {
-    return [[type, prepare]] as const;
-  }
-}
-
-async function readPreviewBytes(
-  body: ReadableStream<Uint8Array>,
-): Promise<Uint8Array<ArrayBuffer>> {
-  const reader = body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) {
-        break;
-      }
-      total += value.byteLength;
-      if (total > maxPreviewBytes) {
-        throw new Error('Preview image too large');
-      }
-      chunks.push(value);
-    }
-  } finally {
-    void reader.cancel().catch(() => {});
-    reader.releaseLock();
-  }
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.length;
-  }
-  return bytes;
+  return type !== undefined && previewImageTypes.has(type);
 }
 
 export async function fetchPreviewImage(url: URL, signal: AbortSignal): Promise<Blob> {
   const response = await requestPreview(url, 'GET', signal);
-  const body = response.body;
-  const formats = imageFormatsForResponse(response);
-  if (!body || !formats) {
+  const { body } = response;
+  const type = readPreviewType(response);
+  const isAllowedType = type !== undefined && isAllowedPreviewContentType(type);
+  if (!body || !isAllowedType) {
     void body?.cancel().catch(() => {});
     throw new Error('Preview image unavailable');
   }
 
-  const bytes = await readPreviewBytes(body);
-  for (const [type, prepare] of formats) {
-    const preview = prepare(bytes);
-    if (preview) {
-      return new Blob([preview], { type });
+  const chunks: BlobPart[] = [];
+  let size = 0;
+  for await (const chunk of body) {
+    size += chunk.byteLength;
+    if (size > maxPreviewBytes) {
+      throw new Error('Preview image too large');
     }
+    chunks.push(chunk);
   }
-  throw new Error('Unsupported or oversized preview image');
+  if (size === 0) {
+    throw new Error('Preview image unavailable');
+  }
+  return new Blob(chunks, { type });
 }

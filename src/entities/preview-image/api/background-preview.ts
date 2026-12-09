@@ -2,9 +2,8 @@ import { isRecord } from '@/shared/lib/validation';
 import { backgroundPreviewTarget } from '../model/background-site';
 import type { BackgroundPreviewTarget } from '../model/background-site';
 import { runPreviewTask } from '../model/preview-queue';
-import { fetchPreviewImage } from './preview-image';
+import { fetchPreviewImage, isAllowedPreviewContentType } from './preview-image';
 import { maxPreviewBytes } from './raster-budget';
-import { rasterPreviewPreparers } from './raster-metadata';
 
 const portName = 'boo-image-preview';
 
@@ -30,7 +29,7 @@ export async function fetchBackgroundPreview(url: URL, signal: AbortSignal): Pro
     port.disconnect();
   });
   signal.throwIfAborted();
-  if (!(reply instanceof Blob) || !rasterPreviewPreparers.has(reply.type)) {
+  if (!(reply instanceof Blob) || !isAllowedPreviewContentType(reply.type)) {
     throw new Error('Background preview image unavailable');
   }
   if (reply.size === 0 || reply.size > maxPreviewBytes) {
