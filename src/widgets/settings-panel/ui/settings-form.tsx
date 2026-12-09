@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { useStore } from 'zustand';
+import { previewSitePurposes } from '@/entities/preview-site';
 import type { PreviewSitePurpose } from '@/entities/preview-site';
 import type { Settings } from '@/entities/settings';
 import { CloseButton } from '@/shared/ui/close-button';
@@ -44,17 +45,44 @@ export function SettingsForm({
   const { message } = useI18n();
   const loading = <p role="status">{message('settingsLoading')}</p>;
   let status = '';
-  if (notice) status = message(settingsNotices[notice]);
+  if (notice) {
+    status = message(settingsNotices[notice]);
+  }
   let legacyImportReview;
   if (showLegacyImport) {
     legacyImportReview = <LegacyImportReview />;
   }
+  let closeButton: ReactNode;
+  if (dismiss) {
+    closeButton = (
+      <CloseButton label={message('settingsClose')} dismiss={dismiss} className="settings-close" />
+    );
+  }
+
+  const allowSiteByPurpose: Partial<
+    Record<PreviewSitePurpose, SettingsFormProps['allowHeaderSite']>
+  > = { headers: allowHeaderSite };
+  const previewSiteLists = previewSitePurposes.map((purpose) => (
+    <PreviewSiteList
+      key={purpose}
+      purpose={purpose}
+      sites={previewSites[purpose]}
+      forgetSite={forgetSite}
+      allowSite={allowSiteByPurpose[purpose]}
+    />
+  ));
 
   const items = settingsTabs.map(({ id, label }) => {
     let title = '7TV';
-    if (label) title = message(label);
+    if (label) {
+      title = message(label);
+    }
     if (id === 'about') {
       return { id, label: title, content: <AboutProject />, focusable: true };
+    }
+    let siteLists: ReactNode;
+    if (id === 'media') {
+      siteLists = previewSiteLists;
     }
     return {
       id,
@@ -64,23 +92,7 @@ export function SettingsForm({
           <Suspense fallback={loading}>
             <SettingsTabFields tab={id} initialSettings={initialSettings} settings={settings} />
           </Suspense>
-          {id === 'media' && (
-            <>
-              <PreviewSiteList purpose="image" sites={previewSites.image} forgetSite={forgetSite} />
-              <PreviewSiteList purpose="link" sites={previewSites.link} forgetSite={forgetSite} />
-              <PreviewSiteList
-                purpose="headers"
-                sites={previewSites.headers}
-                forgetSite={forgetSite}
-                allowSite={allowHeaderSite}
-              />
-              <PreviewSiteList
-                purpose="background"
-                sites={previewSites.background}
-                forgetSite={forgetSite}
-              />
-            </>
-          )}
+          {siteLists}
         </>
       ),
     };
@@ -93,13 +105,7 @@ export function SettingsForm({
         <output id="status" role="status" aria-live="polite">
           {status}
         </output>
-        {dismiss && (
-          <CloseButton
-            label={message('settingsClose')}
-            dismiss={dismiss}
-            className="settings-close"
-          />
-        )}
+        {closeButton}
       </header>
       {legacyImportReview}
       <TabList label={message('settings')} items={items} active={tab} onSelect={selectTab} />

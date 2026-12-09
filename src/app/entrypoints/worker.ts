@@ -1,5 +1,6 @@
 import { applyLegacyImport, normalizeSettings, stageLegacyImport } from '@/entities/settings';
 import { backgroundPreviewTarget, installBackgroundPreviewLoader } from '@/entities/preview-image';
+import type { BackgroundPreviewTarget } from '@/entities/preview-image';
 import { previewSite, readPreviewSites, storePreviewSite } from '@/entities/preview-site';
 import { loadEmotes } from '@/entities/emote';
 import { parseRecentSelection, saveRecentEmote } from '@/entities/emote';
@@ -23,49 +24,85 @@ function writeSettings(input: unknown): Promise<void> {
   });
 }
 
+function loadRequestedEmotes({ provider, channelId, refreshAfter }: Record<string, unknown>) {
+  if (provider !== 'sevenTV' && provider !== 'betterTTV') {
+    return;
+  }
+  if (channelId !== undefined && (typeof channelId !== 'string' || !/^\d{1,20}$/.test(channelId))) {
+    return;
+  }
+  if (
+    refreshAfter !== undefined &&
+    (!channelId ||
+      typeof refreshAfter !== 'number' ||
+      !Number.isSafeInteger(refreshAfter) ||
+      refreshAfter < 0 ||
+      refreshAfter > Date.now())
+  ) {
+    return;
+  }
+  return loadEmotes(provider, { channelId, refreshAfter });
+}
+
+function recordRequestedEmote(value: unknown): Promise<void> | undefined {
+  const emote = parseRecentSelection(value);
+  if (!emote) {
+    return;
+  }
+  return queueWrite(() => saveRecentEmote(emote));
+}
+
 function pruneBackgroundPreviewAccess(): Promise<void> {
   return queueWrite(async () => {
     const sites = await readPreviewSites('background');
     for (const site of sites) {
       const target = backgroundPreviewTarget(site);
-      if (!target || !(await chrome.permissions.contains(target.permission))) {
-        await storePreviewSite({ action: 'forget', purpose: 'background', site });
+      if (target && (await chrome.permissions.contains(target.permission))) {
+        continue;
       }
+      await storePreviewSite({ action: 'forget', purpose: 'background', site });
     }
   });
 }
 
 const pendingPreviewAccess = new Map<string, Promise<boolean>>();
 
-async function requestPreviewAccess(url: URL, permission: { origins: [string] }): Promise<boolean> {
-  const site = url.origin;
+async function savePreviewAccess({ url, permission }: BackgroundPreviewTarget): Promise<boolean> {
+  if (!(await chrome.permissions.contains(permission))) {
+    return false;
+  }
+  await storePreviewSite({ action: 'allow', purpose: 'background', site: url.origin });
+  return true;
+}
+
+async function grantPreviewAccess(target: BackgroundPreviewTarget): Promise<boolean> {
+  // Request the exact host while the initiating click is still active.
+  const granted = await chrome.permissions.request(target.permission);
+  if (!granted) {
+    return false;
+  }
+  return queueWrite(() => savePreviewAccess(target));
+}
+
+function requestPreviewAccess(value: unknown): Promise<boolean> | undefined {
+  const target = backgroundPreviewTarget(value);
+  if (!target) {
+    return;
+  }
+  const site = target.url.origin;
   const pending = pendingPreviewAccess.get(site);
   if (pending) {
     return pending;
   }
 
-  // Request the exact host while the initiating click is still active.
-  const request = chrome.permissions
-    .request(permission)
-    .then((granted) => {
-      if (!granted) {
-        return false;
-      }
-      return queueWrite(async () => {
-        if (!(await chrome.permissions.contains(permission))) {
-          return false;
-        }
-        await storePreviewSite({ action: 'allow', purpose: 'background', site });
-        return true;
-      });
-    })
-    .finally(() => pendingPreviewAccess.delete(site));
+  const request = grantPreviewAccess(target).finally(() => pendingPreviewAccess.delete(site));
   pendingPreviewAccess.set(site, request);
   return request;
 }
 
-function forgetPreviewAccess(site: string, permission: { origins: [string] }): Promise<void> {
+function forgetPreviewAccess({ url, permission }: BackgroundPreviewTarget): Promise<void> {
   return queueWrite(async () => {
+    const site = url.origin;
     const sites = await readPreviewSites('background');
     if (!sites.has(site)) {
       return;
@@ -82,42 +119,49 @@ function forgetPreviewAccess(site: string, permission: { origins: [string] }): P
   });
 }
 
-chrome.permissions.onRemoved.addListener(({ origins }) => {
-  if (origins?.length) {
-    void pruneBackgroundPreviewAccess().catch(() => {});
+function updatePreviewSite(message: Record<string, unknown>): Promise<void> | undefined {
+  const { action, purpose = 'image' } = message;
+  const site = previewSite(message.site);
+  const isValidAction = action === 'allow' || action === 'forget';
+  if (!site || !isValidAction) {
+    return;
   }
+  if (purpose === 'image' || purpose === 'link' || purpose === 'headers') {
+    return queueWrite(() => storePreviewSite({ action, purpose, site }));
+  }
+  if (purpose !== 'background' || action !== 'forget') {
+    return;
+  }
+  const target = backgroundPreviewTarget(site);
+  if (!target) {
+    return;
+  }
+  return forgetPreviewAccess(target);
+}
+
+chrome.permissions.onRemoved.addListener(({ origins }) => {
+  if (!origins?.length) {
+    return;
+  }
+  void pruneBackgroundPreviewAccess().catch(() => {});
 });
 void pruneBackgroundPreviewAccess().catch(() => {});
 installBackgroundPreviewLoader(async (site) => (await readPreviewSites('background')).has(site));
 
 chrome.runtime.onMessage.addListener((raw: unknown, sender, respond) => {
-  if (sender.id !== chrome.runtime.id || !isRecord(raw)) return false;
+  if (sender.id !== chrome.runtime.id || !isRecord(raw)) {
+    return false;
+  }
 
   const isTwitch = sender.origin === 'https://www.twitch.tv';
   const isOptions = sender.url === chrome.runtime.getURL('options.html');
-  const { type, channelId, provider } = raw;
-  let result: Promise<unknown>;
+  const { type } = raw;
+  let result: Promise<unknown> | undefined;
 
   if (type === 'load-emotes' && isTwitch) {
-    if (provider !== 'sevenTV' && provider !== 'betterTTV') return false;
-    if (channelId !== undefined && (typeof channelId !== 'string' || !/^\d{1,20}$/.test(channelId)))
-      return false;
-    const { refreshAfter } = raw;
-    if (
-      refreshAfter !== undefined &&
-      (!channelId ||
-        typeof refreshAfter !== 'number' ||
-        !Number.isSafeInteger(refreshAfter) ||
-        refreshAfter < 0 ||
-        refreshAfter > Date.now())
-    ) {
-      return false;
-    }
-    result = loadEmotes(provider, { channelId, refreshAfter });
+    result = loadRequestedEmotes(raw);
   } else if (type === 'record-recent-emote' && isTwitch) {
-    const emote = parseRecentSelection(raw.emote);
-    if (!emote) return false;
-    result = queueWrite(() => saveRecentEmote(emote));
+    result = recordRequestedEmote(raw.emote);
   } else if (type === 'save-settings' && (isOptions || isTwitch)) {
     result = writeSettings(raw.settings);
   } else if (type === 'stage-legacy-settings' && isTwitch && sender.frameId === 0) {
@@ -127,30 +171,11 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, respond) => {
   } else if (type === 'open-options' && isTwitch) {
     result = chrome.runtime.openOptionsPage();
   } else if (type === 'request-preview-access' && isTwitch) {
-    const target = backgroundPreviewTarget(raw.url);
-    if (!target) {
-      return false;
-    }
-    result = requestPreviewAccess(target.url, target.permission);
+    result = requestPreviewAccess(raw.url);
   } else if (type === 'change-preview-site' && (isOptions || isTwitch)) {
-    const { action, purpose = 'image' } = raw;
-    const site = previewSite(raw.site);
-    const isValidAction = action === 'allow' || action === 'forget';
-    if (!site || !isValidAction) {
-      return false;
-    }
-    if (purpose === 'image' || purpose === 'link' || purpose === 'headers') {
-      result = queueWrite(() => storePreviewSite({ action, purpose, site }));
-    } else if (purpose === 'background' && action === 'forget') {
-      const target = backgroundPreviewTarget(site);
-      if (!target) {
-        return false;
-      }
-      result = forgetPreviewAccess(site, target.permission);
-    } else {
-      return false;
-    }
-  } else {
+    result = updatePreviewSite(raw);
+  }
+  if (!result) {
     return false;
   }
 

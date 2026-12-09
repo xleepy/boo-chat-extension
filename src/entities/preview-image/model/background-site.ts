@@ -3,7 +3,7 @@ const localDomain = /(?:^|\.)(?:localhost|local|localdomain|internal|lan|home\.a
 const fileSuffix = /\.[^/]+\/*$/;
 const rasterPath = /\.(?:apng|bmp|gif|jfif|jpe?g|png|webp)$/i;
 
-interface BackgroundPreviewTarget {
+export interface BackgroundPreviewTarget {
   url: URL;
   permission: { origins: [string] };
 }
@@ -12,20 +12,22 @@ export function backgroundPreviewTarget(value: unknown): BackgroundPreviewTarget
   if (typeof value !== 'string') {
     return;
   }
+  let url: URL;
   try {
-    const url = new URL(value);
-    if (
-      url.protocol === 'https:' &&
-      url.port === '' &&
-      !url.username &&
-      !url.password &&
-      dnsHost.test(url.hostname) &&
-      !localDomain.test(url.hostname) &&
-      (!fileSuffix.test(url.pathname) || rasterPath.test(url.pathname))
-    ) {
-      return { url, permission: { origins: [url.origin + '/*'] } };
-    }
+    url = new URL(value);
   } catch {
     return;
   }
+  const isPublicHttpsHost =
+    url.protocol === 'https:' &&
+    url.port === '' &&
+    !url.username &&
+    !url.password &&
+    dnsHost.test(url.hostname) &&
+    !localDomain.test(url.hostname);
+  const canBeRaster = !fileSuffix.test(url.pathname) || rasterPath.test(url.pathname);
+  if (!isPublicHttpsHost || !canBeRaster) {
+    return;
+  }
+  return { url, permission: { origins: [url.origin + '/*'] } };
 }

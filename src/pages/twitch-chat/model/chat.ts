@@ -6,7 +6,7 @@ import { EmoteCatalogLoader } from './emote-catalog-loader';
 import { installChatSettingsEntry } from '@/widgets/settings-panel';
 import { emoteSettingKeys } from '@/entities/settings';
 import { readLegacySettings } from '@/entities/settings';
-import { watchPreviewSites } from '@/entities/preview-site';
+import { previewSitePurposes, watchPreviewSites } from '@/entities/preview-site';
 import { defaults, watchSettings } from '@/entities/settings';
 import type { Settings, SettingKey } from '@/entities/settings';
 import { createLocaleStore } from '@/shared/i18n';
@@ -57,10 +57,9 @@ class Chat {
   async start(): Promise<void> {
     const { initial } = watchSettings((patch) => this.updateSettings(patch));
     this.updateSettings(await initial);
-    watchPreviewSites('image', (sites) => this.rows.updatePreviewSites('image', sites));
-    watchPreviewSites('link', (sites) => this.rows.updatePreviewSites('link', sites));
-    watchPreviewSites('headers', (sites) => this.rows.updatePreviewSites('headers', sites));
-    watchPreviewSites('background', (sites) => this.rows.updatePreviewSites('background', sites));
+    for (const purpose of previewSitePurposes) {
+      watchPreviewSites(purpose, (sites) => this.rows.updatePreviewSites(purpose, sites));
+    }
 
     this.syncRoot();
     installChatSettingsEntry(this.locale);

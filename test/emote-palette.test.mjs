@@ -429,6 +429,7 @@ testInBrowser(
           'try-background-remember',
           'deny-other-background',
           'load-other-background',
+          'forget-background-autoshow',
           'revoke-background',
           'banner-once',
           'banner-later',

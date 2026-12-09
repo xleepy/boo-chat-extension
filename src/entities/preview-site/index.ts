@@ -1,6 +1,7 @@
 export {
   changePreviewSite,
   previewSite,
+  previewSitePurposes,
   readPreviewSites,
   storePreviewSite,
   watchPreviewSites,

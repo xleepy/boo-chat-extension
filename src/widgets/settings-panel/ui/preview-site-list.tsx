@@ -33,9 +33,10 @@ function AddPreviewSite({ allowSite: allowSiteAction }: { allowSite: AllowSite }
   }
 
   function addOnClick(event: MouseEvent<HTMLButtonElement>): void {
-    if (event.isTrusted) {
-      addSite();
+    if (!event.isTrusted) {
+      return;
     }
+    addSite();
   }
 
   function addOnEnter(event: KeyboardEvent<HTMLInputElement>): void {
@@ -43,9 +44,10 @@ function AddPreviewSite({ allowSite: allowSiteAction }: { allowSite: AllowSite }
       return;
     }
     event.preventDefault();
-    if (event.isTrusted && !event.repeat) {
-      addSite();
+    if (!event.isTrusted || event.repeat) {
+      return;
     }
+    addSite();
   }
 
   return (
@@ -83,9 +85,13 @@ export function PreviewSiteList({
   allowSite?: AllowSite;
 }) {
   const { message } = useI18n();
+  let addSite;
+  if (allowSite) {
+    addSite = <AddPreviewSite allowSite={allowSite} />;
+  }
   return (
     <FieldGroup label={message(labels[purpose])}>
-      {allowSite && <AddPreviewSite allowSite={allowSite} />}
+      {addSite}
       <p hidden={sites.length !== 0}>{message('settingsNoPreviewSites')}</p>
       <ul className="tcl-preview-sites" hidden={sites.length === 0}>
         {sites.map((site) => (

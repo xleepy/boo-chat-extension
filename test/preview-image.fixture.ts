@@ -428,6 +428,7 @@ const backgroundPortRequests: unknown[] = [];
 const chromePreviewGrants = new Set<string>();
 const chromePreviewRequests: string[] = [];
 let declinedPreviewGrant: string | undefined;
+let delayedBackgroundSiteChanges: (() => void)[] | undefined;
 
 function previewPorts(name: string, sender: chrome.runtime.MessageSender) {
   const workerMessages = fixtureEvent<[unknown]>();
@@ -436,11 +437,12 @@ function previewPorts(name: string, sender: chrome.runtime.MessageSender) {
   const contentDisconnect = fixtureEvent<[]>();
   let closed = false;
   function disconnect() {
-    if (!closed) {
-      closed = true;
-      workerDisconnect.emit();
-      contentDisconnect.emit();
+    if (closed) {
+      return;
     }
+    closed = true;
+    workerDisconnect.emit();
+    contentDisconnect.emit();
   }
   const worker = {
     name,
@@ -542,9 +544,16 @@ async function installPreviewStorage(origin: string): Promise<Record<string, unk
             const changes = Object.fromEntries(
               Object.keys(patch).map((key) => [key, { newValue: storedSettings[key] }]),
             );
-            for (const listener of storageListeners) {
-              listener(changes);
+            const notify = () => {
+              for (const listener of storageListeners) {
+                listener(changes);
+              }
+            };
+            if (delayedBackgroundSiteChanges && Object.hasOwn(patch, 'backgroundPreviewSites')) {
+              delayedBackgroundSiteChanges.push(notify);
+              return;
             }
+            notify();
           },
           onChanged: {
             addListener: (listener: StorageListener) => storageListeners.add(listener),
@@ -1018,14 +1027,37 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       );
 
       declinedPreviewGrant = undefined;
+      const delayedChanges: (() => void)[] = [];
+      delayedBackgroundSiteChanges = delayedChanges;
       result.dataset.previewConsent = 'load-other-background';
-      await waitFor(() => previewImage(other)?.naturalWidth === 4, 'Load from the second domain');
+      await waitFor(
+        () => previewImage(other)?.naturalWidth === 4,
+        'Load from the second domain before the storage notification arrives',
+      );
       expect(
         requests.join() === [url, url, otherUrl, otherUrl].join() &&
           chromePreviewRequests.slice(requestStart).join() ===
             [firstSite, otherSite, otherSite].map((site) => site + '/*').join(),
         'Each access request targets only the image domain and loads through the worker after approval',
       );
+      const [publishBackgroundSiteChange] = delayedChanges;
+      expect(delayedChanges.length === 1, 'Hold the background grant notification until now');
+      delayedBackgroundSiteChanges = undefined;
+      publishBackgroundSiteChange();
+
+      const imageSites = panel.querySelector('.tcl-preview-sites');
+      const forgetRememberedSite = imageSites?.querySelector<HTMLButtonElement>(
+        `[aria-label="Forget ${otherSite}"]`,
+      );
+      expect(forgetRememberedSite, 'Offer to forget automatic previews for the second host');
+      forgetRememberedSite.focus();
+      result.dataset.previewConsent = 'forget-background-autoshow';
+      await waitFor(() => !rememberedSites.has(otherSite), 'Forget the saved image site');
+      await waitFor(
+        () => !previewImage(other) && previewButton(other),
+        'Restore the one-time offer when automatic previews are disabled',
+      );
+      expect(revokeButton(otherSite), 'Keep the separate Chrome grant listed');
 
       const revoke = revokeButton(firstSite);
       expect(revoke, 'Keep the Chrome grant revocable');
@@ -1041,6 +1073,7 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       row.scrollIntoView();
       await waitFor(() => accessButton(row), 'Offer access when the revoked preview returns');
     } finally {
+      delayedBackgroundSiteChanges = undefined;
       unwatchImage();
       unwatchBackground();
       lifetime.abort();

@@ -1,5 +1,6 @@
 import { isRecord } from '@/shared/lib/validation';
 import { backgroundPreviewTarget } from '../model/background-site';
+import type { BackgroundPreviewTarget } from '../model/background-site';
 import { runPreviewTask } from '../model/preview-queue';
 import { fetchPreviewImage } from './preview-image';
 import { maxPreviewBytes } from './raster-budget';
@@ -49,6 +50,7 @@ export async function fetchBackgroundPreview(url: URL, signal: AbortSignal): Pro
   const port = chrome.runtime.connect({ name: portName });
   let onAbort: (() => void) | undefined;
   try {
+    // A port reports completion through events. Closing it also cancels the worker's fetch.
     const reply = await new Promise<unknown>((resolve, reject) => {
       onAbort = () => reject(signal.reason);
       signal.addEventListener('abort', onAbort, { once: true });
@@ -59,6 +61,7 @@ export async function fetchBackgroundPreview(url: URL, signal: AbortSignal): Pro
       });
       port.postMessage(url.href);
     });
+    signal.throwIfAborted();
     return decodePreview(reply);
   } finally {
     if (onAbort) {
@@ -74,6 +77,22 @@ export async function requestBackgroundPreviewAccess(url: URL): Promise<boolean>
     url: url.href,
   });
   return isRecord(reply) && reply.ok === true && reply.value === true;
+}
+
+async function loadGrantedPreview(
+  { url, permission }: BackgroundPreviewTarget,
+  isApproved: (site: string) => Promise<boolean>,
+  signal: AbortSignal,
+): Promise<PreviewImageMessage> {
+  const [approved, permitted] = await Promise.all([
+    isApproved(url.origin),
+    chrome.permissions.contains(permission),
+  ]);
+  signal.throwIfAborted();
+  if (!approved || !permitted) {
+    throw new Error('Image site access unavailable');
+  }
+  return encodePreview(await fetchPreviewImage(url, signal));
 }
 
 export function installBackgroundPreviewLoader(
@@ -100,24 +119,11 @@ export function installBackgroundPreviewLoader(
         port.disconnect();
         return;
       }
-      const { url, permission } = target;
-
       // The content script closes the port when the row leaves view or its request times out.
-      void runPreviewTask(signal, async () => {
-        const [approved, permitted] = await Promise.all([
-          isApproved(url.origin),
-          chrome.permissions.contains(permission),
-        ]);
-        signal.throwIfAborted();
-        if (!approved || !permitted) {
-          throw new Error('Image site access unavailable');
-        }
-        return encodePreview(await fetchPreviewImage(url, signal));
-      })
+      void runPreviewTask(signal, () => loadGrantedPreview(target, isApproved, signal))
         .then((image) => {
-          if (!signal.aborted) {
-            port.postMessage(image);
-          }
+          signal.throwIfAborted();
+          port.postMessage(image);
         })
         .catch(() => port.disconnect());
     }

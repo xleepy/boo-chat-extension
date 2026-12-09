@@ -4,7 +4,12 @@ import { SettingsForm } from '../ui/settings-form';
 import { inputValue } from './form';
 import type { SettingsNotice, SettingsTab } from './form';
 import { createSettingsPanelStore } from './settings-panel-store';
-import { changePreviewSite, previewSite, watchPreviewSites } from '@/entities/preview-site';
+import {
+  changePreviewSite,
+  previewSite,
+  previewSitePurposes,
+  watchPreviewSites,
+} from '@/entities/preview-site';
 import type { PreviewSiteChange, PreviewSitePurpose } from '@/entities/preview-site';
 import { defaults, normalizeSettings, saveSettings, watchSettings } from '@/entities/settings';
 import type { SettingKey, Settings } from '@/entities/settings';
@@ -130,18 +135,15 @@ export function mountSettingsPanel(
   }
 
   async function updateSite(change: PreviewSiteChange): Promise<boolean> {
+    const failureNotice = { allow: 'saveFailed', forget: 'forgetFailed' } as const;
     try {
       await changePreviewSite(change);
-      showStatus('saved');
-      return true;
     } catch {
-      if (change.action === 'forget') {
-        showStatus('forgetFailed');
-      } else {
-        showStatus('saveFailed');
-      }
+      showStatus(failureNotice[change.action]);
       return false;
     }
+    showStatus('saved');
+    return true;
   }
 
   function forgetSite(purpose: PreviewSitePurpose, site: string): void {
@@ -195,25 +197,17 @@ export function mountSettingsPanel(
     store.setState(({ settings }) => ({ settings: { ...(settings ?? defaults), ...patch } }));
   });
   const initialSettings = store.getState().loadSettings(initial);
-  const unwatchImageSites = watchPreviewSites('image', (sites) =>
-    updatePreviewSites('image', sites),
-  );
-  const unwatchLinkSites = watchPreviewSites('link', (sites) => updatePreviewSites('link', sites));
-  const unwatchHeaderSites = watchPreviewSites('headers', (sites) =>
-    updatePreviewSites('headers', sites),
-  );
-  const unwatchBackgroundSites = watchPreviewSites('background', (sites) =>
-    updatePreviewSites('background', sites),
+  const stopWatchingSites = previewSitePurposes.map((purpose) =>
+    watchPreviewSites(purpose, (sites) => updatePreviewSites(purpose, sites)),
   );
   container.addEventListener('change', onChange, { signal });
   signal?.addEventListener(
     'abort',
     () => {
       stop();
-      unwatchImageSites();
-      unwatchLinkSites();
-      unwatchHeaderSites();
-      unwatchBackgroundSites();
+      for (const unwatch of stopWatchingSites) {
+        unwatch();
+      }
       unsubscribeLanguage?.();
       window.clearTimeout(noticeTimeout);
       root.unmount();

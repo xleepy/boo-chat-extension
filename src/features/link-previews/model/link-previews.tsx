@@ -15,15 +15,16 @@ import {
 import { changePreviewSite } from '@/entities/preview-site';
 import type { PreviewSitePurpose } from '@/entities/preview-site';
 import { LinkPreviewView } from '../ui/link-preview-view';
-import type { PreviewAction, PreviewPhase, PreviewSize } from '../ui/link-preview-view';
+import type { PreviewAction, PreviewContent, PreviewSize } from '../ui/link-preview-view';
 import { watchPreviewZone } from './preview-zone';
 import type { PreviewZone } from './preview-zone';
 
 const timeoutMs = 8_000;
 
 type PreviewRequest = 'headers' | 'image' | 'background-image';
-type PreviewTask = PreviewRequest | 'offer';
+type PreviewTask = PreviewRequest | 'offer' | 'offer-access';
 type LoadTrigger = 'visibility' | 'selection';
+type BackgroundAccess = 'idle' | 'needed' | 'requesting' | 'unavailable' | 'confirmed' | 'observed';
 
 interface PreviewSource {
   readonly target: URL;
@@ -65,9 +66,8 @@ class LinkPreview {
   private state: PreviewState = { kind: 'idle' };
   // The size of the last shown image. A released preview keeps this space until the image returns.
   private size?: PreviewSize;
-  private once?: 'image' | 'background-image';
-  private observedBackgroundAccess = false;
-  private access?: 'needed' | 'pending' | 'unavailable';
+  private once = false;
+  private backgroundAccess: BackgroundAccess = 'idle';
   private saving?: 'pending' | 'unconfirmed';
 
   constructor(
@@ -92,42 +92,60 @@ class LinkPreview {
     this.sync();
   }
 
-  sync(): void {
+  sync(trigger?: 'selection'): void {
     if (!this.placement) {
       return;
     }
 
-    const hasBackgroundAccess = this.isAllowed('background', this.requestUrl.origin);
-    if (this.task === 'background-image' && this.observedBackgroundAccess && !hasBackgroundAccess) {
-      // Revoking access cancels the worker request without retrying it from Twitch.
-      this.once = undefined;
-      this.access = 'needed';
-    }
-    this.observedBackgroundAccess = hasBackgroundAccess;
-
-    const task = this.allowedTask();
-    if (task !== this.task) {
-      const keepReadyImage =
-        this.task === 'image' && task === 'background-image' && this.state.kind === 'ready';
-      const showAccess =
-        task === 'offer' && this.access !== undefined && this.state.kind === 'loading';
-      // The user's choice loads the image at once, even when its link has scrolled away.
-      const isChosen =
-        shouldDownloadImage(task) &&
-        (this.once || this.saving === 'pending' || this.access === 'pending');
-      if (!keepReadyImage) {
-        this.reset();
-        if (showAccess) {
-          this.state = { kind: 'consent' };
-        }
-      }
-      this.task = task;
-      if (isChosen && !keepReadyImage) {
-        this.saving = undefined;
-        void this.load(task, 'selection');
-      }
-    }
+    const requestWasPending = this.backgroundAccess === 'requesting';
+    this.syncBackgroundAccess();
+    const selected =
+      trigger === 'selection' || this.once || this.saving === 'pending' || requestWasPending;
+    this.updateTask(this.allowedTask(), selected);
     this.refresh();
+  }
+
+  private syncBackgroundAccess(): void {
+    if (!this.backgroundUrl) {
+      return;
+    }
+    if (this.isAllowed('background', this.requestUrl.origin)) {
+      this.backgroundAccess = 'observed';
+      return;
+    }
+    if (this.backgroundAccess !== 'observed') {
+      return;
+    }
+    this.backgroundAccess = 'idle';
+    if (this.task === 'background-image') {
+      // Revoking access cancels the worker request without retrying it from Twitch.
+      this.once = false;
+      this.backgroundAccess = 'needed';
+    }
+  }
+
+  private updateTask(task: PreviewTask | undefined, selected: boolean): void {
+    const previousTask = this.task;
+    if (task === previousTask) {
+      return;
+    }
+    this.task = task;
+    const keepReadyImage =
+      previousTask === 'image' && task === 'background-image' && this.state.kind === 'ready';
+    if (keepReadyImage) {
+      return;
+    }
+    const showAccess = task === 'offer-access' && this.state.kind === 'loading';
+    this.reset();
+    if (showAccess) {
+      this.state = { kind: 'consent' };
+    }
+    if (!selected || !shouldDownloadImage(task)) {
+      return;
+    }
+    // The user's choice loads the image at once, even when its link has scrolled away.
+    this.saving = undefined;
+    void this.load(task, 'selection');
   }
 
   dispose(): void {
@@ -141,32 +159,27 @@ class LinkPreview {
     return this.source.image ?? this.source.target;
   }
 
-  private get needsSiteAccess(): boolean {
-    return this.access !== undefined && !this.observedBackgroundAccess;
-  }
-
   private allowedTask(): PreviewTask | undefined {
     const origin = this.requestUrl.origin;
-    const useBackground =
-      this.backgroundUrl !== undefined &&
-      (this.once === 'background-image' || this.observedBackgroundAccess);
-    if (this.access && !useBackground) {
-      return 'offer';
+    const access = this.backgroundAccess;
+    if (access === 'needed' || access === 'requesting' || access === 'unavailable') {
+      return 'offer-access';
     }
-    if (this.once || this.isAllowed(this.purpose, origin)) {
-      if (useBackground) {
-        return 'background-image';
-      }
+    const useBackground = access === 'confirmed' || access === 'observed';
+    const canShowImage = this.once || this.isAllowed(this.purpose, origin);
+    if (canShowImage && useBackground) {
+      return 'background-image';
+    }
+    if (canShowImage) {
       return 'image';
     }
-    if (this.source.image && useBackground) {
-      // The URL already identifies a raster image, even if the host omits the MIME header.
-      return 'offer';
-    }
-    if (this.isAllowed('headers', origin)) {
+    const hasKnownImage = this.source.image !== undefined;
+    // A recognized image URL with Chrome access does not need a separate header check.
+    const canSkipHeaders = hasKnownImage && useBackground;
+    if (!canSkipHeaders && this.isAllowed('headers', origin)) {
       return 'headers';
     }
-    if (this.source.image) {
+    if (hasKnownImage) {
       return 'offer';
     }
   }
@@ -184,12 +197,12 @@ class LinkPreview {
     if (state.kind !== 'idle' || !task) {
       return;
     }
-    if (task === 'offer') {
+    if (task === 'offer' || task === 'offer-access') {
       this.state = { kind: 'consent' };
       this.refresh();
-    } else {
-      void this.load(task, 'visibility');
+      return;
     }
+    void this.load(task, 'visibility');
   };
 
   // Frees the image and cancels a pending request. The image's space stays reserved.
@@ -224,50 +237,68 @@ class LinkPreview {
     }
   }
 
+  private previewContent(): PreviewContent | undefined {
+    const { state, size } = this;
+    if (state.kind === 'ready') {
+      return { kind: 'picture', size: state.size, imageUrl: state.objectUrl };
+    }
+    if (size) {
+      return { kind: 'picture', size };
+    }
+    if (state.kind === 'loading' && state.trigger === 'selection') {
+      return { kind: 'controls', label: 'previewLoading' };
+    }
+    if (state.kind !== 'consent') {
+      return;
+    }
+    if (this.backgroundAccess === 'requesting') {
+      return { kind: 'controls', label: 'previewAuthorizing' };
+    }
+    if (this.saving === 'pending') {
+      return { kind: 'controls', label: 'previewSaving' };
+    }
+
+    let status: MessageKey | undefined;
+    if (this.saving === 'unconfirmed') {
+      status = 'previewSaveUnconfirmed';
+    }
+    if (this.backgroundAccess === 'unavailable') {
+      status = 'previewAccessUnavailable';
+    }
+    if (this.task === 'offer-access') {
+      return { kind: 'controls', label: 'previewRequestSiteAccess', action: 'access', status };
+    }
+    let remember: 'image' | 'link' | undefined;
+    if (!this.isAllowed(this.purpose, this.requestUrl.origin)) {
+      remember = this.purpose;
+    }
+    return { kind: 'controls', label: 'previewShowOnce', action: 'once', remember, status };
+  }
+
+  private hidePreview({ anchor, changes }: PreviewPlacement): void {
+    const view = this.view;
+    const hadFocus = view?.element.contains(document.activeElement);
+    view?.root.render(null);
+    view?.element.remove();
+    changes.setHidden(anchor, false);
+    if (hadFocus) {
+      anchor.focus({ preventScroll: true });
+    }
+    this.watch(anchor);
+  }
+
   private refresh(): void {
-    const { state, placement } = this;
+    const { placement } = this;
     if (!placement) {
       return;
     }
-    const { anchor, changes, mode } = placement;
-    const size = this.size;
-    const isSelectedLoading = state.kind === 'loading' && state.trigger === 'selection';
-    if (!size && state.kind !== 'consent' && !isSelectedLoading) {
-      const view = this.view;
-      const hadFocus = view?.element.contains(document.activeElement);
-      view?.root.render(null);
-      view?.element.remove();
-      changes.setHidden(anchor, false);
-      if (hadFocus) {
-        anchor.focus({ preventScroll: true });
-      }
-      this.watch(anchor);
+    const preview = this.previewContent();
+    if (!preview) {
+      this.hidePreview(placement);
       return;
     }
 
-    let phase: PreviewPhase = 'waiting';
-    let imageUrl: string | undefined;
-    let statusKey: MessageKey | undefined;
-    if (state.kind === 'ready') {
-      imageUrl = state.objectUrl;
-    }
-    if (size) {
-      phase = 'ready';
-    } else if (isSelectedLoading) {
-      phase = 'loading';
-    } else if (this.access === 'pending') {
-      phase = 'authorizing';
-    } else if (this.saving === 'pending') {
-      phase = 'saving';
-    }
-    if (phase === 'waiting') {
-      if (this.needsSiteAccess && this.access === 'unavailable') {
-        statusKey = 'previewAccessUnavailable';
-      } else if (this.saving === 'unconfirmed') {
-        statusKey = 'previewSaveUnconfirmed';
-      }
-    }
-
+    const { anchor, changes, mode } = placement;
     if (!this.view) {
       const element = document.createElement('span');
       element.className = 'tcl-preview';
@@ -277,20 +308,14 @@ class LinkPreview {
     if (element.previousSibling !== anchor) {
       changes.insertAfter(anchor, element);
     }
-    const replacesSource = mode === 'preview' && size !== undefined;
+    const replacesSource = mode === 'preview' && preview.kind === 'picture';
     const content = (
       <I18nProvider store={this.locale} languageRoot={element}>
         <LinkPreviewView
-          phase={phase}
-          purpose={this.purpose}
-          statusKey={statusKey}
+          preview={preview}
           href={this.source.target.href}
           targetHost={this.source.target.host}
           requestHost={this.requestUrl.host}
-          needsSiteAccess={this.needsSiteAccess}
-          canRemember={!this.isAllowed(this.purpose, this.requestUrl.origin)}
-          imageUrl={imageUrl}
-          imageSize={size}
           showDestination={replacesSource}
           onChoose={this.choose}
         />
@@ -298,7 +323,7 @@ class LinkPreview {
     );
 
     const shouldMoveFocus =
-      state.kind === 'ready' &&
+      this.state.kind === 'ready' &&
       (element.contains(document.activeElement) ||
         (replacesSource && document.activeElement === anchor));
     if (shouldMoveFocus) {
@@ -312,53 +337,57 @@ class LinkPreview {
   }
 
   private readonly choose = (action: PreviewAction, event: MouseEvent): void => {
-    const placement = this.placement;
-    if (!event.isTrusted || !placement?.anchor.isConnected) {
+    if (!event.isTrusted || !this.placement?.anchor.isConnected) {
       return;
     }
-    if (
-      this.saving === 'pending' ||
-      this.access === 'pending' ||
-      this.state.kind !== 'consent' ||
-      shouldDownloadImage(this.allowedTask())
-    ) {
+    if (this.allowedTask() !== this.task) {
       return;
     }
-    if (this.needsSiteAccess) {
-      if (action === 'access') {
-        void this.requestAccess();
-      }
-    } else if (action === 'once') {
-      this.once = 'image';
-      this.sync();
-    } else if (action === 'remember' && !this.isAllowed(this.purpose, this.requestUrl.origin)) {
+    const preview = this.previewContent();
+    if (preview?.kind !== 'controls') {
+      return;
+    }
+    if (action === 'remember' && preview.remember) {
       void this.remember();
+      return;
     }
+    if (action !== preview.action) {
+      return;
+    }
+    if (action === 'access') {
+      void this.requestAccess();
+      return;
+    }
+    this.once = true;
+    this.sync('selection');
   };
 
   private async requestAccess(): Promise<void> {
     if (!this.backgroundUrl) {
       return;
     }
-    this.access = 'pending';
+    // The access button also renews a one-time choice after Chrome access was revoked.
+    if (!this.isAllowed(this.purpose, this.requestUrl.origin)) {
+      this.once = true;
+    }
+    this.backgroundAccess = 'requesting';
     this.refresh();
     const allowed = await requestBackgroundPreviewAccess(this.backgroundUrl).catch(() => false);
-    if (this.access !== 'pending') {
+    if (this.backgroundAccess !== 'requesting') {
       return;
     }
     if (!this.placement?.anchor.isConnected) {
-      this.access = 'needed';
+      this.backgroundAccess = 'needed';
       return;
     }
     if (!allowed) {
-      this.access = 'unavailable';
+      this.backgroundAccess = 'unavailable';
       this.refresh();
       return;
     }
-    this.access = undefined;
     // The worker can confirm access before the storage change reaches this row.
-    this.once = 'background-image';
-    this.sync();
+    this.backgroundAccess = 'confirmed';
+    this.sync('selection');
   }
 
   private async remember(): Promise<void> {
@@ -382,7 +411,9 @@ class LinkPreview {
     const pending: LoadingPreview = { kind: 'loading', controller: new AbortController(), trigger };
     this.state = pending;
     const fail = () => {
-      if (this.state !== pending) return;
+      if (this.state !== pending) {
+        return;
+      }
       this.reset();
       this.state = { kind: 'failed' };
       this.refresh();
@@ -419,17 +450,17 @@ class LinkPreview {
       this.state = result;
       this.refresh();
     } catch (error) {
-      if (
+      const needsAccess =
         request === 'image' &&
         error instanceof TypeError &&
         this.backgroundUrl &&
-        this.state === pending
-      ) {
-        this.access = 'needed';
-        this.sync();
-      } else {
+        this.state === pending;
+      if (!needsAccess) {
         fail();
+        return;
       }
+      this.backgroundAccess = 'needed';
+      this.sync();
     } finally {
       window.clearTimeout(pending.deadline);
     }
@@ -440,10 +471,10 @@ class LinkPreview {
     pending: LoadingPreview,
   ): Promise<PreviewResult | undefined> {
     const { signal } = pending.controller;
+    if (request === 'headers' && (await hasPreviewHeaders(this.requestUrl, signal))) {
+      return { kind: 'consent' };
+    }
     if (request === 'headers') {
-      if (await hasPreviewHeaders(this.requestUrl, signal)) {
-        return { kind: 'consent' };
-      }
       return;
     }
 
@@ -477,15 +508,18 @@ class LinkPreview {
     this.size = undefined;
     const state = this.state;
     this.state = { kind: 'idle' };
-    if (state.kind === 'loading') {
-      window.clearTimeout(state.deadline);
-      state.controller.abort();
-      if (state.decoding) {
-        state.decoding.decoder.removeAttribute('src');
-        URL.revokeObjectURL(state.decoding.objectUrl);
-      }
-    } else if (state.kind === 'ready') {
+    if (state.kind === 'ready') {
       URL.revokeObjectURL(state.objectUrl);
+      return;
+    }
+    if (state.kind !== 'loading') {
+      return;
+    }
+    window.clearTimeout(state.deadline);
+    state.controller.abort();
+    if (state.decoding) {
+      state.decoding.decoder.removeAttribute('src');
+      URL.revokeObjectURL(state.decoding.objectUrl);
     }
   }
 }
