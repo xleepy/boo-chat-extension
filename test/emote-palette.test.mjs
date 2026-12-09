@@ -417,6 +417,7 @@ testInBrowser(
           'remember',
           'forget',
           'forget-headers',
+          'load-direct-before-background',
           'try-background-once',
           'load-background',
           'try-background-remember',

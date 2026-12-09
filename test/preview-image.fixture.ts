@@ -739,20 +739,28 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
   const firstSite = 'https://tubbo.lol';
   const otherSite = 'https://pictures.example.net';
   const url = firstSite + '/add30.jpg';
+  const directUrl = firstSite + '/direct.jpg';
   const otherUrl = otherSite + '/sample.jpg';
   const pendingUrl = otherSite + '/pending.jpg';
   let pendingSignal: AbortSignal | undefined;
   const { row } = chatLink(url);
+  const { row: direct } = chatLink(directUrl);
   const { row: other } = chatLink(otherUrl);
   const requestStart = chromePreviewRequests.length;
   const requests: string[] = [];
+  let directRequests = 0;
   const fetchImage: typeof fetch = async (input, options) => {
     const url = new URL(String(input));
-    requests.push(url.href);
     expect(
       options?.credentials === 'omit' && options.redirect === 'error',
       'Load previews without credentials or redirects',
     );
+    if (url.href === directUrl) {
+      expect(options?.method === 'GET', 'Download the recognized image directly');
+      directRequests++;
+      return new Response(jpeg);
+    }
+    requests.push(url.href);
     if (!chromePreviewGrants.has(url.origin + '/*')) {
       throw new TypeError('Cross-origin image fetch blocked');
     }
@@ -785,9 +793,10 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       panel.querySelector<HTMLButtonElement>('#tab-media')?.click();
       const revokeButton = (site: string) =>
         panel.querySelector<HTMLButtonElement>(`[aria-label="Forget ${site}"]`);
-      root.append(row, other);
+      root.append(row, other, direct);
       rows.enqueue(row);
       rows.enqueue(other);
+      rows.enqueue(direct);
       row.scrollIntoView();
       const previewButton = (target: HTMLElement) =>
         target.querySelector<HTMLButtonElement>('[data-tcl-action="once"]');
@@ -795,7 +804,10 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
         target.querySelector<HTMLButtonElement>('[data-tcl-action="access"]');
       const previewImage = (target: HTMLElement) =>
         target.querySelector<HTMLImageElement>('.tcl-preview-picture img');
-      await waitFor(() => previewButton(row) && previewButton(other), 'Offer both visible images');
+      await waitFor(
+        () => previewButton(row) && previewButton(other) && previewButton(direct),
+        'Offer previews for the visible images',
+      );
       previewButton(row)?.click();
       expect(
         requests.length === 0 && chromePreviewRequests.length === requestStart,
@@ -814,6 +826,17 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
         expect(blocked && requests.length === 0, 'Reject an ineligible or unapproved image');
       }
       chromePreviewGrants.delete(otherSite + '/*');
+
+      const directOffer = previewButton(direct);
+      expect(directOffer, 'Offer a one-time preview for the directly available image');
+      directOffer.focus();
+      result.dataset.previewConsent = 'load-direct-before-background';
+      await waitFor(
+        () => previewImage(direct)?.naturalWidth === 4,
+        'Render the direct image before granting Chrome access',
+      );
+      const directPreviewSrc = previewImage(direct)?.src;
+      expect(directPreviewSrc?.startsWith('blob:'), 'Load the direct preview as a Blob');
 
       const offer = previewButton(row);
       expect(offer, 'Keep the one-time preview available');
@@ -847,6 +870,10 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       expect(
         reply instanceof Blob && reply.type === '' && reply.size === jpeg.byteLength,
         'Send the JPEG Blob through the port without inventing a Content-Type',
+      );
+      expect(
+        previewImage(direct)?.src === directPreviewSrc,
+        'Keep the direct preview when granting Chrome access to its host',
       );
 
       other.querySelector<HTMLButtonElement>('.tcl-preview-more')?.click();
@@ -915,6 +942,15 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       result.dataset.previewConsent = 'revoke-background';
       await waitFor(() => !revokeButton(firstSite), 'Remove the first site permission');
       await waitFor(() => !previewImage(row), 'Remove the preview after revocation');
+      expect(
+        previewImage(direct)?.src === directPreviewSrc,
+        'Keep the direct preview after revoking Chrome access to its host',
+      );
+      expect(!accessButton(direct), 'Do not offer Chrome access for the retained direct preview');
+      expect(
+        directRequests === 1 && !backgroundPortRequests.includes(directUrl),
+        'Retain the direct preview without a second GET or a worker request',
+      );
       expect(
         requests.join() === [url, url, otherUrl, otherUrl].join(),
         'Revocation does not retry the download',

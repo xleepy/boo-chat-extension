@@ -21,7 +21,8 @@ import type { PreviewZone } from './preview-zone';
 
 const timeoutMs = 8_000;
 
-type PreviewRequest = 'headers' | 'image' | 'background-image';
+type ImagePreviewRequest = 'image' | 'background-image';
+type PreviewRequest = 'headers' | ImagePreviewRequest;
 type PreviewTask = PreviewRequest | 'offer' | 'offer-access';
 type LoadTrigger = 'visibility' | 'selection';
 type BackgroundAccess = 'idle' | 'needed' | 'requesting' | 'unavailable' | 'confirmed' | 'observed';
@@ -49,10 +50,12 @@ interface LoadingPreview {
   decoding?: { decoder: HTMLImageElement; objectUrl: string };
 }
 
-type PreviewResult = { kind: 'consent' } | { kind: 'ready'; objectUrl: string; size: PreviewSize };
+type PreviewResult =
+  | { kind: 'consent' }
+  | { kind: 'ready'; request: ImagePreviewRequest; objectUrl: string; size: PreviewSize };
 type PreviewState = { kind: 'idle' } | LoadingPreview | PreviewResult | { kind: 'failed' };
 
-function shouldDownloadImage(task: PreviewTask | undefined): task is 'image' | 'background-image' {
+function shouldDownloadImage(task: PreviewTask | undefined): task is ImagePreviewRequest {
   return task === 'image' || task === 'background-image';
 }
 
@@ -119,7 +122,7 @@ class LinkPreview {
       return false;
     }
     this.backgroundAccess = 'idle';
-    if (this.task === 'background-image') {
+    if (this.task === 'background-image' && !this.hasReadyDirectPreview) {
       // Revoking access cancels the worker request without retrying it from Twitch.
       this.once = false;
       this.backgroundAccess = 'needed';
@@ -127,14 +130,16 @@ class LinkPreview {
     return false;
   }
 
+  private get hasReadyDirectPreview(): boolean {
+    return this.state.kind === 'ready' && this.state.request === 'image';
+  }
+
   private updateTask(task: PreviewTask | undefined, selected: boolean): void {
-    const previousTask = this.task;
-    if (task === previousTask) {
+    if (task === this.task) {
       return;
     }
     this.task = task;
-    const keepReadyImage =
-      previousTask === 'image' && task === 'background-image' && this.state.kind === 'ready';
+    const keepReadyImage = this.hasReadyDirectPreview && shouldDownloadImage(task);
     if (keepReadyImage) {
       return;
     }
@@ -498,7 +503,7 @@ class LinkPreview {
       return;
     }
     decoder.removeAttribute('src');
-    return { kind: 'ready', objectUrl, size };
+    return { kind: 'ready', request, objectUrl, size };
   }
 
   // Cancels the preview and forgets the image size. Stops watching the zone too, so the next
