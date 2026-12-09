@@ -11,6 +11,7 @@ import { MessagePreviews } from '@/features/link-previews';
 import { createLocaleStore } from '@/shared/i18n';
 import { ChatRows } from '@/widgets/chat-messages';
 import chatStyles from '../extension/chat.css';
+import { maxPreviewBytes } from '../src/entities/preview-image/api/raster-budget';
 import { rasterPreviewPreparers } from '../src/entities/preview-image/api/raster-metadata';
 import {
   MessageChanges,
@@ -425,6 +426,8 @@ function fixtureEvent<Args extends unknown[]>() {
 }
 
 const backgroundPortRequests: unknown[] = [];
+const backgroundPortReplies: unknown[] = [];
+let overrideBackgroundPortReply: unknown;
 const chromePreviewGrants = new Set<string>();
 const chromePreviewRequests: string[] = [];
 let declinedPreviewGrant: string | undefined;
@@ -450,7 +453,10 @@ function previewPorts(name: string, sender: chrome.runtime.MessageSender) {
     disconnect,
     onDisconnect: workerDisconnect,
     onMessage: workerMessages,
-    postMessage: (message: unknown) => contentMessages.emit(message),
+    postMessage(message: unknown) {
+      backgroundPortReplies.push(message);
+      contentMessages.emit(structuredClone(overrideBackgroundPortReply ?? message));
+    },
   };
   const content = {
     name,
@@ -906,6 +912,8 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
   const otherSite = 'https://pictures.example.net';
   const url = firstSite + '/add30.jpg';
   const otherUrl = otherSite + '/sample.jpg';
+  const pendingUrl = otherSite + '/pending.jpg';
+  let pendingSignal: AbortSignal | undefined;
   const { row } = chatLink(url);
   const { row: other } = chatLink(otherUrl);
   const requestStart = chromePreviewRequests.length;
@@ -919,6 +927,14 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
     );
     if (!chromePreviewGrants.has(url.origin + '/*')) {
       throw new TypeError('Cross-origin image fetch blocked');
+    }
+    if (url.href === pendingUrl) {
+      const signal = options?.signal;
+      expect(signal, 'Pass the port abort signal to the background fetch');
+      pendingSignal = signal;
+      return new Promise<Response>((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      });
     }
     return new Response(jpeg);
   };
@@ -999,6 +1015,11 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
           chromePreviewRequests.at(-1) === firstSite + '/*',
         'Fetch the selected image through the worker',
       );
+      const reply = backgroundPortReplies.at(-1);
+      expect(
+        reply instanceof Blob && reply.type === 'image/jpeg' && reply.size === jpeg.byteLength,
+        'Send the JPEG Blob directly through the port',
+      );
 
       other.querySelector<HTMLButtonElement>('.tcl-preview-more')?.click();
       const remember = other.querySelector<HTMLButtonElement>('[data-tcl-action="remember"]');
@@ -1073,7 +1094,51 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       expect(revokeButton(otherSite), 'Revoking a host keeps the other grant');
       row.scrollIntoView();
       await waitFor(() => accessButton(row), 'Offer access when the revoked preview returns');
+
+      const oversized = new Blob([new Uint8Array(maxPreviewBytes + 1)], { type: 'image/jpeg' });
+      const invalidReplies = [
+        {
+          reply: { type: 'image/jpeg', size: jpeg.byteLength },
+          error: 'Background preview image unavailable',
+        },
+        {
+          reply: new Blob([jpeg], { type: 'text/plain' }),
+          error: 'Background preview image unavailable',
+        },
+        {
+          reply: new Blob([], { type: 'image/jpeg' }),
+          error: 'Invalid background preview image size',
+        },
+        { reply: oversized, error: 'Invalid background preview image size' },
+      ];
+      for (const { reply, error } of invalidReplies) {
+        overrideBackgroundPortReply = reply;
+        const failure: unknown = await fetchBackgroundPreview(
+          new URL(otherUrl),
+          lifetime.signal,
+        ).catch((failure: unknown) => failure);
+        expect(
+          failure instanceof Error && failure.message === error,
+          'Reject invalid preview replies',
+        );
+      }
+      overrideBackgroundPortReply = undefined;
+
+      const controller = new AbortController();
+      const replyCount = backgroundPortReplies.length;
+      const download = fetchBackgroundPreview(new URL(pendingUrl), controller.signal).catch(
+        (failure: unknown) => failure,
+      );
+      try {
+        await waitFor(() => pendingSignal, 'Start the background fetch before aborting');
+      } finally {
+        controller.abort();
+      }
+      expect((await download) === controller.signal.reason, 'Reject the aborted port request');
+      await waitFor(() => pendingSignal?.aborted, 'Disconnecting aborts the worker fetch');
+      expect(backgroundPortReplies.length === replyCount, 'Do not reply after aborting the fetch');
     } finally {
+      overrideBackgroundPortReply = undefined;
       delayedBackgroundSiteChanges = undefined;
       unwatchImage();
       unwatchBackground();

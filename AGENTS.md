@@ -26,4 +26,4 @@
 - В рендере React-компонентов можно использовать логические выражения `&&` и `||`. При применении правил оформления TypeScript сохраняй существующие условия рендера.
 - Используй PascalCase для React-компонентов и именованные условия в рендере. Оформляй многострочные JSX-теги по одному пропсу на строку.
 - При работе с состоянием и загрузкой данных используй [Zustand Best Practices](docs/agent-guides/zustand-best-practices.md) и [официальную документацию Zustand](https://zustand.docs.pmnd.rs/).
-- Установи зависимости через `npm ci`. Форматируй исходники через `npm run format`, проверяй правила через `npm run lint` и типы через `npm run typecheck`. `npm run build` запускает React Compiler и собирает расширение для Chrome 119 и новее.
+- Установи зависимости через `npm ci`. Форматируй исходники через `npm run format`, проверяй правила через `npm run lint` и типы через `npm run typecheck`. `npm run build` запускает React Compiler и собирает расширение для Chrome 148 и новее.
