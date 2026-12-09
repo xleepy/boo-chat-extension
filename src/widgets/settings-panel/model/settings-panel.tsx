@@ -197,6 +197,9 @@ export function mountSettingsPanel(
   const unwatchHeaderSites = watchPreviewSites('headers', (sites) =>
     updatePreviewSites('headers', sites),
   );
+  const unwatchBackgroundSites = watchPreviewSites('background', (sites) =>
+    updatePreviewSites('background', sites),
+  );
   container.addEventListener('change', onChange, { signal });
   signal?.addEventListener(
     'abort',
@@ -205,6 +208,7 @@ export function mountSettingsPanel(
       unwatchImageSites();
       unwatchLinkSites();
       unwatchHeaderSites();
+      unwatchBackgroundSites();
       unsubscribeLanguage?.();
       window.clearTimeout(noticeTimeout);
       root.unmount();

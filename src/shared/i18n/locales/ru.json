@@ -127,6 +127,9 @@
   "settingsAllowPreviewHeaderSite": {
     "message": "Разрешить проверку"
   },
+  "settingsBackgroundPreviewAccess": {
+    "message": "Сайты с доступом Chrome для превью"
+  },
   "settingsNoPreviewSites": {
     "message": "Список пуст"
   },
@@ -341,6 +344,20 @@
   },
   "previewSaveUnconfirmed": {
     "message": "Не удалось подтвердить сохранение"
+  },
+  "previewAuthorizing": {
+    "message": "Ожидаем разрешение Chrome…"
+  },
+  "previewAccessUnavailable": {
+    "message": "Доступ Chrome не получен"
+  },
+  "previewRequestSiteAccess": {
+    "message": "Запросить у Chrome доступ к $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
   },
   "previewSaving": {
     "message": "Запоминаю сайт…"

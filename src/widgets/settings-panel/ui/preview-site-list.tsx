@@ -8,6 +8,7 @@ const labels = {
   image: 'settingsPreviewSites',
   link: 'settingsLinkCheckSites',
   headers: 'settingsPreviewHeaderSites',
+  background: 'settingsBackgroundPreviewAccess',
 } as const;
 
 type AllowSite = (input: string) => Promise<boolean>;

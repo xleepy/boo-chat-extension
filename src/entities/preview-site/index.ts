@@ -1,6 +1,7 @@
 export {
   changePreviewSite,
   previewSite,
+  readPreviewSites,
   storePreviewSite,
   watchPreviewSites,
 } from './model/preview-sites';

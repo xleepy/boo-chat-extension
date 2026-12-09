@@ -41,6 +41,11 @@ function imageLinkUrl(url: URL): string | undefined {
   }
 
   if (hostname === 'giphy.com' || hostname.endsWith('.giphy.com')) {
+    // GIPHY can return 404 for the generated WebP URL of an available GIF.
+    if (url.protocol === 'https:' && /\.gif$/i.test(pathname)) {
+      return url.href;
+    }
+
     const giphyId =
       pathname.match(/\/media\/(?:v1\.[^/]+\/)?([a-z0-9]+)(?:\/|$)/i)?.[1] ??
       pathname.match(/^\/embed\/([a-z0-9]+)\/?$/i)?.[1] ??

@@ -123,8 +123,13 @@ async function exercise(): Promise<void> {
       });
     },
     chrome: {
+      permissions: {
+        onRemoved: { addListener() {} },
+        contains: async () => false,
+      },
       runtime: {
         id: extensionId,
+        onConnect: { addListener() {} },
         getURL: (path: string) => `chrome-extension://${extensionId}/${path}`,
         onMessage: {
           addListener(listener: WorkerMessageHandler) {

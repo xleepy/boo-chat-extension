@@ -60,6 +60,7 @@ class Chat {
     watchPreviewSites('image', (sites) => this.rows.updatePreviewSites('image', sites));
     watchPreviewSites('link', (sites) => this.rows.updatePreviewSites('link', sites));
     watchPreviewSites('headers', (sites) => this.rows.updatePreviewSites('headers', sites));
+    watchPreviewSites('background', (sites) => this.rows.updatePreviewSites('background', sites));
 
     this.syncRoot();
     installChatSettingsEntry(this.locale);

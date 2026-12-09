@@ -74,6 +74,11 @@ export function SettingsForm({
                 forgetSite={forgetSite}
                 allowSite={allowHeaderSite}
               />
+              <PreviewSiteList
+                purpose="background"
+                sites={previewSites.background}
+                forgetSite={forgetSite}
+              />
             </>
           )}
         </>

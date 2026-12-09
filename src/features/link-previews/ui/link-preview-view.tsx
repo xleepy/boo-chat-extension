@@ -4,8 +4,8 @@ import { flushSync } from 'react-dom';
 import type { MessageKey } from '@/shared/i18n';
 import { useI18n } from '@/shared/ui/i18n';
 
-export type PreviewAction = 'once' | 'remember';
-export type PreviewPhase = 'waiting' | 'saving' | 'loading' | 'ready';
+export type PreviewAction = 'once' | 'remember' | 'access';
+export type PreviewPhase = 'waiting' | 'saving' | 'loading' | 'access' | 'authorizing' | 'ready';
 export interface PreviewSize {
   readonly width: number;
   readonly height: number;
@@ -14,32 +14,48 @@ export interface PreviewSize {
 interface PreviewControlsProps {
   phase: Exclude<PreviewPhase, 'ready'>;
   purpose: 'image' | 'link';
+  canRemember: boolean;
   requestHost: string;
   onChoose: (action: PreviewAction, event: MouseEvent['nativeEvent']) => void;
 }
 
-const primaryLabels = {
-  waiting: 'previewShowOnce',
-  saving: 'previewSaving',
-  loading: 'previewLoading',
-} as const;
+const primaryControls: Record<
+  PreviewControlsProps['phase'],
+  { label: MessageKey; action?: 'once' | 'access' }
+> = {
+  waiting: { label: 'previewShowOnce', action: 'once' },
+  saving: { label: 'previewSaving' },
+  loading: { label: 'previewLoading' },
+  access: { label: 'previewRequestSiteAccess', action: 'access' },
+  authorizing: { label: 'previewAuthorizing' },
+};
 const rememberLabels = {
   image: 'previewRememberSite',
   link: 'previewRememberLinkSite',
 } as const;
 
-function PreviewControls({ phase, purpose, requestHost, onChoose }: PreviewControlsProps) {
+function PreviewControls({
+  phase,
+  purpose,
+  canRemember,
+  requestHost,
+  onChoose,
+}: PreviewControlsProps) {
   const { message } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuId = useId();
   const primary = useRef<HTMLButtonElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const remember = useRef<HTMLButtonElement>(null);
-  const isBusy = phase !== 'waiting';
-  const controlsId = (menuOpen && menuId) || undefined;
+  const { action, label } = primaryControls[phase];
+  const showRemember = canRemember && phase === 'waiting';
+  const showMenu = showRemember && menuOpen;
+  const controlsId = (showMenu && menuId) || undefined;
 
-  function chooseOnce(event: MouseEvent<HTMLButtonElement>): void {
-    onChoose('once', event.nativeEvent);
+  function choosePrimary(event: MouseEvent<HTMLButtonElement>): void {
+    if (action) {
+      onChoose(action, event.nativeEvent);
+    }
   }
 
   function chooseRemember(event: MouseEvent<HTMLButtonElement>): void {
@@ -67,7 +83,7 @@ function PreviewControls({ phase, purpose, requestHost, onChoose }: PreviewContr
   }
 
   function closeOnEscape(event: KeyboardEvent<HTMLSpanElement>): void {
-    if (!menuOpen || event.key !== 'Escape') {
+    if (!showMenu || event.key !== 'Escape') {
       return;
     }
     event.preventDefault();
@@ -83,26 +99,26 @@ function PreviewControls({ phase, purpose, requestHost, onChoose }: PreviewContr
         ref={primary}
         type="button"
         className="tcl-preview-action"
-        data-tcl-action="once"
-        aria-disabled={isBusy}
-        onClick={chooseOnce}
+        data-tcl-action={action}
+        aria-disabled={action === undefined}
+        onClick={choosePrimary}
       >
-        {message(primaryLabels[phase])}
+        {message(label, [requestHost])}
       </button>
-      {!isBusy && (
+      {showRemember && (
         <>
           <button
             ref={toggle}
             type="button"
             className="tcl-preview-action tcl-preview-more"
             aria-label={message('previewMoreOptions')}
-            aria-expanded={menuOpen}
+            aria-expanded={showMenu}
             aria-controls={controlsId}
             onClick={toggleMenu}
           >
             ⋯
           </button>
-          {menuOpen && (
+          {showMenu && (
             <span className="tcl-preview-menu" id={menuId}>
               <button
                 ref={remember}
@@ -124,6 +140,7 @@ function PreviewControls({ phase, purpose, requestHost, onChoose }: PreviewContr
 export function LinkPreviewView({
   phase,
   purpose,
+  canRemember,
   statusKey,
   href,
   targetHost,
@@ -184,6 +201,7 @@ export function LinkPreviewView({
       <PreviewControls
         phase={phase}
         purpose={purpose}
+        canRemember={canRemember}
         requestHost={requestHost}
         onChoose={onChoose}
       />
