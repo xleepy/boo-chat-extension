@@ -8,6 +8,15 @@ export interface BackgroundPreviewTarget {
   permission: { origins: [string] };
 }
 
+function isEligiblePreviewHost(url: URL): boolean {
+  const usesDefaultHttpsPort = url.protocol === 'https:' && url.port === '';
+  const hasCredentials = url.username !== '' || url.password !== '';
+  if (!usesDefaultHttpsPort || hasCredentials) {
+    return false;
+  }
+  return dnsHost.test(url.hostname) && !localDomain.test(url.hostname);
+}
+
 export function backgroundPreviewTarget(value: unknown): BackgroundPreviewTarget | undefined {
   if (typeof value !== 'string') {
     return;
@@ -18,15 +27,11 @@ export function backgroundPreviewTarget(value: unknown): BackgroundPreviewTarget
   } catch {
     return;
   }
-  const isPublicHttpsHost =
-    url.protocol === 'https:' &&
-    url.port === '' &&
-    !url.username &&
-    !url.password &&
-    dnsHost.test(url.hostname) &&
-    !localDomain.test(url.hostname);
+  if (!isEligiblePreviewHost(url)) {
+    return;
+  }
   const canBeRaster = !fileSuffix.test(url.pathname) || rasterPath.test(url.pathname);
-  if (!isPublicHttpsHost || !canBeRaster) {
+  if (!canBeRaster) {
     return;
   }
   return { url, permission: { origins: [url.origin + '/*'] } };
