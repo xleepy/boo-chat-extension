@@ -901,11 +901,15 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
   const requestStart = chromePreviewRequests.length;
   const requests: string[] = [];
   const fetchImage: typeof fetch = async (input, options) => {
-    requests.push(String(input));
+    const url = new URL(String(input));
+    requests.push(url.href);
     expect(
       options?.credentials === 'omit' && options.redirect === 'error',
       'Load previews without credentials or redirects',
     );
+    if (!chromePreviewGrants.has(url.origin + '/*')) {
+      throw new TypeError('Cross-origin image fetch blocked');
+    }
     return new Response(jpeg);
   };
 
@@ -914,9 +918,14 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
     root.after(panel);
     const lifetime = new AbortController();
     const { mountSettingsPanel } = await import('@/widgets/settings-panel');
-    const unwatch = watchPreviewSites('background', (sites) =>
+    const unwatchBackground = watchPreviewSites('background', (sites) =>
       rows.updatePreviewSites('background', sites),
     );
+    let rememberedSites: ReadonlySet<string> = new Set();
+    const unwatchImage = watchPreviewSites('image', (sites) => {
+      rememberedSites = sites;
+      rows.updatePreviewSites('image', sites);
+    });
     try {
       mountSettingsPanel(panel, { locale: createLocaleStore('en'), signal: lifetime.signal });
       panel.querySelector<HTMLButtonElement>('#tab-media')?.click();
@@ -928,6 +937,8 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       row.scrollIntoView();
       const previewButton = (target: HTMLElement) =>
         target.querySelector<HTMLButtonElement>('[data-tcl-action="once"]');
+      const accessButton = (target: HTMLElement) =>
+        target.querySelector<HTMLButtonElement>('[data-tcl-action="access"]');
       const previewImage = (target: HTMLElement) =>
         target.querySelector<HTMLImageElement>('.tcl-preview-picture img');
       await waitFor(() => previewButton(row) && previewButton(other), 'Offer both visible images');
@@ -953,22 +964,47 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       const offer = previewButton(row);
       expect(offer, 'Keep the one-time preview available');
       offer.focus();
+      const portRequestStart = backgroundPortRequests.length;
+      result.dataset.previewConsent = 'try-background-once';
+      await waitFor(() => accessButton(row), 'Offer Chrome access after a blocked one-time load');
+      expect(
+        requests.join() === url &&
+          backgroundPortRequests.length === portRequestStart &&
+          chromePreviewRequests.length === requestStart &&
+          !rememberedSites.has(firstSite),
+        'Show once tries a direct request without saving the site or asking Chrome',
+      );
+      const firstAccess = accessButton(row);
+      expect(firstAccess === document.activeElement, 'Keep focus on the follow-up action');
+      firstAccess?.click();
+      expect(chromePreviewRequests.length === requestStart, 'Ignore a synthetic grant click');
       result.dataset.previewConsent = 'load-background';
       await waitFor(
         () => previewImage(row)?.naturalWidth === 4,
         'Render a JPEG returned by the worker without a Content-Type',
       );
       expect(
-        requests.join() === url &&
+        requests.join() === [url, url].join() &&
           backgroundPortRequests.at(-1) === url &&
           chromePreviewRequests.at(-1) === firstSite + '/*',
         'Fetch the selected image through the worker',
       );
 
-      const otherOffer = previewButton(other);
-      expect(otherOffer, 'Allow another host to request access separately');
+      other.querySelector<HTMLButtonElement>('.tcl-preview-more')?.click();
+      const remember = other.querySelector<HTMLButtonElement>('[data-tcl-action="remember"]');
+      expect(remember, 'Offer to remember a separate image host');
+      remember.focus();
+      result.dataset.previewConsent = 'try-background-remember';
+      await waitFor(() => accessButton(other), 'Offer Chrome access after a blocked saved load');
+      expect(
+        rememberedSites.has(otherSite) &&
+          requests.join() === [url, url, otherUrl].join() &&
+          chromePreviewRequests.length === requestStart + 1,
+        'Remember saves the site and tries the preview without asking Chrome',
+      );
+
       declinedPreviewGrant = otherSite + '/*';
-      otherOffer.focus();
+      accessButton(other)?.focus();
       result.dataset.previewConsent = 'deny-other-background';
       await waitFor(
         () =>
@@ -976,16 +1012,19 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
           'Chrome access was not granted',
         'Keep the preview offer after Chrome declines access',
       );
-      expect(requests.join() === url, 'A refused grant does not load an image');
+      expect(
+        requests.join() === [url, url, otherUrl].join(),
+        'A refused grant does not load an image',
+      );
 
       declinedPreviewGrant = undefined;
       result.dataset.previewConsent = 'load-other-background';
       await waitFor(() => previewImage(other)?.naturalWidth === 4, 'Load from the second domain');
       expect(
-        requests.join() === [url, otherUrl].join() &&
+        requests.join() === [url, url, otherUrl, otherUrl].join() &&
           chromePreviewRequests.slice(requestStart).join() ===
             [firstSite, otherSite, otherSite].map((site) => site + '/*').join(),
-        'Each click requests only the image domain and loads only after approval',
+        'Each access request targets only the image domain and loads through the worker after approval',
       );
 
       const revoke = revokeButton(firstSite);
@@ -994,12 +1033,16 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       result.dataset.previewConsent = 'revoke-background';
       await waitFor(() => !revokeButton(firstSite), 'Remove the first site permission');
       await waitFor(() => !previewImage(row), 'Remove the preview after revocation');
-      expect(requests.join() === [url, otherUrl].join(), 'Revocation does not retry the download');
+      expect(
+        requests.join() === [url, url, otherUrl, otherUrl].join(),
+        'Revocation does not retry the download',
+      );
       expect(revokeButton(otherSite), 'Revoking a host keeps the other grant');
       row.scrollIntoView();
-      await waitFor(() => previewButton(row), 'Offer consent when the revoked preview returns');
+      await waitFor(() => accessButton(row), 'Offer access when the revoked preview returns');
     } finally {
-      unwatch();
+      unwatchImage();
+      unwatchBackground();
       lifetime.abort();
       panel.remove();
     }
@@ -1025,6 +1068,7 @@ async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> 
   once.row.style.minHeight = '250px';
   scroll.append(once.row);
 
+  const requestStart = chromePreviewRequests.length;
   const requests: string[] = [];
   const serveWebp: typeof window.fetch = async (input, options) => {
     requests.push(options?.method + ' ' + String(input));
@@ -1120,6 +1164,10 @@ async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> 
         requests.join('\n') ===
           [onceUrl, laterUrl, savedUrl, autoUrl].map((url) => 'GET ' + url).join('\n'),
         'Keep automatic and manual previews free of redundant requests',
+      );
+      expect(
+        chromePreviewRequests.length === requestStart,
+        'Never ask Chrome for a direct preview',
       );
       expect(!banner(ordinary.row), 'Leave ordinary links without a preview offer');
       expect(

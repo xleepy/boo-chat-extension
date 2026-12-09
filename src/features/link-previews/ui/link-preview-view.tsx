@@ -1,10 +1,10 @@
 import { useId, useRef, useState } from 'react';
-import type { FocusEvent, KeyboardEvent, MouseEvent } from 'react';
+import type { FocusEvent, KeyboardEvent, MouseEvent, ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { MessageKey } from '@/shared/i18n';
 import { useI18n } from '@/shared/ui/i18n';
 
-export type PreviewAction = 'once' | 'remember';
+export type PreviewAction = 'once' | 'remember' | 'access';
 export type PreviewPhase = 'waiting' | 'authorizing' | 'saving' | 'loading' | 'ready';
 export interface PreviewSize {
   readonly width: number;
@@ -46,15 +46,18 @@ function PreviewControls({
   const toggle = useRef<HTMLButtonElement>(null);
   const remember = useRef<HTMLButtonElement>(null);
   const isBusy = phase !== 'waiting';
-  const showMenu = canRemember && !isBusy;
-  const controlsId = (menuOpen && menuId) || undefined;
-  let title: string | undefined;
-  if (needsSiteAccess && !isBusy) {
-    title = message('previewRequestSiteAccess', [requestHost]);
+  const showMenu = canRemember && !isBusy && !needsSiteAccess;
+  let primaryAction: Exclude<PreviewAction, 'remember'> = 'once';
+  let primaryText = message(primaryLabels[phase]);
+  if (needsSiteAccess) {
+    primaryAction = 'access';
+    if (!isBusy) {
+      primaryText = message('previewRequestSiteAccess', [requestHost]);
+    }
   }
 
-  function chooseOnce(event: MouseEvent<HTMLButtonElement>): void {
-    onChoose('once', event.nativeEvent);
+  function choosePrimary(event: MouseEvent<HTMLButtonElement>): void {
+    onChoose(primaryAction, event.nativeEvent);
   }
 
   function chooseRemember(event: MouseEvent<HTMLButtonElement>): void {
@@ -91,6 +94,41 @@ function PreviewControls({
     toggle.current?.focus({ preventScroll: true });
   }
 
+  let menu: ReactNode;
+  let controlsId: string | undefined;
+  if (showMenu && menuOpen) {
+    controlsId = menuId;
+    menu = (
+      <span className="tcl-preview-menu" id={menuId}>
+        <button
+          ref={remember}
+          type="button"
+          className="tcl-preview-action"
+          data-tcl-action="remember"
+          onClick={chooseRemember}
+        >
+          {message(rememberLabels[purpose], [requestHost])}
+        </button>
+      </span>
+    );
+  }
+  let options: ReactNode;
+  if (showMenu) {
+    options = (
+      <button
+        ref={toggle}
+        type="button"
+        className="tcl-preview-action tcl-preview-more"
+        aria-label={message('previewMoreOptions')}
+        aria-expanded={menuOpen}
+        aria-controls={controlsId}
+        onClick={toggleMenu}
+      >
+        ⋯
+      </button>
+    );
+  }
+
   return (
     <span className="tcl-preview-banner" onBlur={closeOnBlur} onKeyDown={closeOnEscape}>
       <span className="tcl-preview-label">{message('previewLabel')}</span>
@@ -98,41 +136,14 @@ function PreviewControls({
         ref={primary}
         type="button"
         className="tcl-preview-action"
-        data-tcl-action="once"
-        title={title}
+        data-tcl-action={primaryAction}
         aria-disabled={isBusy}
-        onClick={chooseOnce}
+        onClick={choosePrimary}
       >
-        {message(primaryLabels[phase])}
+        {primaryText}
       </button>
-      {showMenu && (
-        <>
-          <button
-            ref={toggle}
-            type="button"
-            className="tcl-preview-action tcl-preview-more"
-            aria-label={message('previewMoreOptions')}
-            aria-expanded={menuOpen}
-            aria-controls={controlsId}
-            onClick={toggleMenu}
-          >
-            ⋯
-          </button>
-          {menuOpen && (
-            <span className="tcl-preview-menu" id={menuId}>
-              <button
-                ref={remember}
-                type="button"
-                className="tcl-preview-action"
-                data-tcl-action="remember"
-                onClick={chooseRemember}
-              >
-                {message(rememberLabels[purpose], [requestHost])}
-              </button>
-            </span>
-          )}
-        </>
-      )}
+      {options}
+      {menu}
     </span>
   );
 }
