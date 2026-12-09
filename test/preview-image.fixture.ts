@@ -923,50 +923,8 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       row.scrollIntoView();
       await waitFor(() => accessButton(row), 'Offer access when the revoked preview returns');
 
-      const oversized = new Blob([new Uint8Array(maxPreviewBytes + 1)], { type: 'image/jpeg' });
-      const invalidReplies = [
-        {
-          reply: { type: 'image/jpeg', size: jpeg.byteLength },
-          error: 'Background preview image unavailable',
-        },
-        {
-          reply: new Blob([jpeg], { type: 'text/plain' }),
-          error: 'Background preview image unavailable',
-        },
-        {
-          reply: new Blob([], { type: 'image/jpeg' }),
-          error: 'Invalid background preview image size',
-        },
-        { reply: oversized, error: 'Invalid background preview image size' },
-      ];
-      for (const { reply, error } of invalidReplies) {
-        overrideBackgroundPortReply = reply;
-        const failure: unknown = await fetchBackgroundPreview(
-          new URL(otherUrl),
-          lifetime.signal,
-        ).catch((failure: unknown) => failure);
-        expect(
-          failure instanceof Error && failure.message === error,
-          'Reject invalid preview replies',
-        );
-      }
-      overrideBackgroundPortReply = undefined;
-
-      const controller = new AbortController();
-      const replyCount = backgroundPortReplies.length;
-      const download = fetchBackgroundPreview(new URL(pendingUrl), controller.signal).catch(
-        (failure: unknown) => failure,
-      );
-      try {
-        await waitFor(() => pendingSignal, 'Start the background fetch before aborting');
-      } finally {
-        controller.abort();
-      }
-      expect((await download) === controller.signal.reason, 'Reject the aborted port request');
-      await waitFor(() => pendingSignal?.aborted, 'Disconnecting aborts the worker fetch');
-      expect(backgroundPortReplies.length === replyCount, 'Do not reply after aborting the fetch');
+      await checkBackgroundPort(lifetime.signal);
     } finally {
-      overrideBackgroundPortReply = undefined;
       delayedBackgroundSiteChanges = undefined;
       unwatchImage();
       unwatchBackground();
@@ -974,6 +932,53 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       panel.remove();
     }
   });
+
+  async function checkBackgroundPort(signal: AbortSignal): Promise<void> {
+    const oversized = new Blob([new Uint8Array(maxPreviewBytes + 1)], { type: 'image/jpeg' });
+    const invalidReplies = [
+      {
+        reply: { type: 'image/jpeg', size: jpeg.byteLength },
+        error: 'Background preview image unavailable',
+      },
+      {
+        reply: new Blob([jpeg], { type: 'text/plain' }),
+        error: 'Background preview image unavailable',
+      },
+      {
+        reply: new Blob([], { type: 'image/jpeg' }),
+        error: 'Invalid background preview image size',
+      },
+      { reply: oversized, error: 'Invalid background preview image size' },
+    ];
+    try {
+      for (const { reply, error } of invalidReplies) {
+        overrideBackgroundPortReply = reply;
+        const failure: unknown = await fetchBackgroundPreview(new URL(otherUrl), signal).catch(
+          (failure: unknown) => failure,
+        );
+        expect(
+          failure instanceof Error && failure.message === error,
+          'Reject invalid preview replies',
+        );
+      }
+    } finally {
+      overrideBackgroundPortReply = undefined;
+    }
+
+    const controller = new AbortController();
+    const replyCount = backgroundPortReplies.length;
+    const download = fetchBackgroundPreview(new URL(pendingUrl), controller.signal).catch(
+      (failure: unknown) => failure,
+    );
+    try {
+      await waitFor(() => pendingSignal, 'Start the background fetch before aborting');
+    } finally {
+      controller.abort();
+    }
+    expect((await download) === controller.signal.reason, 'Reject the aborted port request');
+    await waitFor(() => pendingSignal?.aborted, 'Disconnecting aborts the worker fetch');
+    expect(backgroundPortReplies.length === replyCount, 'Do not reply after aborting the fetch');
+  }
 }
 
 async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> {
