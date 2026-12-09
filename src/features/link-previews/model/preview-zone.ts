@@ -19,11 +19,6 @@ function report(zone: PreviewZone, isIntersecting: boolean): IntersectionObserve
 
 function createObservers(): readonly IntersectionObserver[] {
   const visible = new IntersectionObserver(report('visible', true));
-  // Chrome before 120 ignores `scrollMargin`. Its band would end at the edge of the chat
-  // scroller, and each small scroll there would download the image again.
-  if (!('scrollMargin' in IntersectionObserver.prototype)) {
-    return [visible];
-  }
   const nearby = new IntersectionObserver(report('away', false), {
     rootMargin: bufferMargin,
     scrollMargin: bufferMargin,
@@ -39,9 +34,8 @@ function createObservers(): readonly IntersectionObserver[] {
  * Between the two nothing is reported, so small scrolls at the edge keep the current state.
  *
  * The first report comes after the next layout and gives the current zone; later reports give
- * changes. Watching an element again replaces its listener and reports its zone again. Chrome
- * before 120 never reports `away`. Two observers serve all targets. Returns a function that
- * stops watching.
+ * changes. Watching an element again replaces its listener and reports its zone again.
+ * Two observers serve all targets. Returns a function that stops watching.
  */
 export function watchPreviewZone(target: Element, onChange: ZoneListener): () => void {
   observers ??= createObservers();

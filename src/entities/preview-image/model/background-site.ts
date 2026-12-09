@@ -17,21 +17,19 @@ function isEligiblePreviewHost(url: URL): boolean {
   return dnsHost.test(url.hostname) && !localDomain.test(url.hostname);
 }
 
+export function isEligibleBackgroundPreviewUrl(url: URL): boolean {
+  if (!isEligiblePreviewHost(url)) {
+    return false;
+  }
+  return !fileSuffix.test(url.pathname) || rasterPath.test(url.pathname);
+}
+
 export function backgroundPreviewTarget(value: unknown): BackgroundPreviewTarget | undefined {
   if (typeof value !== 'string') {
     return;
   }
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    return;
-  }
-  if (!isEligiblePreviewHost(url)) {
-    return;
-  }
-  const canBeRaster = !fileSuffix.test(url.pathname) || rasterPath.test(url.pathname);
-  if (!canBeRaster) {
+  const url = URL.parse(value);
+  if (!url || !isEligibleBackgroundPreviewUrl(url)) {
     return;
   }
   return { url, permission: { origins: [url.origin + '/*'] } };

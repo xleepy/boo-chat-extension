@@ -4,10 +4,10 @@ import type { Root } from 'react-dom/client';
 import type { LocaleStore, MessageKey } from '@/shared/i18n';
 import { I18nProvider } from '@/shared/ui/i18n';
 import {
-  backgroundPreviewTarget,
   fetchBackgroundPreview,
   fetchPreviewImage,
   hasPreviewHeaders,
+  isEligibleBackgroundPreviewUrl,
   maxPreviewPixels,
   requestBackgroundPreviewAccess,
   runPreviewTask,
@@ -58,7 +58,7 @@ function shouldDownloadImage(task: PreviewTask | undefined): task is 'image' | '
 
 class LinkPreview {
   private readonly purpose: 'image' | 'link';
-  private readonly backgroundUrl?: URL;
+  private readonly isBackgroundUrlEligible: boolean;
   private placement?: PreviewPlacement;
   private view?: { element: HTMLSpanElement; root: Root };
   private watching?: { target: Element; stop: () => void };
@@ -80,7 +80,7 @@ class LinkPreview {
     } else {
       this.purpose = 'link';
     }
-    this.backgroundUrl = backgroundPreviewTarget(this.requestUrl.href)?.url;
+    this.isBackgroundUrlEligible = isEligibleBackgroundPreviewUrl(this.requestUrl);
   }
 
   matches({ target, image }: PreviewSource): boolean {
@@ -97,24 +97,26 @@ class LinkPreview {
       return;
     }
 
-    const requestWasPending = this.backgroundAccess === 'requesting';
-    this.syncBackgroundAccess();
-    const selected =
-      trigger === 'selection' || this.once || this.saving === 'pending' || requestWasPending;
+    const grantObservedDuringRequest = this.syncBackgroundAccess();
+    const hasExplicitSelection = trigger === 'selection' || this.once;
+    const isSavingSite = this.saving === 'pending';
+    const selected = hasExplicitSelection || isSavingSite || grantObservedDuringRequest;
     this.updateTask(this.allowedTask(), selected);
     this.refresh();
   }
 
-  private syncBackgroundAccess(): void {
-    if (!this.backgroundUrl) {
-      return;
+  // Reports whether the stored grant arrived while this preview was requesting access.
+  private syncBackgroundAccess(): boolean {
+    if (!this.isBackgroundUrlEligible) {
+      return false;
     }
     if (this.isAllowed('background', this.requestUrl.origin)) {
+      const wasRequesting = this.backgroundAccess === 'requesting';
       this.backgroundAccess = 'observed';
-      return;
+      return wasRequesting;
     }
     if (this.backgroundAccess !== 'observed') {
-      return;
+      return false;
     }
     this.backgroundAccess = 'idle';
     if (this.task === 'background-image') {
@@ -122,6 +124,7 @@ class LinkPreview {
       this.once = false;
       this.backgroundAccess = 'needed';
     }
+    return false;
   }
 
   private updateTask(task: PreviewTask | undefined, selected: boolean): void {
@@ -362,7 +365,7 @@ class LinkPreview {
   };
 
   private async requestAccess(): Promise<void> {
-    if (!this.backgroundUrl) {
+    if (!this.isBackgroundUrlEligible) {
       return;
     }
     // The access button also renews a one-time choice after Chrome access was revoked.
@@ -371,7 +374,7 @@ class LinkPreview {
     }
     this.backgroundAccess = 'requesting';
     this.refresh();
-    const allowed = await requestBackgroundPreviewAccess(this.backgroundUrl).catch(() => false);
+    const allowed = await requestBackgroundPreviewAccess(this.requestUrl).catch(() => false);
     if (this.backgroundAccess !== 'requesting') {
       return;
     }
@@ -450,8 +453,8 @@ class LinkPreview {
       this.refresh();
     } catch (error) {
       const isCurrentRequest = this.state === pending;
-      const canOfferBackgroundAccess =
-        request === 'image' && error instanceof TypeError && this.backgroundUrl !== undefined;
+      const isDirectRequestTypeError = request === 'image' && error instanceof TypeError;
+      const canOfferBackgroundAccess = isDirectRequestTypeError && this.isBackgroundUrlEligible;
       if (!isCurrentRequest || !canOfferBackgroundAccess) {
         fail();
         return;
