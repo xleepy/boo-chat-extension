@@ -5,7 +5,16 @@
     "moduleResolution": "Bundler",
     "jsx": "react-jsx",
     "paths": { "@/*": ["./src/*"] },
-    "lib": ["ES2022", "ES2024.Promise", "DOM", "DOM.Iterable", "DOM.AsyncIterable"],
+    "lib": [
+      "ES2022",
+      "ES2024.Promise",
+      "ES2025.Iterator",
+      "ES2025.RegExp",
+      "ESNext.Collection",
+      "DOM",
+      "DOM.Iterable",
+      "DOM.AsyncIterable"
+    ],
     "types": ["chrome"],
     "strict": true,
     "noUnusedLocals": true,

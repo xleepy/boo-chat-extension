@@ -171,7 +171,12 @@ async function exerciseSuggestions(): Promise<void> {
       'https://static-cdn.jtvnw.net/jtv_user_pictures/avatar.png',
     );
     const substring = twitchOption('OtherFixture', `${CDN}5/default/dark/1.0`);
-    native.append(twitch, duplicate, locked, otherImage, substring);
+    const invisible = twitchOption('FixtureInvisible', `${CDN}7/default/dark/1.0`);
+    invisible.style.visibility = 'hidden';
+    const hidden = twitchOption('FixtureHidden', `${CDN}8/default/dark/1.0`);
+    hidden.hidden = true;
+    hidden.style.display = 'block';
+    native.append(twitch, duplicate, locked, otherImage, substring, invisible, hidden);
     await nextSuggestionsFrame();
 
     expect(

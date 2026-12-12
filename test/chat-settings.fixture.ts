@@ -46,6 +46,9 @@ async function exerciseDialogKeyboard(
     if (!dialog?.open || !chat) {
       throw new Error('Expected the settings dialog to open');
     }
+    if (dialog.closedBy !== 'any') {
+      throw new Error('Expected native backdrop dismissal to be enabled');
+    }
     chat.click();
     chat.focus();
     chat.dispatchEvent(keyEvent('keydown', 'ArrowRight'));
@@ -69,7 +72,18 @@ async function exerciseDialogKeyboard(
     const closeEvent = new Promise<Event>((resolve) => {
       dialog.addEventListener('close', resolve, { once: true, signal: lifetime.signal });
     });
-    dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+    let blurredBeforeClose = false;
+    field.addEventListener(
+      'blur',
+      () => {
+        blurredBeforeClose = dialog.open;
+      },
+      { once: true },
+    );
+    dialog.requestClose();
+    if (!blurredBeforeClose) {
+      throw new Error('Expected the active field to commit before the dialog closes');
+    }
     const closed = await closeEvent;
     if (!closed.isTrusted || dialog.isConnected) {
       throw new Error('Expected Chrome to close and unmount the settings dialog');

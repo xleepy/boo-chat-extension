@@ -33,9 +33,9 @@ export function openSettingsDialog(opener: HTMLElement, locale: LocaleStore): vo
   }
 
   const dialog = document.createElement('dialog');
+  dialog.closedBy = 'any';
   dialog.setAttribute('aria-labelledby', 'settings-title');
   dialog.addEventListener('cancel', onCancel, { signal: lifetime.signal });
-  dialog.addEventListener('click', onClick, { signal: lifetime.signal });
   dialog.addEventListener('close', onClose, { signal: lifetime.signal });
   shadow.append(dialog);
 
@@ -47,18 +47,6 @@ export function openSettingsDialog(opener: HTMLElement, locale: LocaleStore): vo
   function onCancel(event: Event): void {
     event.preventDefault();
     dismiss();
-  }
-
-  function onClick(event: MouseEvent): void {
-    if (event.target !== dialog) return;
-    const bounds = dialog.getBoundingClientRect();
-    if (
-      event.clientX < bounds.left ||
-      event.clientX > bounds.right ||
-      event.clientY < bounds.top ||
-      event.clientY > bounds.bottom
-    )
-      dismiss();
   }
 
   function cleanup(): void {

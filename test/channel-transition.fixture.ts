@@ -121,7 +121,11 @@ async function exerciseCatalog(): Promise<void> {
 
 async function exerciseAvatar(): Promise<void> {
   const originalFetch = window.fetch;
-  window.fetch = async () => new Response(null, { status: 503 });
+  let requestSignal: AbortSignal | undefined;
+  window.fetch = async (_url, options) => {
+    requestSignal = options?.signal ?? undefined;
+    return new Response(null, { status: 503 });
+  };
   const username = document.head.appendChild(document.createElement('meta'));
   username.setAttribute('property', 'og:profile:username');
   username.content = 'first';
@@ -143,8 +147,10 @@ async function exerciseAvatar(): Promise<void> {
     );
 
     const dismissed = loadChannelAvatar('third', events.signal);
+    expect(requestSignal && !requestSignal.aborted, 'Start loading a new profile');
     events.abort();
     expect((await dismissed) === undefined, 'Dismissing the menu should cancel avatar lookup');
+    expect(requestSignal.aborted, 'Dismissing the menu aborts the profile request');
   } finally {
     window.fetch = originalFetch;
     username.remove();

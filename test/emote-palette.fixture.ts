@@ -185,6 +185,11 @@ async function exercisePicker(): Promise<void> {
     observers[0].reach(find(root, '.page-end'));
     equal(buttons().length, 30, 'Reaching the page end should reveal the rest of the group');
     equal(buttons()[0], firstButton, 'The first emote button should survive pagination');
+    type('fixture');
+    equal(buttons().length, 24, 'A search should stop at the current page');
+    observers[0].reach(find(root, '.page-end'));
+    equal(buttons().length, 30, 'A second page should include the extra search match');
+    expect(!root.querySelector('.page-end'), 'Finish paging after the final match');
     type('Fixture29');
     equal(buttons().length, 1, 'Searching should filter the catalog');
     type('');
@@ -265,6 +270,9 @@ async function exercisePicker(): Promise<void> {
       'TargetEmote',
       'The matching Twitch emote should be rendered',
     );
+    type('channel');
+    equal(buttons().length, 24, 'Show a full page of matching Twitch emotes');
+    expect(!root.querySelector('.page-end'), 'An exact page of results has no next page');
     type('');
     const lockedEmote = find<HTMLButtonElement>(root, 'button:has([data-tcl-code="OtherEmote"])');
     equal(lockedEmote.disabled, true, 'Locked Twitch emotes should be disabled');

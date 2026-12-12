@@ -5,22 +5,21 @@ import type { MessagePreviews } from '@/features/link-previews';
 import { externalLink } from '../lib/external-link';
 
 export function webUrl(text: string): URL | undefined {
-  const address = /^www\./i.test(text) ? 'https://' + text : text;
-  if (!/^https?:\/\/[^\s]+$/i.test(address)) return;
-
-  try {
-    const url = new URL(address);
-    if (
-      url.username ||
-      url.password ||
-      !url.hostname ||
-      !['http:', 'https:'].includes(url.protocol)
-    )
-      return;
-    return url;
-  } catch {
-    return undefined;
+  let address = text;
+  if (/^www\./i.test(text)) {
+    address = 'https://' + text;
   }
+  if (!/^https?:\/\/\S+$/i.test(address)) {
+    return;
+  }
+  const url = URL.parse(address);
+  if (!url || !url.hostname) {
+    return;
+  }
+  if (url.username || url.password) {
+    return;
+  }
+  return url;
 }
 
 function imageLinkUrl(url: URL): string | undefined {

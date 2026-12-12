@@ -254,11 +254,10 @@ export class ChatRows {
 
   private renderRow(row: HTMLElement, context: RowRenderContext): void {
     this.clearRow(row);
-    const state = this.rowStates.get(row) ?? {
+    const state = this.rowStates.getOrInsertComputed(row, () => ({
       changes: new MessageChanges(),
       previews: new MessagePreviews(this.isPreviewSiteAllowed, this.locale),
-    };
-    this.rowStates.set(row, state);
+    }));
     try {
       const textToCopy = this.renderMessage(row, state, context);
       this.copyActions?.update(row, textToCopy);

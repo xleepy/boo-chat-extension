@@ -2,17 +2,18 @@ const AVATAR_CHECK_MS = 120;
 const AVATAR_TIMEOUT_MS = 5000;
 
 function avatarUrl(image: string | undefined): string | undefined {
-  if (!image) return;
-  try {
-    const url = new URL(image);
-    const isAvatar =
-      url.origin === 'https://static-cdn.jtvnw.net' &&
-      !url.username &&
-      !url.password &&
-      /^\/(?:jtv_user_pictures|user-default-pictures-uv)\//.test(url.pathname);
-    return isAvatar ? url.href : undefined;
-  } catch {
-    return undefined;
+  if (!image) {
+    return;
+  }
+  const url = URL.parse(image);
+  if (url?.origin !== 'https://static-cdn.jtvnw.net') {
+    return;
+  }
+  if (url.username || url.password) {
+    return;
+  }
+  if (/^\/(?:jtv_user_pictures|user-default-pictures-uv)\//.test(url.pathname)) {
+    return url.href;
   }
 }
 
@@ -65,23 +66,19 @@ export async function loadChannelAvatar(
   // after the menu opens, while popout and video chat may need the profile request.
   return new Promise((resolve) => {
     const request = new AbortController();
+    const cancelled = AbortSignal.any([signal, AbortSignal.timeout(AVATAR_TIMEOUT_MS)]);
     function finish(url?: string): void {
-      if (request.signal.aborted) return;
       window.clearInterval(interval);
-      window.clearTimeout(timeout);
-      signal.removeEventListener('abort', abort);
       request.abort();
       resolve(url);
     }
-    const abort = () => finish();
-    const interval = window.setInterval(() => {
-      const mounted = mountedAvatar(login);
-      if (mounted) finish(mounted);
-    }, AVATAR_CHECK_MS);
-    const timeout = window.setTimeout(abort, AVATAR_TIMEOUT_MS);
-    signal.addEventListener('abort', abort, { once: true });
-    void fetchProfileAvatar(login, request.signal).then((url) => {
-      if (url) finish(url);
-    });
+    function offerAvatar(url?: string): void {
+      if (url) {
+        finish(url);
+      }
+    }
+    const interval = window.setInterval(() => offerAvatar(mountedAvatar(login)), AVATAR_CHECK_MS);
+    cancelled.addEventListener('abort', () => finish(), { signal: request.signal });
+    void fetchProfileAvatar(login, request.signal).then(offerAvatar);
   });
 }
