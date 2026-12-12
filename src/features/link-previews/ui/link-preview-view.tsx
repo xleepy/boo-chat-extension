@@ -3,13 +3,10 @@ import type { FocusEvent, KeyboardEvent, MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
 import type { MessageKey } from '@/shared/i18n';
 import { useI18n } from '@/shared/ui/i18n';
+import type { PreviewSize } from '../model/preview-loader';
 
 export type PreviewAction = 'once' | 'remember' | 'access';
 export type PreviewPhase = 'waiting' | 'saving' | 'loading' | 'access' | 'authorizing' | 'ready';
-export interface PreviewSize {
-  readonly width: number;
-  readonly height: number;
-}
 
 interface PreviewControlsProps {
   phase: Exclude<PreviewPhase, 'ready'>;

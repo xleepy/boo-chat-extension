@@ -9,16 +9,12 @@ import { loadChannelAvatar } from '@/shared/lib/twitch';
 import { loadTwitchEmoteSets, visibleTwitchPicker } from '@/shared/lib/twitch';
 
 export const EMOTE_PICKER_BUTTON = 'button[data-a-target="emote-picker-button"]';
-const MENU_WIDTH = 350;
-const VIEWPORT_MARGIN = 10;
-const ANCHOR_GAP = 7;
 
 interface OpenMenu {
   opener: HTMLButtonElement;
   attributes: Record<string, string | null>;
   palette: EmotePalette;
   events: AbortController;
-  placementFrame: number;
   avatarLogin?: string;
 }
 
@@ -27,30 +23,6 @@ interface EmoteMenuOptions {
   emotes: EmoteCatalogSource;
   locale: LocaleStore;
   insert: (emote: EmoteSelection) => void;
-}
-
-function placeMenu(menu: OpenMenu): void {
-  const { opener, palette } = menu;
-  const anchor = opener.getBoundingClientRect();
-  const width = Math.min(MENU_WIDTH, window.innerWidth - 2 * VIEWPORT_MARGIN);
-  const left = Math.max(
-    VIEWPORT_MARGIN,
-    Math.min(anchor.right - width, window.innerWidth - width - VIEWPORT_MARGIN),
-  );
-  const above = anchor.top - ANCHOR_GAP - VIEWPORT_MARGIN;
-  const below = window.innerHeight - anchor.bottom - ANCHOR_GAP - VIEWPORT_MARGIN;
-  const openAbove = above >= 340 || above >= below;
-
-  palette.element.style.width = width + 'px';
-  palette.element.style.left = left + 'px';
-  palette.element.style.top = openAbove ? 'auto' : anchor.bottom + ANCHOR_GAP + 'px';
-  palette.element.style.bottom = openAbove
-    ? window.innerHeight - anchor.top + ANCHOR_GAP + 'px'
-    : 'auto';
-  palette.element.style.setProperty(
-    '--tcl-menu-space',
-    Math.max(0, openAbove ? above : below) + 'px',
-  );
 }
 
 export class EmoteMenu {
@@ -174,20 +146,33 @@ export class EmoteMenu {
       },
       palette,
       events,
-      placementFrame: 0,
     };
     this.menu = menu;
     opener.setAttribute('aria-controls', palette.element.id);
     opener.setAttribute('aria-expanded', 'true');
-    const container = document.fullscreenElement?.contains(opener)
-      ? document.fullscreenElement
-      : document.body;
+    let container: Element = document.body;
+    if (document.fullscreenElement?.contains(opener)) {
+      container = document.fullscreenElement;
+    }
+    palette.element.popover = 'manual';
     container.append(palette.element);
-    placeMenu(menu);
+    palette.element.showPopover({ source: opener });
     this.refresh();
     palette.focusSearch();
 
     const { signal } = menu.events;
+    // Chrome moves a scrolled anchor without growing a compact popover that still fits.
+    const updateSpace = (event: Event) => {
+      if (event.target instanceof Node && !event.target.contains(opener)) {
+        return;
+      }
+      const { top, bottom } = opener.getBoundingClientRect();
+      const space = Math.max(top, window.innerHeight - bottom);
+      palette.element.style.setProperty('--tcl-menu-space', space + 'px');
+    };
+    window.addEventListener('scroll', updateSpace, { capture: true, passive: true, signal });
+    window.addEventListener('resize', updateSpace, { signal });
+
     const dismissOutside = (event: Event) => {
       const { target } = event;
       if (
@@ -202,24 +187,6 @@ export class EmoteMenu {
     document.addEventListener('pointerdown', dismissOutside, { capture: true, signal });
     document.addEventListener('focusin', dismissOutside, { signal });
     document.addEventListener('fullscreenchange', () => this.close(), { signal });
-    const schedulePlacement = (event: Event) => {
-      if (event.target instanceof Node && palette.element.contains(event.target)) {
-        return;
-      }
-      if (menu.placementFrame) {
-        return;
-      }
-      menu.placementFrame = requestAnimationFrame(() => {
-        menu.placementFrame = 0;
-        if (!opener.isConnected) {
-          this.close();
-          return;
-        }
-        placeMenu(menu);
-      });
-    };
-    window.addEventListener('resize', schedulePlacement, { passive: true, signal });
-    window.addEventListener('scroll', schedulePlacement, { capture: true, passive: true, signal });
   }
 
   private close(focusOpener = false): void {
@@ -228,9 +195,8 @@ export class EmoteMenu {
       return;
     }
     this.menu = undefined;
-    const { opener, attributes, palette, events, placementFrame } = menu;
+    const { opener, attributes, palette, events } = menu;
     events.abort();
-    cancelAnimationFrame(placementFrame);
     palette.disconnect();
     palette.element.remove();
     for (const [name, value] of Object.entries(attributes)) {

@@ -4,28 +4,24 @@ import type { Root } from 'react-dom/client';
 import type { LocaleStore, MessageKey } from '@/shared/i18n';
 import { I18nProvider } from '@/shared/ui/i18n';
 import {
-  fetchBackgroundPreview,
-  fetchPreviewImage,
-  hasPreviewHeaders,
   isEligibleBackgroundPreviewUrl,
-  maxPreviewPixels,
   requestBackgroundPreviewAccess,
   runPreviewTask,
 } from '@/entities/preview-image';
 import { changePreviewSite } from '@/entities/preview-site';
 import type { PreviewSitePurpose } from '@/entities/preview-site';
 import { LinkPreviewView } from '../ui/link-preview-view';
-import type { PreviewAction, PreviewPhase, PreviewSize } from '../ui/link-preview-view';
+import type { PreviewAction, PreviewPhase } from '../ui/link-preview-view';
+import { readPreview } from './preview-loader';
+import type { PreviewResult, PreviewSize } from './preview-loader';
+import { allowedPreviewTask, shouldDownloadImage } from './preview-policy';
+import type { BackgroundAccess, PreviewRequest, PreviewTask } from './preview-policy';
 import { watchPreviewZone } from './preview-zone';
 import type { PreviewZone } from './preview-zone';
 
 const timeoutMs = 8_000;
 
-type ImagePreviewRequest = 'image' | 'background-image';
-type PreviewRequest = 'headers' | ImagePreviewRequest;
-type PreviewTask = PreviewRequest | 'offer' | 'offer-access';
 type LoadTrigger = 'visibility' | 'selection';
-type BackgroundAccess = 'idle' | 'needed' | 'requesting' | 'unavailable' | 'confirmed' | 'observed';
 
 interface PreviewSource {
   readonly target: URL;
@@ -47,17 +43,12 @@ interface LoadingPreview {
   readonly controller: AbortController;
   readonly trigger: LoadTrigger;
   deadline?: number;
-  decoding?: { decoder: HTMLImageElement; objectUrl: string };
 }
 
-type PreviewResult =
-  | { kind: 'consent' }
-  | { kind: 'ready'; request: ImagePreviewRequest; objectUrl: string; size: PreviewSize };
-type PreviewState = { kind: 'idle' } | LoadingPreview | PreviewResult | { kind: 'failed' };
-
-function shouldDownloadImage(task: PreviewTask | undefined): task is ImagePreviewRequest {
-  return task === 'image' || task === 'background-image';
-}
+type PreviewState =
+  | { kind: 'idle' | 'consent' | 'failed' }
+  | LoadingPreview
+  | (Extract<PreviewResult, { kind: 'ready' }> & { controller: AbortController });
 
 class LinkPreview {
   private readonly purpose: 'image' | 'link';
@@ -169,27 +160,12 @@ class LinkPreview {
 
   private allowedTask(): PreviewTask | undefined {
     const origin = this.requestUrl.origin;
-    const access = this.backgroundAccess;
-    if (access === 'needed' || access === 'requesting' || access === 'unavailable') {
-      return 'offer-access';
-    }
-    const useBackground = access === 'confirmed' || access === 'observed';
-    const canShowImage = this.once || this.isAllowed(this.purpose, origin);
-    if (canShowImage && useBackground) {
-      return 'background-image';
-    }
-    if (canShowImage) {
-      return 'image';
-    }
-    const hasKnownImage = this.source.image !== undefined;
-    // A recognized image URL with Chrome access does not need a separate header check.
-    const canSkipHeaders = hasKnownImage && useBackground;
-    if (!canSkipHeaders && this.isAllowed('headers', origin)) {
-      return 'headers';
-    }
-    if (hasKnownImage) {
-      return 'offer';
-    }
+    return allowedPreviewTask({
+      purpose: this.purpose,
+      access: this.backgroundAccess,
+      canShowImage: this.once || this.isAllowed(this.purpose, origin),
+      canCheckHeaders: this.isAllowed('headers', origin),
+    });
   }
 
   private readonly changeZone = (zone: PreviewZone): void => {
@@ -428,7 +404,7 @@ class LinkPreview {
     // Header checks and downloads share the queue. Start the timeout only once a slot opens.
     const read = () => {
       pending.deadline = window.setTimeout(fail, timeoutMs);
-      return this.readPreview(request, pending);
+      return readPreview(request, this.requestUrl, pending.controller.signal);
     };
     try {
       const isUrgent = trigger === 'selection';
@@ -448,8 +424,10 @@ class LinkPreview {
       }
       if (result.kind === 'ready') {
         this.size = result.size;
+        this.state = { ...result, controller: pending.controller };
+      } else {
+        this.state = result;
       }
-      this.state = result;
       this.refresh();
     } catch (error) {
       const isCurrentRequest = this.state === pending;
@@ -466,41 +444,6 @@ class LinkPreview {
     }
   }
 
-  private async readPreview(
-    request: PreviewRequest,
-    pending: LoadingPreview,
-  ): Promise<PreviewResult | undefined> {
-    const { signal } = pending.controller;
-    if (request === 'headers' && (await hasPreviewHeaders(this.requestUrl, signal))) {
-      return { kind: 'consent' };
-    }
-    if (request === 'headers') {
-      return;
-    }
-
-    let blob: Blob;
-    if (request === 'background-image') {
-      blob = await fetchBackgroundPreview(this.requestUrl, signal);
-    } else {
-      blob = await fetchPreviewImage(this.requestUrl, signal);
-    }
-    if (this.state !== pending) {
-      return;
-    }
-    const decoder = new Image();
-    const objectUrl = URL.createObjectURL(blob);
-    pending.decoding = { decoder, objectUrl };
-    decoder.src = objectUrl;
-    await decoder.decode();
-    const size = { width: decoder.naturalWidth, height: decoder.naturalHeight };
-    const pixels = size.width * size.height;
-    if (pixels === 0 || pixels > maxPreviewPixels) {
-      return;
-    }
-    decoder.removeAttribute('src');
-    return { kind: 'ready', request, objectUrl, size };
-  }
-
   // Cancels the preview and forgets the image size. Stops watching the zone too, so the next
   // watch reports the current zone again.
   private reset(): void {
@@ -508,18 +451,11 @@ class LinkPreview {
     this.size = undefined;
     const state = this.state;
     this.state = { kind: 'idle' };
-    if (state.kind === 'ready') {
-      URL.revokeObjectURL(state.objectUrl);
-      return;
+    if (state.kind === 'loading') {
+      window.clearTimeout(state.deadline);
     }
-    if (state.kind !== 'loading') {
-      return;
-    }
-    window.clearTimeout(state.deadline);
-    state.controller.abort();
-    if (state.decoding) {
-      state.decoding.decoder.removeAttribute('src');
-      URL.revokeObjectURL(state.decoding.objectUrl);
+    if (state.kind === 'loading' || state.kind === 'ready') {
+      state.controller.abort();
     }
   }
 }
