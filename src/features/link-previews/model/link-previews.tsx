@@ -425,19 +425,14 @@ class LinkPreview {
       this.state = { kind: 'failed' };
       this.refresh();
     };
-    // Image downloads wait for a free slot. The time limit starts with the request.
+    // Header checks and downloads share the queue. Start the timeout only once a slot opens.
     const read = () => {
       pending.deadline = window.setTimeout(fail, timeoutMs);
       return this.readPreview(request, pending);
     };
     try {
-      let result: PreviewResult | undefined;
-      if (shouldDownloadImage(request)) {
-        const isUrgent = trigger === 'selection';
-        result = await runPreviewTask(pending.controller.signal, read, isUrgent);
-      } else {
-        result = await read();
-      }
+      const isUrgent = trigger === 'selection';
+      const result = await runPreviewTask(pending.controller.signal, read, isUrgent);
       if (this.state !== pending) {
         return;
       }

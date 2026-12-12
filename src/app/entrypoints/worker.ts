@@ -1,7 +1,12 @@
 import { applyLegacyImport, normalizeSettings, stageLegacyImport } from '@/entities/settings';
 import { backgroundPreviewTarget, installBackgroundPreviewLoader } from '@/entities/preview-image';
 import type { BackgroundPreviewTarget } from '@/entities/preview-image';
-import { previewSite, readPreviewSites, storePreviewSite } from '@/entities/preview-site';
+import {
+  previewSite,
+  readPreviewSites,
+  storePreviewSite,
+  writePreviewSites,
+} from '@/entities/preview-site';
 import { loadEmotes } from '@/entities/emote';
 import { parseRecentSelection, saveRecentEmote } from '@/entities/emote';
 import { isRecord } from '@/shared/lib/validation';
@@ -27,12 +32,16 @@ function writeSettings(input: unknown): Promise<void> {
 function pruneBackgroundPreviewAccess(): Promise<void> {
   return queueWrite(async () => {
     const sites = await readPreviewSites('background');
+    const previousSize = sites.size;
     for (const site of sites) {
       const target = backgroundPreviewTarget(site);
       if (target && (await chrome.permissions.contains(target.permission))) {
         continue;
       }
-      await storePreviewSite({ action: 'forget', purpose: 'background', site });
+      sites.delete(site);
+    }
+    if (sites.size !== previousSize) {
+      await writePreviewSites('background', sites);
     }
   });
 }
@@ -76,7 +85,7 @@ function forgetPreviewAccess({ url, permission }: BackgroundPreviewTarget): Prom
   return queueWrite(async () => {
     const site = url.origin;
     const sites = await readPreviewSites('background');
-    if (!sites.has(site)) {
+    if (!sites.delete(site)) {
       return;
     }
     const [pattern] = permission.origins;
@@ -87,7 +96,7 @@ function forgetPreviewAccess({ url, permission }: BackgroundPreviewTarget): Prom
     if (!isRequired) {
       await chrome.permissions.remove(permission);
     }
-    await storePreviewSite({ action: 'forget', purpose: 'background', site });
+    await writePreviewSites('background', sites);
   });
 }
 

@@ -8,6 +8,9 @@ const storageKeys = {
 } as const;
 
 export type PreviewSitePurpose = keyof typeof storageKeys;
+export type PreviewSites = Record<PreviewSitePurpose, ReadonlySet<string>>;
+
+const purposes = Object.keys(storageKeys) as PreviewSitePurpose[];
 
 interface PreviewSiteChange {
   action: 'allow' | 'forget';
@@ -48,33 +51,39 @@ export async function readPreviewSites(purpose: PreviewSitePurpose): Promise<Set
   return readSites(stored[key]);
 }
 
-export function watchPreviewSites(
-  purpose: PreviewSitePurpose,
-  onChange: (sites: ReadonlySet<string>) => void,
-): () => void {
-  const storageKey = storageKeys[purpose];
-  let receivedChange = false;
-  let watching = true;
+// Publish one initial snapshot, then a patch for each storage event. A change that
+// races the initial read supersedes only its own list, including when a key is removed.
+export function watchPreviewSites(onChange: (patch: Partial<PreviewSites>) => void): () => void {
+  let initial: Partial<PreviewSites> | undefined = {};
   const listener = (changes: Record<string, chrome.storage.StorageChange>) => {
-    const change = changes[storageKey];
-    if (!watching || !change) {
+    const patch = initial ?? {};
+    for (const purpose of purposes) {
+      const change = changes[storageKeys[purpose]];
+      if (change) {
+        patch[purpose] = readSites(change.newValue);
+      }
+    }
+    if (!initial && Object.keys(patch).length) {
+      onChange(patch);
+    }
+  };
+
+  function initialize(stored: Record<string, unknown>): void {
+    if (!initial) {
       return;
     }
-    receivedChange = true;
-    onChange(readSites(change.newValue));
-  };
+    for (const purpose of purposes) {
+      initial[purpose] ??= readSites(stored[storageKeys[purpose]]);
+    }
+    const snapshot = initial;
+    initial = undefined;
+    onChange(snapshot);
+  }
+
   chrome.storage.local.onChanged.addListener(listener);
-  void chrome.storage.local
-    .get(storageKey)
-    .then((stored) => {
-      if (!watching || receivedChange) {
-        return;
-      }
-      onChange(readSites(stored[storageKey]));
-    })
-    .catch(() => {});
+  void chrome.storage.local.get(Object.values(storageKeys)).then(initialize, () => initialize({}));
   return () => {
-    watching = false;
+    initial = undefined;
     chrome.storage.local.onChanged.removeListener(listener);
   };
 }
@@ -90,12 +99,18 @@ export async function changePreviewSite(change: PreviewSiteChange): Promise<void
 }
 
 // The worker serializes these updates across tabs.
+export async function writePreviewSites(
+  purpose: PreviewSitePurpose,
+  sites: ReadonlySet<string>,
+): Promise<void> {
+  await chrome.storage.local.set({ [storageKeys[purpose]]: [...sites] });
+}
+
 export async function storePreviewSite({
   action,
   purpose,
   site,
 }: PreviewSiteChange): Promise<void> {
-  const storageKey = storageKeys[purpose];
   const sites = await readPreviewSites(purpose);
   const shouldAllowSite = action === 'allow';
   if (sites.has(site) === shouldAllowSite) {
@@ -106,5 +121,5 @@ export async function storePreviewSite({
   } else {
     sites.delete(site);
   }
-  await chrome.storage.local.set({ [storageKey]: [...sites] });
+  await writePreviewSites(purpose, sites);
 }
