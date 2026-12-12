@@ -404,6 +404,10 @@ async function checkRecentEmoteHistory({ send, evaluate }) {
 }
 
 testInBrowser(
+  'preview consent is independent of host access and cancellation releases a decoding image',
+  'preview-lifecycle.fixture.ts',
+);
+testInBrowser(
   'image previews bound downloads, decode animations, and preserve separate link permissions',
   'preview-image.fixture.ts',
   (launch) =>
