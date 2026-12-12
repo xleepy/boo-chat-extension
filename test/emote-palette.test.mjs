@@ -439,6 +439,67 @@ testInBrowser(
     }),
 );
 testInBrowser(
+  'the emote menu follows its button, fits the viewport and returns keyboard focus',
+  'emote-menu.fixture.ts',
+  (launch) =>
+    withChromeInput(launch, async ({ send, evaluate }) => {
+      await checkRenderedFixtureOutput({ evaluate });
+      const resize = (width, height) =>
+        send('Emulation.setDeviceMetricsOverride', {
+          width,
+          height,
+          deviceScaleFactor: 1,
+          mobile: false,
+        });
+      async function press(key, windowsVirtualKeyCode, text) {
+        const event = { key, code: key, windowsVirtualKeyCode };
+        await send('Input.dispatchKeyEvent', { ...event, type: 'keyDown', text });
+        await send('Input.dispatchKeyEvent', { ...event, type: 'keyUp' });
+      }
+      const bounds = () =>
+        evaluate(`(() => {
+          const menu = document.querySelector('#tcl-emote-menu:popover-open');
+          const { x, y, width, height } = menu.getBoundingClientRect();
+          return { x, y, width, height };
+        })()`);
+      await resize(800, 600);
+      await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+      await press('Enter', 13, '\r');
+      assert.deepEqual(await bounds(), { x: 435, y: 160, width: 350, height: 384 });
+      assert.ok(await evaluate("document.activeElement.shadowRoot.activeElement.matches('input')"));
+      await evaluate(`(() => {
+        document.body.style.height = '1200px';
+        const style = document.querySelector('#opener').style;
+        style.position = 'absolute';
+        style.inset = '65px auto auto 15px';
+      })()`);
+      assert.deepEqual(await bounds(), { x: 10, y: 106, width: 350, height: 384 });
+      await resize(300, 240);
+      assert.deepEqual(await bounds(), { x: 10, y: 106, width: 280, height: 124 });
+      await evaluate("document.querySelector('#opener').style.top = '175px'");
+      assert.deepEqual(await bounds(), { x: 10, y: 10, width: 280, height: 158 });
+
+      // Scrolling can flip the menu without resizing either the opener or the viewport.
+      async function scrollTo(y) {
+        await send('Runtime.evaluate', {
+          expression: `new Promise((resolve) => {
+            window.scrollTo(0, ${y});
+            requestAnimationFrame(() => requestAnimationFrame(resolve));
+          })`,
+          awaitPromise: true,
+        });
+        assert.equal(await evaluate('window.scrollY'), y);
+      }
+      await scrollTo(160);
+      assert.deepEqual(await bounds(), { x: 10, y: 56, width: 280, height: 174 });
+      await scrollTo(0);
+      assert.deepEqual(await bounds(), { x: 10, y: 10, width: 280, height: 158 });
+      await press('Escape', 27);
+      assert.ok(await evaluate("document.activeElement.matches('#opener:not([aria-expanded])')"));
+      assert.equal(await evaluate("document.querySelector('#tcl-emote-menu') === null"), true);
+    }),
+);
+testInBrowser(
   'the emote picker preserves paging, search, focus and Twitch load state',
   'emote-palette.fixture.ts',
 );
