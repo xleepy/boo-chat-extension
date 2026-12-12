@@ -161,6 +161,18 @@ export class EmoteMenu {
     palette.focusSearch();
 
     const { signal } = menu.events;
+    // Chrome moves a scrolled anchor without growing a compact popover that still fits.
+    const updateSpace = (event: Event) => {
+      if (event.target instanceof Node && !event.target.contains(opener)) {
+        return;
+      }
+      const { top, bottom } = opener.getBoundingClientRect();
+      const space = Math.max(top, window.innerHeight - bottom);
+      palette.element.style.setProperty('--tcl-menu-space', space + 'px');
+    };
+    window.addEventListener('scroll', updateSpace, { capture: true, passive: true, signal });
+    window.addEventListener('resize', updateSpace, { signal });
+
     const dismissOutside = (event: Event) => {
       const { target } = event;
       if (

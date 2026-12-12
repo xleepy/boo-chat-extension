@@ -14,23 +14,23 @@
   --hover: var(--color-background-interactable-hover, #ffffff20);
 }
 @position-try --tcl-compact {
-  height: min(384px, 100% - 17px);
+  min-height: min(340px, (100vh - anchor-size(height)) / 2 - 17px);
 }
 :host(:popover-open) {
   /* showPopover supplies the Twitch button as the implicit anchor. */
   position-area: top;
-  /* Try the full height first so Chrome measures the scrolled anchor again on resize. */
+  /* Prefer a compact menu above the opener when at least 340px are available. */
   position-try-fallbacks:
     --tcl-compact,
     flip-block,
     --tcl-compact flip-block;
   --menu-width: min(350px, 100% - 20px);
   width: var(--menu-width);
-  /* Prefer the side above the button when at least 340px are available. */
-  min-height: min(340px, (100vh - anchor-size(height)) / 2 - 17px);
+  height: min(384px, 100% - 17px);
+  min-height: min(384px, var(--tcl-menu-space, 100vh) - 17px);
   inset: auto;
   left: clamp(10px, anchor(right) - var(--menu-width), 100% - var(--menu-width) - 10px);
-  justify-self: start;
+  justify-self: left;
   /* Keep the same gap on either side despite page resets on the host. */
   margin: 7px 0 !important;
   padding: 0;

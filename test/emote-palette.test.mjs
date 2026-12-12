@@ -444,13 +444,21 @@ testInBrowser(
   (launch) =>
     withChromeInput(launch, async ({ send, evaluate }) => {
       await checkRenderedFixtureOutput({ evaluate });
-      const resize = (width, height) =>
-        send('Emulation.setDeviceMetricsOverride', {
+      const waitForLayout = () =>
+        send('Runtime.evaluate', {
+          expression:
+            'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))',
+          awaitPromise: true,
+        });
+      async function resize(width, height) {
+        await send('Emulation.setDeviceMetricsOverride', {
           width,
           height,
           deviceScaleFactor: 1,
           mobile: false,
         });
+        await waitForLayout();
+      }
       async function press(key, windowsVirtualKeyCode, text) {
         const event = { key, code: key, windowsVirtualKeyCode };
         await send('Input.dispatchKeyEvent', { ...event, type: 'keyDown', text });
@@ -467,7 +475,15 @@ testInBrowser(
       await press('Enter', 13, '\r');
       assert.deepEqual(await bounds(), { x: 435, y: 160, width: 350, height: 384 });
       assert.ok(await evaluate("document.activeElement.shadowRoot.activeElement.matches('input')"));
+      await press('Escape', 27);
       await evaluate(`(() => {
+        document.documentElement.dir = 'rtl';
+        document.querySelector('#opener').style.right = '450px';
+      })()`);
+      await press('Enter', 13, '\r');
+      assert.deepEqual(await bounds(), { x: 10, y: 160, width: 350, height: 384 });
+      await evaluate(`(() => {
+        document.documentElement.dir = 'ltr';
         document.body.style.height = '1200px';
         const style = document.querySelector('#opener').style;
         style.position = 'absolute';
@@ -476,13 +492,8 @@ testInBrowser(
       assert.deepEqual(await bounds(), { x: 10, y: 106, width: 350, height: 384 });
 
       async function scrollTo(y) {
-        await send('Runtime.evaluate', {
-          expression: `new Promise((resolve) => {
-            window.scrollTo(0, ${y});
-            requestAnimationFrame(() => requestAnimationFrame(resolve));
-          })`,
-          awaitPromise: true,
-        });
+        await evaluate(`window.scrollTo(0, ${y})`);
+        await waitForLayout();
         assert.equal(await evaluate('window.scrollY'), y);
       }
       await scrollTo(50);
@@ -491,9 +502,17 @@ testInBrowser(
       assert.deepEqual(await bounds(), { x: 10, y: 56, width: 280, height: 174 });
       await scrollTo(0);
       assert.deepEqual(await bounds(), { x: 10, y: 106, width: 280, height: 124 });
+      // Make room on the same side again without resizing the viewport.
+      await scrollTo(50);
+      assert.deepEqual(await bounds(), { x: 10, y: 56, width: 280, height: 174 });
+      await scrollTo(0);
 
       // Scrolling can flip the menu without resizing either the opener or the viewport.
       await evaluate("document.querySelector('#opener').style.top = '175px'");
+      assert.deepEqual(await bounds(), { x: 10, y: 10, width: 280, height: 158 });
+      await scrollTo(45);
+      assert.deepEqual(await bounds(), { x: 10, y: 10, width: 280, height: 113 });
+      await scrollTo(0);
       assert.deepEqual(await bounds(), { x: 10, y: 10, width: 280, height: 158 });
       await scrollTo(160);
       assert.deepEqual(await bounds(), { x: 10, y: 56, width: 280, height: 174 });
