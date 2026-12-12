@@ -474,12 +474,7 @@ testInBrowser(
         style.inset = '65px auto auto 15px';
       })()`);
       assert.deepEqual(await bounds(), { x: 10, y: 106, width: 350, height: 384 });
-      await resize(300, 240);
-      assert.deepEqual(await bounds(), { x: 10, y: 106, width: 280, height: 124 });
-      await evaluate("document.querySelector('#opener').style.top = '175px'");
-      assert.deepEqual(await bounds(), { x: 10, y: 10, width: 280, height: 158 });
 
-      // Scrolling can flip the menu without resizing either the opener or the viewport.
       async function scrollTo(y) {
         await send('Runtime.evaluate', {
           expression: `new Promise((resolve) => {
@@ -490,6 +485,16 @@ testInBrowser(
         });
         assert.equal(await evaluate('window.scrollY'), y);
       }
+      await scrollTo(50);
+      assert.deepEqual(await bounds(), { x: 10, y: 56, width: 350, height: 384 });
+      await resize(300, 240);
+      assert.deepEqual(await bounds(), { x: 10, y: 56, width: 280, height: 174 });
+      await scrollTo(0);
+      assert.deepEqual(await bounds(), { x: 10, y: 106, width: 280, height: 124 });
+
+      // Scrolling can flip the menu without resizing either the opener or the viewport.
+      await evaluate("document.querySelector('#opener').style.top = '175px'");
+      assert.deepEqual(await bounds(), { x: 10, y: 10, width: 280, height: 158 });
       await scrollTo(160);
       assert.deepEqual(await bounds(), { x: 10, y: 56, width: 280, height: 174 });
       await scrollTo(0);
