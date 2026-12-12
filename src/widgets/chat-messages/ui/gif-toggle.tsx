@@ -1,26 +1,20 @@
-import { useState } from 'react';
 import { useI18n } from '@/shared/ui/i18n';
 
 export function GifToggle({
   description,
+  expanded,
   onToggle,
 }: {
   description: string;
-  onToggle: (expanded: boolean) => void;
+  expanded: boolean;
+  onToggle: () => void;
 }) {
   const { language, message } = useI18n();
-  const [expanded, setExpanded] = useState(false);
   let label = description;
   let lang: string | undefined;
   if (!label) {
     label = message('chatShowGif');
     lang = language;
-  }
-
-  function toggle(): void {
-    const next = !expanded;
-    setExpanded(next);
-    onToggle(next);
   }
 
   return (
@@ -29,7 +23,7 @@ export function GifToggle({
       className="tcl-native-gif-toggle"
       aria-expanded={expanded}
       lang={lang}
-      onClick={toggle}
+      onClick={onToggle}
     >
       {label}
     </button>

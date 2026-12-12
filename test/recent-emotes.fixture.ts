@@ -1,3 +1,4 @@
+import { createEmoteCatalog } from '@/entities/emote';
 import type { Emote } from '@/entities/emote';
 import { defaults } from '@/entities/settings';
 import { createLocaleStore } from '@/shared/i18n';
@@ -20,10 +21,46 @@ const emote: Emote = {
   overlay: false,
 };
 
+const saved = {
+  ...emote,
+  id: '100000000000000000000002',
+  code: 'SharedCode',
+  image:
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAANSURBVBhXY2BoYPgPAAKEAYDVwPBdAAAAAElFTkSuQmCC',
+};
+const alias = { ...saved, code: 'ChannelAlias' };
+const unavailable = { ...emote, id: '100000000000000000000003', code: 'NoAlias' };
+const winner: Emote = {
+  ...saved,
+  provider: 'betterTTV',
+  id: '200000000000000000000002',
+  image:
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAANSURBVBhXY/jPwPAfAAUAAf+mXJtdAAAAAElFTkSuQmCC',
+};
+const settings = { ...defaults, autocomplete: true, insertOnRightClick: true };
+const catalog = createEmoteCatalog(
+  undefined,
+  {
+    sevenTV: { channel: { emotes: [alias] }, global: { emotes: [emote, saved, unavailable] } },
+    betterTTV: {
+      channel: {
+        emotes: [winner, { ...winner, id: '200000000000000000000003', code: unavailable.code }],
+      },
+      global: { emotes: [] },
+    },
+  },
+  settings,
+);
+
 const history: RecordedEmote[] = [];
 Object.assign(globalThis, {
   chrome: {
-    storage: { local: { get: async () => ({}), onChanged: { addListener() {} } } },
+    storage: {
+      local: {
+        get: async () => ({ recentEmotes: { sevenTV: [saved, unavailable] } }),
+        onChanged: { addListener() {} },
+      },
+    },
     runtime: {
       async sendMessage(message: { type: string; emote: RecordedEmote }) {
         if (message.type === 'record-recent-emote') {
@@ -39,6 +76,10 @@ const root = document.body.appendChild(document.createElement('div'));
 root.className = 'chat-input';
 const editor = root.appendChild(document.createElement('textarea'));
 editor.dataset.aTarget = 'chat-input';
+const opener = root.appendChild(document.createElement('button'));
+opener.type = 'button';
+opener.dataset.aTarget = 'emote-picker-button';
+opener.textContent = 'Emotes';
 
 const row = root.appendChild(document.createElement('div'));
 row.dataset.aTarget = 'chat-line-message';
@@ -48,13 +89,12 @@ image.className = 'tcl-emote-image';
 image.dataset.tclCode = emote.code;
 image.src = emote.image;
 
-const settings = { ...defaults, autocomplete: true, insertOnRightClick: true };
 const composer = new EmoteComposer({
   settings: () => settings,
   locale: createLocaleStore('en'),
   emotes: {
     current: {
-      catalog: { groups: [], byCode: new Map([[emote.code, emote]]) },
+      catalog,
       status: {
         sevenTV: { channel: 'ready', global: 'ready' },
         betterTTV: { channel: 'ready', global: 'ready' },
@@ -68,6 +108,11 @@ composer.mount(root);
 Object.assign(globalThis, {
   recentEmotesFixture: {
     identity,
+    alias,
+    winner,
+    resolveCode(code: string) {
+      return catalog.byCode.get(code);
+    },
     reset() {
       history.length = 0;
       editor.value = '';

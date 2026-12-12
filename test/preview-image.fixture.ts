@@ -115,15 +115,17 @@ async function checkPreviewDownloads(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
   }
 }
 
-function checkAvifLinks(): void {
+function checkUnsupportedImageLink(extension: string): void {
   for (const mode of ['hide', 'both', 'preview', 'links'] as const) {
     const wrapper = document.createElement('span');
     const anchor = document.createElement('a');
-    anchor.href = 'https://example.invalid/image.AVIF?size=4';
+    anchor.href = 'https://example.invalid/image.' + extension + '?size=4';
     wrapper.append(anchor);
     document.body.append(wrapper);
     const changes = new MessageChanges();
-    const previews = new MessagePreviews(() => false, createLocaleStore('en'));
+    const previews = new MessagePreviews(() => {
+      throw new Error('Unsupported ' + extension + ' must not check preview permissions');
+    }, createLocaleStore('en'));
     const renderer = new MessageRenderer(
       { ...defaults, mediaMode: mode },
       new Map(),
@@ -135,9 +137,12 @@ function checkAvifLinks(): void {
       previews.finish();
       expect(
         anchor.classList.contains('tcl-source-hidden') === (mode === 'hide'),
-        'AVIF link in mode ' + mode,
+        extension + ' link in mode ' + mode,
       );
-      expect(wrapper.childElementCount === 1, 'AVIF must stay free of preview UI in mode ' + mode);
+      expect(
+        wrapper.childElementCount === 1,
+        extension + ' must stay free of preview UI in mode ' + mode,
+      );
     } finally {
       previews.clear();
       changes.clear();
@@ -1556,7 +1561,9 @@ async function exercisePreviews(): Promise<void> {
   const jpeg = canvasImage('image/jpeg');
   const webp = canvasImage('image/webp');
   await checkPreviewDownloads(jpeg);
-  checkAvifLinks();
+  for (const extension of ['AVIF', 'tif', 'TiFf']) {
+    checkUnsupportedImageLink(extension);
+  }
   await checkPinnedLinks();
   await checkExtensionlessLinks(jpeg);
   await checkBackgroundAccess(jpeg);

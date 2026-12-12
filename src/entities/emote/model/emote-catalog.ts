@@ -6,6 +6,7 @@ export interface EmoteGroup {
   provider: EmoteProvider;
   scope: EmoteScope;
   channelLogin?: string;
+  // Each code resolves to this emote in the catalog.
   emotes: readonly Emote[];
 }
 
@@ -41,11 +42,15 @@ export function createEmoteCatalog(
   // Channel aliases take priority over globals, with 7TV first within each scope.
   for (const scope of emoteScopes) {
     for (const provider of emoteProviders) {
-      if (!settings[provider]) continue;
+      if (!settings[provider]) {
+        continue;
+      }
 
       const available: Emote[] = [];
       for (const emote of sets[provider][scope].emotes) {
-        if ((!emote.listed && !settings.unlistedEmotes) || byCode.has(emote.code)) continue;
+        if ((!settings.unlistedEmotes && !emote.listed) || byCode.has(emote.code)) {
+          continue;
+        }
         byCode.set(emote.code, emote);
         available.push(emote);
       }

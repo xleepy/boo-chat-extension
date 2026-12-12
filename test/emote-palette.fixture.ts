@@ -2,6 +2,12 @@ import english from '@/shared/i18n/locales/en.json';
 import ukrainian from '@/shared/i18n/locales/uk.json';
 import { createLocaleStore } from '@/shared/i18n';
 import { defaults } from '@/entities/settings';
+import {
+  availableRecentEmotes,
+  createEmoteCatalog,
+  parseRecentSelection,
+  sameEmoteCatalog,
+} from '@/entities/emote';
 import type { EmoteCatalog, EmoteCatalogSnapshot, EmoteSetStatus } from '@/entities/emote';
 import type { Emote } from '@/entities/emote';
 import type { TwitchEmoteSets } from '@/shared/lib/twitch';
@@ -61,6 +67,63 @@ class PageObserver {
   }
 }
 
+function checkRecentEmotes(sample: Emote): void {
+  const saved = { ...sample, id: 'a'.repeat(24) };
+  const alias = { ...saved, code: 'ChannelAlias' };
+  const winner: Emote = { ...saved, provider: 'betterTTV' };
+  const history = { sevenTV: [saved], betterTTV: [] };
+  const settings = { sevenTV: true, betterTTV: true, unlistedEmotes: false };
+  const sets = {
+    sevenTV: { channel: { emotes: [alias] }, global: { emotes: [saved] } },
+    betterTTV: { channel: { emotes: [winner] }, global: { emotes: [] } },
+  };
+  const catalog = createEmoteCatalog('fixture_channel', sets, settings);
+  equal(catalog.byCode.get(saved.code), winner, 'Keep the channel winner for chat and suggestions');
+  equal(
+    availableRecentEmotes(history, 'sevenTV', catalog)[0],
+    alias,
+    'Use an insertable alias when the saved code resolves to a different provider',
+  );
+
+  sets.sevenTV.global.emotes = [{ ...saved, id: 'b'.repeat(24) }];
+  const renamed = createEmoteCatalog('fixture_channel', sets, settings);
+  expect(sameEmoteCatalog(catalog, renamed), 'Ignore changes to shadowed codes');
+
+  sets.betterTTV.channel.emotes = [];
+  sets.sevenTV.global.emotes = [saved];
+  const unshadowed = createEmoteCatalog('fixture_channel', sets, settings);
+  expect(!sameEmoteCatalog(catalog, unshadowed), 'Detect a new winner for the saved code');
+  equal(
+    availableRecentEmotes(history, 'sevenTV', unshadowed)[0],
+    saved,
+    'Prefer the saved alias when its code is available',
+  );
+
+  sets.betterTTV.channel.emotes = [winner];
+  sets.sevenTV.channel.emotes = [{ ...alias, listed: false }];
+  const filtered = createEmoteCatalog('fixture_channel', sets, settings);
+  equal(
+    availableRecentEmotes(history, 'sevenTV', filtered).length,
+    0,
+    'Respect unlisted filtering',
+  );
+  const disabled = createEmoteCatalog('fixture_channel', sets, {
+    ...settings,
+    sevenTV: false,
+    unlistedEmotes: true,
+  });
+  equal(
+    availableRecentEmotes(history, 'sevenTV', disabled).length,
+    0,
+    'Respect disabled providers',
+  );
+
+  const longId = 'a'.repeat(26);
+  expect(parseRecentSelection({ ...saved, id: longId }), 'Allow a 26-character 7TV ID');
+  expect(!parseRecentSelection({ ...winner, id: longId }), 'Reject a 7TV-only ID for BetterTTV');
+  expect(parseRecentSelection(winner), 'Allow a valid BetterTTV ID');
+}
+
 async function exercisePicker(): Promise<void> {
   Object.defineProperty(navigator, 'language', { value: 'en-US' });
   Object.assign(globalThis, {
@@ -86,6 +149,7 @@ async function exercisePicker(): Promise<void> {
     listed: true,
     overlay: false,
   }));
+  checkRecentEmotes(emotes[0]);
   const catalog: EmoteCatalog = {
     byCode: new Map(emotes.map((emote) => [emote.code, emote])),
     groups: [

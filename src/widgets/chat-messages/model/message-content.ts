@@ -63,7 +63,6 @@ export class MessageChanges {
   private readonly added = new Set<Element>();
   private readonly hidden = new Set<Element>();
   private readonly overlayHosts = new Set<Element>();
-  private readonly disposals = new Set<() => void>();
 
   insertAfter(source: Node, element: HTMLElement): void {
     this.mark(element);
@@ -74,10 +73,6 @@ export class MessageChanges {
     element.classList.add('tcl-owned');
     this.added.add(element);
     return element;
-  }
-
-  onClear(dispose: () => void): void {
-    this.disposals.add(dispose);
   }
 
   setHidden(element: Element, hidden: boolean): void {
@@ -93,8 +88,6 @@ export class MessageChanges {
   }
 
   clear(): void {
-    for (const dispose of this.disposals) dispose();
-    this.disposals.clear();
     for (const element of this.added) element.remove();
     for (const element of this.hidden) element.classList.remove('tcl-source-hidden');
     for (const element of this.overlayHosts) element.classList.remove('tcl-overlay-host');
@@ -378,7 +371,7 @@ export class MessageRenderer {
     let image: URL | undefined;
     if (imageUrl) {
       image = new URL(imageUrl);
-      if (/\.avif$/i.test(image.pathname)) {
+      if (/\.(?:avif|tiff?)$/i.test(image.pathname)) {
         return;
       }
     } else {

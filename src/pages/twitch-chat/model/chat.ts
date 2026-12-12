@@ -10,7 +10,14 @@ import { watchPreviewSites } from '@/entities/preview-site';
 import { defaults, watchSettings } from '@/entities/settings';
 import type { Settings, SettingKey } from '@/entities/settings';
 import { createLocaleStore } from '@/shared/i18n';
-import { CHAT_ROOT, EDITOR, ROW, chatRoute, watchTwitchChatRewards } from '@/shared/lib/twitch';
+import {
+  CHAT_ROOT,
+  EDITOR,
+  NATIVE_GIF,
+  ROW,
+  chatRoute,
+  watchTwitchChatRewards,
+} from '@/shared/lib/twitch';
 import type { ChatRoute } from '@/shared/lib/twitch';
 
 class Chat {
@@ -114,6 +121,7 @@ class Chat {
           'aria-label',
           'alt',
           'src',
+          'srcset',
           'title',
         ],
       });
@@ -142,6 +150,9 @@ class Chat {
       }
       const element =
         record.target instanceof Element ? record.target : record.target.parentElement;
+      if (record.attributeName === 'srcset' && !element?.matches(NATIVE_GIF)) {
+        continue;
+      }
       const row = element?.closest<HTMLElement>(ROW);
       const titleChanged = record.attributeName === 'title';
       if (titleChanged && element?.getAttribute('title') === '') {

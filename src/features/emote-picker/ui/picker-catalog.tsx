@@ -31,7 +31,7 @@ function sourceGroups(state: PickerState, scope: EmoteScope, searching: boolean)
     if (setStatus === 'ready' || group.emotes.length) visible.push(group);
   }
   if (!searching && provider && provider !== 'twitch') {
-    const recent = availableRecentEmotes(recentEmotes, provider, catalog.byCode);
+    const recent = availableRecentEmotes(recentEmotes, provider, catalog);
     if (recent.length)
       visible.unshift({ id: `${provider}-recent`, scope: 'recent', emotes: recent });
   }

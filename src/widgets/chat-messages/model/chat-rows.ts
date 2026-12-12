@@ -18,7 +18,7 @@ import type { MessageText } from '../lib/filters';
 import { MessagePreviews } from '@/features/link-previews';
 import { ChatTooltips } from './chat-tooltips';
 import { CopyActions } from './copy-actions';
-import { addGifToggle } from './message-actions';
+import { GifToggles } from './message-actions';
 import { MessageChanges, MessageRenderer } from './message-content';
 
 export const OWNED = '.tcl-owned';
@@ -43,6 +43,8 @@ const behaviorKeys: ReadonlySet<SettingKey> = new Set([
 interface RowState {
   readonly changes: MessageChanges;
   readonly previews: MessagePreviews;
+  gifs?: GifToggles;
+  gifMessage?: Pick<MessageText, 'text' | 'user'>;
   previewMessage?: MessageText;
   snapshot?: MessageText;
 }
@@ -70,7 +72,10 @@ function messageParts(row: HTMLElement, body: HTMLElement | null): HTMLElement[]
   return parts;
 }
 
-function originalBodyText(body: HTMLElement): string {
+function originalBodyText(
+  body: HTMLElement,
+  omittedImages?: ReadonlySet<HTMLImageElement>,
+): string {
   const walker = document.createTreeWalker(body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
       if (!(node instanceof Element)) return NodeFilter.FILTER_ACCEPT;
@@ -83,11 +88,21 @@ function originalBodyText(body: HTMLElement): string {
   });
   let text = '';
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (node instanceof HTMLImageElement) text += node.alt;
-    else if (node instanceof HTMLBRElement) text += '\n';
-    else text += node.textContent ?? '';
+    if (node instanceof HTMLImageElement) {
+      if (!omittedImages?.has(node)) {
+        text += node.alt;
+      }
+    } else if (node instanceof HTMLBRElement) {
+      text += '\n';
+    } else {
+      text += node.textContent ?? '';
+    }
   }
   return text;
+}
+
+function normalizeMessageText(text: string): string {
+  return text.trim().replace(/\u034f/g, '');
 }
 
 function messageInfo(
@@ -102,7 +117,7 @@ function messageInfo(
         .map((part) => (part instanceof HTMLImageElement ? part.alt : (part.textContent ?? '')))
         .join('');
   return {
-    text: text.trim().replace(/\u034f/g, ''),
+    text: normalizeMessageText(text),
     user: row.dataset.aUser ?? author?.dataset.aUser ?? author?.textContent?.trim() ?? '',
     badges: Array.from(row.querySelectorAll<HTMLImageElement>(BADGE_IMAGE), (badge) => badge.alt),
   };
@@ -247,6 +262,7 @@ export class ChatRows {
       this.copyActions?.remove(row);
       this.clearRow(row);
       state.previews.clear();
+      state.gifs?.clear();
       this.rowStates.delete(row);
     }
     this.queue.delete(row);
@@ -290,6 +306,7 @@ export class ChatRows {
       (notice && settings.deletedMode === 'hide') ||
       matchRule(this.hideRules, display, channelLogin)
     ) {
+      state.gifs?.clear();
       row.classList.add('tcl-row-hidden');
       return;
     }
@@ -332,11 +349,33 @@ export class ChatRows {
       renderer.showGiantEmote(body);
     }
     if (body && settings.hideNativeGifs) {
-      for (const image of body.querySelectorAll<HTMLImageElement>(NATIVE_GIF)) {
-        if (!image.closest(OWNED)) addGifToggle(image, changes, this.locale);
-      }
+      this.updateGifs(row, body, state, display.user);
+    } else {
+      state.gifs?.clear();
     }
     if (!settings.showLocalizedNames) showLogin(row, changes);
     if (settings.copyMessages) return display.text;
+  }
+
+  private updateGifs(row: HTMLElement, body: HTMLElement, state: RowState, user: string): void {
+    const images = new Set(
+      [...body.querySelectorAll<HTMLImageElement>(NATIVE_GIF)].filter(
+        (image) => image.closest(ROW) === row && !image.closest(OWNED),
+      ),
+    );
+    if (!images.size) {
+      state.gifs?.clear();
+      return;
+    }
+
+    // GIF descriptions can change independently of the message and its source images.
+    const text = normalizeMessageText(originalBodyText(body, images));
+    const previous = state.gifMessage;
+    if (previous?.text !== text || previous.user !== user) {
+      state.gifs?.clear();
+      state.gifMessage = { text, user };
+    }
+    state.gifs ??= new GifToggles(state.changes, this.locale);
+    state.gifs.update(images);
   }
 }
