@@ -155,13 +155,65 @@ async function exerciseCopyActions(): Promise<void> {
   }
 }
 
+async function exerciseNativeGifs(): Promise<void> {
+  const root = document.createElement('main');
+  const { row, text } = chatRow('GIF');
+  const image = new Image();
+  image.className = 'gifImage';
+  image.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  text.after(image);
+  root.append(row);
+  document.body.append(root);
+  const settings = { ...defaults, hideNativeGifs: true };
+  const rows = new ChatRows(createLocaleStore('en'), () => ({ settings, emotes: new Map() }));
+  rows.mount(root);
+  try {
+    rows.invalidate();
+    await nextFrame();
+    const button = row.querySelector<HTMLButtonElement>('.tcl-native-gif-toggle');
+    expect(button && image.classList.contains('tcl-source-hidden'), 'Collapse a new GIF');
+    button.focus();
+    button.click();
+    rows.invalidate();
+    await nextFrame();
+    expect(!image.classList.contains('tcl-source-hidden'), 'Keep an expanded GIF visible');
+    expect(button.getAttribute('aria-expanded') === 'true', 'Keep the expanded button state');
+    expect(document.activeElement === button, 'Retain focus when refreshing the same GIF');
+
+    image.src += '#other';
+    rows.enqueue(row);
+    await nextFrame();
+    expect(image.classList.contains('tcl-source-hidden'), 'Collapse a new GIF in the same node');
+    const replacement = row.querySelector<HTMLButtonElement>('.tcl-native-gif-toggle');
+    expect(replacement?.getAttribute('aria-expanded') === 'false', 'Reset the replacement button');
+
+    replacement.click();
+    expect(!image.classList.contains('tcl-source-hidden'), 'Allow expanding the replacement GIF');
+    image.srcset = image.src + ' 1x';
+    rows.enqueue(row);
+    await nextFrame();
+    expect(image.classList.contains('tcl-source-hidden'), 'Collapse a replacement GIF source set');
+
+    settings.hideNativeGifs = false;
+    rows.updateSettings({ hideNativeGifs: false });
+    await nextFrame();
+    expect(!image.classList.contains('tcl-source-hidden'), 'Restore native GIF visibility');
+    expect(!row.querySelector('.tcl-native-gif-toggle'), 'Remove disabled GIF controls');
+  } finally {
+    rows.mount(undefined);
+    root.remove();
+  }
+}
+
 const result = document.querySelector<HTMLOutputElement>('#result')!;
-void exerciseCopyActions().then(
-  () => {
-    result.dataset.status = 'passed';
-  },
-  (error: unknown) => {
-    result.dataset.status = 'failed';
-    result.textContent = String(error);
-  },
-);
+void exerciseCopyActions()
+  .then(exerciseNativeGifs)
+  .then(
+    () => {
+      result.dataset.status = 'passed';
+    },
+    (error: unknown) => {
+      result.dataset.status = 'failed';
+      result.textContent = String(error);
+    },
+  );

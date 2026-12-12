@@ -1,23 +1,70 @@
 import { createRoot } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import type { LocaleStore } from '@/shared/i18n';
 import { I18nProvider } from '@/shared/ui/i18n';
 import { GifToggle } from '../ui/gif-toggle';
 import type { MessageChanges } from './message-content';
 
-export function addGifToggle(
-  image: HTMLImageElement,
-  changes: MessageChanges,
-  locale: LocaleStore,
-): void {
-  const host = document.createElement('span');
-  const root = createRoot(host);
-  const onToggle = (expanded: boolean) => changes.setHidden(image, !expanded);
-  changes.onClear(() => root.unmount());
-  root.render(
-    <I18nProvider store={locale}>
-      <GifToggle description={image.alt} onToggle={onToggle} />
-    </I18nProvider>,
-  );
-  changes.setHidden(image, true);
-  changes.insertAfter(image.closest('a, button') ?? image, host);
+interface GifAction {
+  host: HTMLElement;
+  root: Root;
+  src: string;
+  srcset: string;
+  expanded: boolean;
+}
+
+export class GifToggles {
+  private readonly actions = new Map<HTMLImageElement, GifAction>();
+
+  constructor(
+    private readonly changes: MessageChanges,
+    private readonly locale: LocaleStore,
+  ) {}
+
+  update(images: ReadonlySet<HTMLImageElement>): void {
+    for (const [image, action] of this.actions) {
+      if (!images.has(image)) {
+        action.root.unmount();
+        action.host.remove();
+        this.actions.delete(image);
+      }
+    }
+
+    for (const image of images) {
+      let action = this.actions.get(image);
+      const { src, srcset } = image;
+      if (!action) {
+        const host = document.createElement('span');
+        host.className = 'tcl-owned';
+        action = { host, root: createRoot(host), src, srcset, expanded: false };
+        this.actions.set(image, action);
+      } else if (action.src !== src || action.srcset !== srcset) {
+        action.src = src;
+        action.srcset = srcset;
+        action.expanded = false;
+      }
+      const anchor = image.closest('a, button') ?? image;
+      if (anchor.nextSibling !== action.host) {
+        anchor.after(action.host);
+      }
+      this.render(image, action);
+    }
+  }
+
+  clear(): void {
+    this.update(new Set());
+  }
+
+  private render(image: HTMLImageElement, action: GifAction): void {
+    const onToggle = () => {
+      action.expanded = !action.expanded;
+      this.render(image, action);
+    };
+    this.changes.setHidden(image, !action.expanded);
+    action.root.render(
+      <I18nProvider store={this.locale}>
+        <GifToggle description={image.alt} expanded={action.expanded} onToggle={onToggle} />
+      </I18nProvider>,
+    );
+  }
 }

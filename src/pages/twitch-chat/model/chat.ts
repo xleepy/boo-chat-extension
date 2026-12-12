@@ -117,6 +117,7 @@ class Chat {
           'aria-label',
           'alt',
           'src',
+          'srcset',
           'title',
         ],
       });

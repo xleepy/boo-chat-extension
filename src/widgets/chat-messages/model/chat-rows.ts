@@ -18,7 +18,7 @@ import type { MessageText } from '../lib/filters';
 import { MessagePreviews } from '@/features/link-previews';
 import { ChatTooltips } from './chat-tooltips';
 import { CopyActions } from './copy-actions';
-import { addGifToggle } from './message-actions';
+import { GifToggles } from './message-actions';
 import { MessageChanges, MessageRenderer } from './message-content';
 
 export const OWNED = '.tcl-owned';
@@ -43,6 +43,7 @@ const behaviorKeys: ReadonlySet<SettingKey> = new Set([
 interface RowState {
   readonly changes: MessageChanges;
   readonly previews: MessagePreviews;
+  gifs?: GifToggles;
   previewMessage?: MessageText;
   snapshot?: MessageText;
 }
@@ -247,6 +248,7 @@ export class ChatRows {
       this.copyActions?.remove(row);
       this.clearRow(row);
       state.previews.clear();
+      state.gifs?.clear();
       this.rowStates.delete(row);
     }
     this.queue.delete(row);
@@ -284,6 +286,7 @@ export class ChatRows {
     const display = showDeleted && saved && !message.text ? saved : message;
     if (state.previewMessage?.text !== display.text || state.previewMessage.user !== display.user) {
       previews.clear();
+      state.gifs?.clear();
       state.previewMessage = display;
     }
 
@@ -291,6 +294,7 @@ export class ChatRows {
       (notice && settings.deletedMode === 'hide') ||
       matchRule(this.hideRules, display, channelLogin)
     ) {
+      state.gifs?.clear();
       row.classList.add('tcl-row-hidden');
       return;
     }
@@ -333,9 +337,16 @@ export class ChatRows {
       renderer.showGiantEmote(body);
     }
     if (body && settings.hideNativeGifs) {
-      for (const image of body.querySelectorAll<HTMLImageElement>(NATIVE_GIF)) {
-        if (!image.closest(OWNED)) addGifToggle(image, changes, this.locale);
+      const images = body.querySelectorAll<HTMLImageElement>(NATIVE_GIF);
+      if (images.length || state.gifs) {
+        const native = [...images].filter(
+          (image) => image.closest(ROW) === row && !image.closest(OWNED),
+        );
+        state.gifs ??= new GifToggles(changes, this.locale);
+        state.gifs.update(new Set(native));
       }
+    } else {
+      state.gifs?.clear();
     }
     if (!settings.showLocalizedNames) showLogin(row, changes);
     if (settings.copyMessages) return display.text;
