@@ -81,18 +81,25 @@ function checkRecentEmotes(sample: Emote): void {
   equal(catalog.byCode.get(saved.code), winner, 'Keep the channel winner for chat and suggestions');
   equal(
     availableRecentEmotes(history, 'sevenTV', catalog)[0],
-    saved,
-    'Prefer the saved alias even when a different provider wins its code',
+    alias,
+    'Use an insertable alias when the saved code resolves to a different provider',
   );
 
   sets.sevenTV.global.emotes = [{ ...saved, id: 'b'.repeat(24) }];
   const renamed = createEmoteCatalog('fixture_channel', sets, settings);
-  expect(!sameEmoteCatalog(catalog, renamed), 'Detect a change to a shadowed emote');
+  expect(sameEmoteCatalog(catalog, renamed), 'Ignore changes to shadowed codes');
+
+  sets.betterTTV.channel.emotes = [];
+  sets.sevenTV.global.emotes = [saved];
+  const unshadowed = createEmoteCatalog('fixture_channel', sets, settings);
+  expect(!sameEmoteCatalog(catalog, unshadowed), 'Detect a new winner for the saved code');
   equal(
-    availableRecentEmotes(history, 'sevenTV', renamed)[0],
-    alias,
-    'Use a current alias when the saved code now belongs to a different emote',
+    availableRecentEmotes(history, 'sevenTV', unshadowed)[0],
+    saved,
+    'Prefer the saved alias when its code is available',
   );
+
+  sets.betterTTV.channel.emotes = [winner];
   sets.sevenTV.channel.emotes = [{ ...alias, listed: false }];
   const filtered = createEmoteCatalog('fixture_channel', sets, settings);
   equal(
@@ -151,14 +158,13 @@ async function exercisePicker(): Promise<void> {
         provider: 'sevenTV',
         scope: 'channel',
         channelLogin: 'fixture_channel',
-        members: emotes,
         emotes,
       },
     ],
   };
   const emptyCatalog: EmoteCatalog = {
     byCode: new Map(),
-    groups: catalog.groups.map((group) => ({ ...group, members: [], emotes: [] })),
+    groups: catalog.groups.map((group) => ({ ...group, emotes: [] })),
   };
   function snapshot(catalog: EmoteCatalog, channel: EmoteSetStatus): EmoteCatalogSnapshot {
     return {

@@ -65,24 +65,16 @@ function resolveRecentEmote(
     return current;
   }
 
-  // The saved alias may still exist behind a different emote with the same code.
-  // If it was renamed, prefer the first current alias in channel-before-global order.
-  let fallback: Emote | undefined;
+  // Find an insertable alias in channel-before-global order.
   for (const group of catalog.groups) {
     if (group.provider !== provider) {
       continue;
     }
-    for (const emote of group.members) {
-      if (emote.id !== entry.id) {
-        continue;
-      }
-      if (emote.code === entry.code) {
-        return emote;
-      }
-      fallback ??= emote;
+    const alias = group.emotes.find((emote) => emote.id === entry.id);
+    if (alias) {
+      return alias;
     }
   }
-  return fallback;
 }
 
 export function availableRecentEmotes(

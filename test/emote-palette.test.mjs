@@ -322,12 +322,62 @@ async function checkAnimationPlayback({ send, evaluate }) {
   }
 }
 
-async function checkRecentEmoteHistory({ send, evaluate }) {
+async function waitForRecentEmotes(evaluate) {
   const deadline = Date.now() + 4_000;
   while (!(await evaluate('Boolean(globalThis.recentEmotesFixture)'))) {
     assert.ok(Date.now() < deadline, 'Chrome did not mount the recent emotes fixture.');
     await delay(20);
   }
+}
+
+async function clickRecentEmoteTarget({ send, evaluate }, target, button = 'left') {
+  const point = await evaluate(`(() => {
+    const { x, y, width, height } = ${target}.getBoundingClientRect();
+    return { x: x + width / 2, y: y + height / 2 };
+  })()`);
+  const event = { ...point, button, clickCount: 1 };
+  await send('Input.dispatchMouseEvent', { ...event, type: 'mousePressed' });
+  await send('Input.dispatchMouseEvent', { ...event, type: 'mouseReleased' });
+}
+
+async function checkRecentCollision(input) {
+  const { evaluate } = input;
+  await waitForRecentEmotes(evaluate);
+  await evaluate('recentEmotesFixture.reset()');
+  const { alias, winner, resolvedSavedCode } = await evaluate(`(() => {
+    const { alias, winner, resolveCode } = recentEmotesFixture;
+    return { alias, winner, resolvedSavedCode: resolveCode(winner.code) };
+  })()`);
+  assert.deepEqual(resolvedSavedCode, winner, 'The channel emote still wins the shared code');
+
+  await clickRecentEmoteTarget(
+    input,
+    'document.querySelector("[data-a-target=emote-picker-button]")',
+  );
+  const selector = '[data-group="sevenTV-recent"] button.emote';
+  const tiles = `document.getElementById('tcl-emote-menu').shadowRoot.querySelectorAll(${JSON.stringify(selector)})`;
+  assert.deepEqual(
+    await evaluate(`Array.from(${tiles}, (button) => ({
+      code: button.getAttribute('aria-label'),
+      image: button.querySelector('img').src,
+    }))`),
+    [{ code: alias.code, image: alias.image }],
+    'Recent emotes show the insertable alias and omit the emote without one',
+  );
+
+  await clickRecentEmoteTarget(input, `${tiles}[0]`);
+  const { draft, history } = await evaluate('recentEmotesFixture.read()');
+  assert.equal(draft, `${alias.code} `, 'The trusted recent click inserts the available code');
+  assert.deepEqual(history, [{ provider: alias.provider, id: alias.id, code: alias.code }]);
+  assert.deepEqual(
+    await evaluate('recentEmotesFixture.resolveCode(recentEmotesFixture.read().draft.trim())'),
+    alias,
+    'The inserted code resolves to the same emote shown in the picker',
+  );
+}
+
+async function checkRecentEmoteHistory({ send, evaluate }) {
+  await waitForRecentEmotes(evaluate);
   const emote = await evaluate('recentEmotesFixture.identity');
 
   async function expectSelection({ name, query, scripted, trusted }) {
@@ -390,15 +440,7 @@ async function checkRecentEmoteHistory({ send, evaluate }) {
         evaluate(`${target}.dispatchEvent(new MouseEvent('${mouse.event}', {
         bubbles: true, cancelable: true,
       }))`),
-      async trusted() {
-        const point = await evaluate(`(() => {
-          const { x, y, width, height } = ${target}.getBoundingClientRect();
-          return { x: x + width / 2, y: y + height / 2 };
-        })()`);
-        const event = { ...point, button: mouse.button, clickCount: 1 };
-        await send('Input.dispatchMouseEvent', { ...event, type: 'mousePressed' });
-        await send('Input.dispatchMouseEvent', { ...event, type: 'mouseReleased' });
-      },
+      trusted: () => clickRecentEmoteTarget({ send, evaluate }, target, mouse.button),
     });
   }
 }
@@ -452,6 +494,11 @@ testInBrowser(
   'emote-suggestions.fixture.ts',
 );
 testInBrowser(
+  'recent emotes insert the available alias when a saved code collides',
+  'recent-emotes.fixture.ts',
+  (launch) => withChromeInput(launch, checkRecentCollision),
+);
+testInBrowser(
   'recent emotes are recorded only for trusted keyboard and mouse selections',
   'recent-emotes.fixture.ts',
   (launch) => withChromeInput(launch, checkRecentEmoteHistory),
@@ -468,6 +515,18 @@ testInBrowser(
 testInBrowser(
   'locale updates reach separate React roots and keep the options page independent',
   'i18n.fixture.ts',
+);
+testInBrowser(
+  'regular emote srcset updates preserve focus on the image preview button',
+  'chat-image-mutations.fixture.ts',
+  (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
+  { pathname: '/emote-srcset-focus' },
+);
+testInBrowser(
+  'native GIF description updates preserve expansion and focus',
+  'chat-image-mutations.fixture.ts',
+  (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
+  { pathname: '/gif-description' },
 );
 testInBrowser(
   'copy actions survive chat edits, follow the locale, and report clipboard outcomes',

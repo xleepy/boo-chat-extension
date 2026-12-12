@@ -6,8 +6,7 @@ export interface EmoteGroup {
   provider: EmoteProvider;
   scope: EmoteScope;
   channelLogin?: string;
-  // Members include aliases shadowed by a higher-priority provider or scope.
-  members: readonly Emote[];
+  // Each code resolves to this emote in the catalog.
   emotes: readonly Emote[];
 }
 
@@ -43,15 +42,13 @@ export function createEmoteCatalog(
   // Channel aliases take priority over globals, with 7TV first within each scope.
   for (const scope of emoteScopes) {
     for (const provider of emoteProviders) {
-      if (!settings[provider]) continue;
-
-      let members = sets[provider][scope].emotes;
-      if (!settings.unlistedEmotes) {
-        members = members.filter((emote) => emote.listed);
+      if (!settings[provider]) {
+        continue;
       }
+
       const available: Emote[] = [];
-      for (const emote of members) {
-        if (byCode.has(emote.code)) {
+      for (const emote of sets[provider][scope].emotes) {
+        if ((!settings.unlistedEmotes && !emote.listed) || byCode.has(emote.code)) {
           continue;
         }
         byCode.set(emote.code, emote);
@@ -62,7 +59,6 @@ export function createEmoteCatalog(
         provider,
         scope,
         channelLogin: scope === 'channel' ? channelLogin : undefined,
-        members,
         emotes: available,
       });
     }
@@ -90,8 +86,8 @@ export function sameEmoteCatalog(previous: EmoteCatalog, next: EmoteCatalog): bo
     return (
       group.id === other.id &&
       group.channelLogin === other.channelLogin &&
-      group.members.length === other.members.length &&
-      group.members.every((emote, emoteIndex) => sameEmote(emote, other.members[emoteIndex]))
+      group.emotes.length === other.emotes.length &&
+      group.emotes.every((emote, emoteIndex) => sameEmote(emote, other.emotes[emoteIndex]))
     );
   });
 }
