@@ -70,15 +70,9 @@ function requestPreviewAccess(value: unknown): Promise<boolean> | undefined {
   if (!target) {
     return;
   }
-  const site = target.url.origin;
-  const pending = pendingPreviewAccess.get(site);
-  if (pending) {
-    return pending;
-  }
-
-  const request = grantPreviewAccess(target).finally(() => pendingPreviewAccess.delete(site));
-  pendingPreviewAccess.set(site, request);
-  return request;
+  return pendingPreviewAccess.getOrInsertComputed(target.url.origin, (site) =>
+    grantPreviewAccess(target).finally(() => pendingPreviewAccess.delete(site)),
+  );
 }
 
 function forgetPreviewAccess({ url, permission }: BackgroundPreviewTarget): Promise<void> {

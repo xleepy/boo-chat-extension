@@ -28,9 +28,7 @@ function visibleNativeOptions(scope: HTMLElement): HTMLElement[] {
   try {
     return [...options].filter(
       (option) =>
-        !option.closest('[hidden]') &&
-        getComputedStyle(option).visibility === 'visible' &&
-        option.getClientRects().length > 0,
+        !option.closest('[hidden]') && option.checkVisibility({ visibilityProperty: true }),
     );
   } finally {
     if (suppressed) {

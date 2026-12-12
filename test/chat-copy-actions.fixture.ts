@@ -125,6 +125,18 @@ async function exerciseCopyActions(): Promise<void> {
     rows.updateSettings({ hideRules: '!edited message' });
     await nextFrame();
     expect(!first.row.querySelector('.tcl-copy'), 'Hide the copy action for a filtered message');
+    first.text.data = 'Learn C++ today';
+    second.text.data = 'C++17 www.example.test https://user@example.test https://bad.test:bad';
+    rows.updateSettings({ hideRules: 'C++' });
+    await nextFrame();
+    expect(!first.row.querySelector('.tcl-copy'), 'Match punctuation in literal text filters');
+    expect(fallback.isConnected, 'Keep a longer word containing the filtered pattern');
+    const links = second.row.querySelectorAll<HTMLAnchorElement>('.tcl-chat-link');
+    expect(
+      links.length === 1 && links[0].href === 'https://www.example.test/',
+      'Link bare www addresses while keeping malformed and credentialed URLs as text',
+    );
+
     second.row.remove();
     rows.releaseRemoved(second.row);
     expect(

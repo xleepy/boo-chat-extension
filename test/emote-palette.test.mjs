@@ -264,28 +264,98 @@ async function checkTooltipKeyboard({ send, evaluate }) {
   assert.fail('Enter on the source link should open the emote page in another tab');
 }
 
+async function waitForFixtureAction(evaluate, dataKey, step) {
+  const deadline = Date.now() + 4_000;
+  while (Date.now() < deadline) {
+    const { status, message, action } = await evaluate(`(() => {
+      const output = document.getElementById('result');
+      return {
+        status: output?.dataset.status,
+        message: output?.textContent,
+        action: output?.dataset[${JSON.stringify(dataKey)}],
+      };
+    })()`);
+    assert.notEqual(status, 'failed', message);
+    if (action === step) {
+      return;
+    }
+    await delay(20);
+  }
+  assert.fail('The browser did not reach ' + step);
+}
+
+async function checkSettingsDialog({ send, evaluate }) {
+  await send('Emulation.setDeviceMetricsOverride', {
+    width: 1250,
+    height: 850,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+
+  const backdrop = { x: 14, y: 14 };
+  async function editForDismissal(dismiss) {
+    await waitForFixtureAction(evaluate, 'dismiss', dismiss);
+    await send('Input.insertText', { text: dismiss });
+  }
+  async function pressEscape() {
+    const escape = { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 };
+    await send('Input.dispatchKeyEvent', { ...escape, type: 'rawKeyDown' });
+    await send('Input.dispatchKeyEvent', { ...escape, type: 'keyUp' });
+  }
+  async function clickBackdrop(button) {
+    const click = { ...backdrop, button, clickCount: 1 };
+    await send('Input.dispatchMouseEvent', { ...click, type: 'mousePressed' });
+    await send('Input.dispatchMouseEvent', { ...click, type: 'mouseReleased' });
+  }
+  async function tapBackdrop() {
+    await send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ ...backdrop, radiusX: 2, radiusY: 2 }],
+    });
+    await delay(60);
+    await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
+
+  await editForDismissal('escape');
+  await pressEscape();
+
+  await editForDismissal('backdrop');
+  await clickBackdrop('left');
+
+  await editForDismissal('right-click-then-escape');
+  await clickBackdrop('right');
+  assert.equal(
+    await evaluate('chatSettingsFixture.isDialogOpen()'),
+    true,
+    'Right-clicking the backdrop keeps settings open',
+  );
+  await pressEscape();
+
+  await editForDismissal('touch');
+  await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+  await tapBackdrop();
+  await checkRenderedFixtureOutput({ evaluate });
+
+  // Allow the click synthesized from the tap to reach its target.
+  await delay(350);
+  assert.equal(
+    await evaluate("document.getElementById('result').dataset.backgroundClicks"),
+    '0',
+    'The tap that closes settings leaves the page button untouched',
+  );
+  assert.equal(
+    await evaluate(`document.elementFromPoint(${backdrop.x}, ${backdrop.y})?.id`),
+    'settings-background-button',
+  );
+  await tapBackdrop();
+  await waitForFixtureAction(evaluate, 'backgroundClicks', '1');
+}
+
 async function confirmFixtureActions({ send, evaluate }, { dataKey, steps }) {
   const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
   for (const step of steps) {
-    const deadline = Date.now() + 4_000;
-    let confirmation;
-    while (Date.now() < deadline) {
-      const { status, message, action } = await evaluate(`(() => {
-        const output = document.getElementById('result');
-        return {
-          status: output?.dataset.status,
-          message: output?.textContent,
-          action: output?.dataset[${JSON.stringify(dataKey)}],
-        };
-      })()`);
-      assert.notEqual(status, 'failed', message);
-      confirmation = action;
-      if (confirmation === step) {
-        break;
-      }
-      await delay(20);
-    }
-    assert.equal(confirmation, step, 'The browser should reach the expected confirmation.');
+    await waitForFixtureAction(evaluate, dataKey, step);
     await send('Input.dispatchKeyEvent', {
       ...enter,
       type: 'keyDown',
@@ -463,7 +533,7 @@ testInBrowser(
 testInBrowser(
   'the Boo settings button remounts and the dialog keeps keys away from Twitch shortcuts',
   'chat-settings.fixture.ts',
-  (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
+  (launch) => withChromeInput(launch, checkSettingsDialog),
 );
 testInBrowser(
   'locale updates reach separate React roots and keep the options page independent',

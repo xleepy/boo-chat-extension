@@ -24,15 +24,16 @@ export function readRules(input: string): FilterRule[] {
     const type = kind === '@' ? 'user' : kind === '#' ? 'badge' : kind === '!' ? 'exact' : 'text';
     const pattern = text.replace(/^[@#=!]/, '').trim();
     if (!pattern) continue;
-    const escaped = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    let word: RegExp | undefined;
+    if (type === 'text') {
+      const escaped = RegExp.escape(pattern);
+      word = new RegExp('(?<![\\p{L}\\p{N}_])' + escaped + '(?![\\p{L}\\p{N}_])', 'u');
+    }
 
     rules.push({
       type,
       pattern,
-      word:
-        type === 'text'
-          ? new RegExp('(?<![\\p{L}\\p{N}_])' + escaped + '(?![\\p{L}\\p{N}_])', 'u')
-          : undefined,
+      word,
       channels: scope ? new Set(scope[1].split(',').map((name) => name.trim())) : undefined,
       color: color?.[1],
     });

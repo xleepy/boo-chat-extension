@@ -35,7 +35,8 @@ export function openSettingsDialog(opener: HTMLElement, locale: LocaleStore): vo
   const dialog = document.createElement('dialog');
   dialog.setAttribute('aria-labelledby', 'settings-title');
   dialog.addEventListener('cancel', onCancel, { signal: lifetime.signal });
-  dialog.addEventListener('click', onClick, { signal: lifetime.signal });
+  // Chrome 148 can close a light-dismiss dialog before dispatching a tap's click.
+  dialog.addEventListener('click', onBackdropClick, { signal: lifetime.signal });
   dialog.addEventListener('close', onClose, { signal: lifetime.signal });
   shadow.append(dialog);
 
@@ -49,16 +50,19 @@ export function openSettingsDialog(opener: HTMLElement, locale: LocaleStore): vo
     dismiss();
   }
 
-  function onClick(event: MouseEvent): void {
-    if (event.target !== dialog) return;
+  function onBackdropClick(event: MouseEvent): void {
+    if (event.target !== dialog) {
+      return;
+    }
     const bounds = dialog.getBoundingClientRect();
-    if (
+    const isOutsideDialog =
       event.clientX < bounds.left ||
       event.clientX > bounds.right ||
       event.clientY < bounds.top ||
-      event.clientY > bounds.bottom
-    )
+      event.clientY > bounds.bottom;
+    if (isOutsideDialog) {
       dismiss();
+    }
   }
 
   function cleanup(): void {

@@ -45,14 +45,23 @@ function catalogPages(
 ): PickerPage[] {
   const pages: PickerPage[] = [];
   for (const group of groups) {
+    const limit = limits.get(group.id) ?? GROUP_PAGE_SIZE;
     let { emotes } = group;
     if (needle) {
-      emotes = emotes.filter((emote) => emote.code.toLowerCase().includes(needle));
-      if (!emotes.length) continue;
+      // One extra match tells us whether to offer another page.
+      emotes = emotes
+        .values()
+        .filter((emote) => emote.code.toLowerCase().includes(needle))
+        .take(limit + 1)
+        .toArray();
+      if (!emotes.length) {
+        continue;
+      }
     }
-    const limit = limits.get(group.id) ?? GROUP_PAGE_SIZE;
     let nextOffset: number | undefined;
-    if (emotes.length > limit) nextOffset = limit;
+    if (emotes.length > limit) {
+      nextOffset = limit;
+    }
     pages.push({ ...group, emotes: emotes.slice(0, limit), nextOffset });
   }
   return pages;

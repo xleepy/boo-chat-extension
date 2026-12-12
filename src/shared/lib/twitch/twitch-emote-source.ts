@@ -13,9 +13,10 @@ function delay(ms: number): Promise<void> {
 }
 
 export function visibleTwitchPicker(root: HTMLElement): Element | undefined {
-  return [...root.querySelectorAll(TWITCH_PICKER)].find(
-    (picker) => picker.getClientRects().length && getComputedStyle(picker).visibility === 'visible',
-  );
+  return root
+    .querySelectorAll(TWITCH_PICKER)
+    .values()
+    .find((picker) => picker.checkVisibility({ visibilityProperty: true }));
 }
 
 export async function loadTwitchEmoteSets(

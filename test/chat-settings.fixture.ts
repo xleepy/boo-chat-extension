@@ -26,9 +26,10 @@ function openDialogAndGetShadow(openDialog: () => void): ShadowRoot {
   return shadow;
 }
 
-async function exerciseDialogKeyboard(
+async function exerciseDialogDismissal(
   opener: HTMLButtonElement,
   openDialog: () => void,
+  dismiss: 'escape' | 'backdrop' | 'right-click-then-escape' | 'touch',
 ): Promise<void> {
   const keyEvents = ['keydown', 'keypress', 'keyup'];
   const keyEvent = (type: string, key: string) =>
@@ -57,6 +58,7 @@ async function exerciseDialogKeyboard(
     await waitFor(() => highlightRules()?.disabled === false, 'Expected the highlight rules field');
     const field = highlightRules()!;
     field.focus();
+    field.select();
     if (shadow.activeElement !== field) {
       throw new Error('Expected the highlight rules field to receive focus');
     }
@@ -69,8 +71,24 @@ async function exerciseDialogKeyboard(
     const closeEvent = new Promise<Event>((resolve) => {
       dialog.addEventListener('close', resolve, { once: true, signal: lifetime.signal });
     });
-    dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+    let blurredBeforeClose = false;
+    field.addEventListener(
+      'blur',
+      () => {
+        blurredBeforeClose = dialog.open;
+      },
+      { once: true },
+    );
+    if (dismiss === 'right-click-then-escape') {
+      Object.assign(globalThis, {
+        chatSettingsFixture: { isDialogOpen: () => dialog.open },
+      });
+    }
+    result.dataset.dismiss = dismiss;
     const closed = await closeEvent;
+    if (!blurredBeforeClose) {
+      throw new Error('Expected the edited field to lose focus before closing on ' + dismiss);
+    }
     if (!closed.isTrusted || dialog.isConnected) {
       throw new Error('Expected Chrome to close and unmount the settings dialog');
     }
@@ -87,16 +105,24 @@ async function exerciseDialogKeyboard(
 }
 
 async function exerciseChatSettings(): Promise<void> {
+  const saved = { highlightRules: '' };
   Object.assign(globalThis, {
     chrome: {
       runtime: {
         getManifest: () => ({ name: 'Boo Chat Extension' }),
         getURL: () =>
           'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7',
+        sendMessage: async (message: { type: string; settings: typeof saved }) => {
+          if (message.type !== 'save-settings') {
+            throw new Error('Unexpected message ' + message.type);
+          }
+          Object.assign(saved, message.settings);
+          return { ok: true };
+        },
       },
       storage: {
         local: {
-          get: async () => ({}),
+          get: async () => ({ ...saved }),
           onChanged: { addListener() {}, removeListener() {} },
         },
       },
@@ -114,7 +140,24 @@ async function exerciseChatSettings(): Promise<void> {
   const content = document.createElement('div');
   content.className = 'chat-settings__content';
   popup.append(content);
-  document.body.append(opener, popup);
+  const backgroundButton = document.createElement('button');
+  backgroundButton.id = 'settings-background-button';
+  backgroundButton.textContent = 'Page action';
+  Object.assign(backgroundButton.style, {
+    position: 'fixed',
+    inset: '0 auto auto 0',
+    width: '100px',
+    height: '80px',
+  });
+  let backgroundClicks = 0;
+  result.dataset.backgroundClicks = '0';
+  backgroundButton.addEventListener('click', (event) => {
+    if (event.isTrusted) {
+      backgroundClicks += 1;
+      result.dataset.backgroundClicks = String(backgroundClicks);
+    }
+  });
+  document.body.append(opener, popup, backgroundButton);
 
   try {
     const hasButton = () => content.querySelector('.tcl-chat-options') !== null;
@@ -133,14 +176,19 @@ async function exerciseChatSettings(): Promise<void> {
     if (!booButton) {
       throw new Error('Expected the Boo settings button');
     }
-    // Chrome restores focus to the element that was focused before showModal().
-    booButton.focus();
-    if (document.activeElement !== booButton) {
-      throw new Error(
-        'Expected the Boo settings button to receive focus before opening the dialog',
-      );
+    for (const dismiss of ['escape', 'backdrop', 'right-click-then-escape', 'touch'] as const) {
+      // Chrome restores focus to the element that was focused before showModal().
+      booButton.focus();
+      if (document.activeElement !== booButton) {
+        throw new Error(
+          'Expected the Boo settings button to receive focus before opening the dialog',
+        );
+      }
+      await exerciseDialogDismissal(opener, () => openSettingsDialog(opener, locale), dismiss);
+      if (saved.highlightRules !== dismiss) {
+        throw new Error('Expected the last filter edit to be saved on ' + dismiss);
+      }
     }
-    await exerciseDialogKeyboard(opener, () => openSettingsDialog(opener, locale));
   } finally {
     opener.remove();
     popup.remove();
