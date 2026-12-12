@@ -26,9 +26,10 @@ function openDialogAndGetShadow(openDialog: () => void): ShadowRoot {
   return shadow;
 }
 
-async function exerciseDialogKeyboard(
+async function exerciseDialogDismissal(
   opener: HTMLButtonElement,
   openDialog: () => void,
+  dismiss: 'escape' | 'backdrop',
 ): Promise<void> {
   const keyEvents = ['keydown', 'keypress', 'keyup'];
   const keyEvent = (type: string, key: string) =>
@@ -46,9 +47,6 @@ async function exerciseDialogKeyboard(
     if (!dialog?.open || !chat) {
       throw new Error('Expected the settings dialog to open');
     }
-    if (dialog.closedBy !== 'any') {
-      throw new Error('Expected native backdrop dismissal to be enabled');
-    }
     chat.click();
     chat.focus();
     chat.dispatchEvent(keyEvent('keydown', 'ArrowRight'));
@@ -60,6 +58,7 @@ async function exerciseDialogKeyboard(
     await waitFor(() => highlightRules()?.disabled === false, 'Expected the highlight rules field');
     const field = highlightRules()!;
     field.focus();
+    field.select();
     if (shadow.activeElement !== field) {
       throw new Error('Expected the highlight rules field to receive focus');
     }
@@ -80,11 +79,11 @@ async function exerciseDialogKeyboard(
       },
       { once: true },
     );
-    dialog.requestClose();
-    if (!blurredBeforeClose) {
-      throw new Error('Expected the active field to commit before the dialog closes');
-    }
+    result.dataset.dismiss = dismiss;
     const closed = await closeEvent;
+    if (!blurredBeforeClose) {
+      throw new Error('Expected the edited field to lose focus before closing on ' + dismiss);
+    }
     if (!closed.isTrusted || dialog.isConnected) {
       throw new Error('Expected Chrome to close and unmount the settings dialog');
     }
@@ -101,16 +100,24 @@ async function exerciseDialogKeyboard(
 }
 
 async function exerciseChatSettings(): Promise<void> {
+  const saved = { highlightRules: '' };
   Object.assign(globalThis, {
     chrome: {
       runtime: {
         getManifest: () => ({ name: 'Boo Chat Extension' }),
         getURL: () =>
           'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7',
+        sendMessage: async (message: { type: string; settings: typeof saved }) => {
+          if (message.type !== 'save-settings') {
+            throw new Error('Unexpected message ' + message.type);
+          }
+          Object.assign(saved, message.settings);
+          return { ok: true };
+        },
       },
       storage: {
         local: {
-          get: async () => ({}),
+          get: async () => ({ ...saved }),
           onChanged: { addListener() {}, removeListener() {} },
         },
       },
@@ -147,14 +154,19 @@ async function exerciseChatSettings(): Promise<void> {
     if (!booButton) {
       throw new Error('Expected the Boo settings button');
     }
-    // Chrome restores focus to the element that was focused before showModal().
-    booButton.focus();
-    if (document.activeElement !== booButton) {
-      throw new Error(
-        'Expected the Boo settings button to receive focus before opening the dialog',
-      );
+    for (const dismiss of ['escape', 'backdrop'] as const) {
+      // Chrome restores focus to the element that was focused before showModal().
+      booButton.focus();
+      if (document.activeElement !== booButton) {
+        throw new Error(
+          'Expected the Boo settings button to receive focus before opening the dialog',
+        );
+      }
+      await exerciseDialogDismissal(opener, () => openSettingsDialog(opener, locale), dismiss);
+      if (saved.highlightRules !== dismiss) {
+        throw new Error('Expected the last filter edit to be saved on ' + dismiss);
+      }
     }
-    await exerciseDialogKeyboard(opener, () => openSettingsDialog(opener, locale));
   } finally {
     opener.remove();
     popup.remove();
