@@ -5,7 +5,7 @@ import {
   runPreviewTask,
 } from '@/entities/preview-image';
 import { watchPreviewSites } from '@/entities/preview-site';
-import type { PreviewSitePurpose } from '@/entities/preview-site';
+import type { PreviewSites } from '@/entities/preview-site';
 import { defaults } from '@/entities/settings';
 import type { Settings } from '@/entities/settings';
 import { MessagePreviews } from '@/features/link-previews';
@@ -216,7 +216,7 @@ async function checkPinnedLinks(): Promise<void> {
   };
   await withChat({ fetch: serveJpegHeaders }, async ({ root, rows }) => {
     root.append(pinnedRow, pinnedCard, chatRow);
-    rows.updatePreviewSites('headers', new Set(['https://example.test']));
+    rows.updatePreviewSites({ headers: new Set(['https://example.test']) });
     rows.invalidate();
     await waitFor(
       () => chatRow.querySelectorAll('[data-tcl-action="once"]').length === urls.length,
@@ -246,7 +246,7 @@ function fixtureEvent<Args extends unknown[]>() {
     addListener: (listener: (...args: Args) => void) => listeners.add(listener),
     removeListener: (listener: (...args: Args) => void) => listeners.delete(listener),
     emit(...args: Args) {
-      for (const listener of listeners) {
+      for (const listener of [...listeners]) {
         listener(...args);
       }
     },
@@ -299,6 +299,76 @@ function previewPorts(name: string, sender: chrome.runtime.MessageSender) {
   return { worker, content };
 }
 
+async function checkSiteUpdates(): Promise<void> {
+  const origin = 'https://updates.example.test';
+  const onChanged = fixtureEvent<[Record<string, chrome.storage.StorageChange>]>();
+  const initial = Promise.withResolvers<Record<string, unknown>>();
+  const reads: string[][] = [];
+  const local = {
+    onChanged,
+    get(keys: string[]) {
+      reads.push(keys);
+      return initial.promise;
+    },
+  };
+  Object.assign(globalThis, { chrome: { storage: { local } } });
+  const updates: Partial<PreviewSites>[] = [];
+  const stop = watchPreviewSites((patch) => updates.push(patch));
+  expect(reads.length === 1 && reads[0].length === 4, 'Read all four preview lists once');
+  const cancel = watchPreviewSites((patch) => updates.push(patch));
+  cancel();
+  onChanged.emit({ previewSites: { oldValue: [origin] } });
+  onChanged.emit({ previewHeaderSites: { newValue: [origin] } });
+  initial.resolve({ previewSites: [origin], linkCheckSites: [origin] });
+  await initial.promise;
+  const [snapshot] = updates;
+  expect(
+    snapshot.image?.size === 0 &&
+      snapshot.headers?.has(origin) &&
+      snapshot.link?.has(origin) &&
+      snapshot.background?.size === 0,
+    'Merge additions and deletions racing the initial read without losing untouched lists',
+  );
+  onChanged.emit({ language: { newValue: 'en' } });
+  onChanged.emit({ linkCheckSites: {}, backgroundPreviewSites: { newValue: [origin] } });
+  stop();
+  onChanged.emit({ previewSites: { newValue: [origin] } });
+  expect(
+    updates.length === 2 && updates[1].link?.size === 0 && updates[1].background?.has(origin),
+    'Publish one patch per relevant event until unsubscribed',
+  );
+}
+
+async function checkUnsubscribeDuringSiteUpdate(): Promise<void> {
+  const onChanged = fixtureEvent<[Record<string, chrome.storage.StorageChange>]>();
+  const initial = Promise.resolve({});
+  const local = { onChanged, get: () => initial };
+  Object.assign(globalThis, { chrome: { storage: { local } } });
+
+  let deliveredRemovedListener = false;
+  function removedListener() {
+    deliveredRemovedListener = true;
+  }
+  onChanged.addListener(() => {
+    stop();
+    onChanged.removeListener(removedListener);
+  });
+  const updates: Partial<PreviewSites>[] = [];
+  const stop = watchPreviewSites((patch) => updates.push(patch));
+  onChanged.addListener(removedListener);
+
+  await initial;
+  onChanged.emit({ previewSites: { newValue: ['https://updates.example.test'] } });
+  expect(
+    deliveredRemovedListener,
+    'Dispatch still reaches a listener removed by an earlier listener',
+  );
+  expect(
+    updates.length === 1 && updates[0].image?.size === 0,
+    'Unsubscribing during dispatch prevents a preview-site update from the in-flight event',
+  );
+}
+
 async function installPreviewStorage(origin: string): Promise<Record<string, unknown>> {
   type MessageListener = (
     message: unknown,
@@ -308,7 +378,14 @@ async function installPreviewStorage(origin: string): Promise<Record<string, unk
   type StorageListener = Parameters<typeof chrome.storage.local.onChanged.addListener>[0];
   const extensionId = 'fixture-extension';
   const twitchSender = { id: extensionId, origin: 'https://www.twitch.tv' };
-  const storedSettings: Record<string, unknown> = { previewSites: [origin] };
+  const retained = 'https://retained.example.test';
+  chromePreviewGrants.add(retained + '/*');
+  const storedSettings: Record<string, unknown> = {
+    previewSites: [origin],
+    backgroundPreviewSites: ['https://first.example.test', retained, 'https://second.example.test'],
+  };
+  let backgroundReads = 0;
+  let backgroundWrites = 0;
   const storageListeners = new Set<StorageListener>();
   const onRemoved = fixtureEvent<[chrome.permissions.Permissions]>();
   let receiveMessage: MessageListener | undefined;
@@ -373,8 +450,16 @@ async function installPreviewStorage(origin: string): Promise<Record<string, unk
       },
       storage: {
         local: {
-          get: async () => structuredClone(storedSettings),
+          async get(keys: string | string[]) {
+            if (keys === 'backgroundPreviewSites') {
+              backgroundReads++;
+            }
+            return structuredClone(storedSettings);
+          },
           async set(patch: Record<string, unknown>) {
+            if (Object.hasOwn(patch, 'backgroundPreviewSites')) {
+              backgroundWrites++;
+            }
             Object.assign(storedSettings, structuredClone(patch));
             const changes = Object.fromEntries(
               Object.keys(patch).map((key) => [key, { newValue: storedSettings[key] }]),
@@ -399,12 +484,26 @@ async function installPreviewStorage(origin: string): Promise<Record<string, unk
     },
   });
   await import('../src/app/entrypoints/worker');
+  await waitFor(
+    () =>
+      Array.isArray(storedSettings.backgroundPreviewSites) &&
+      storedSettings.backgroundPreviewSites.join() === retained,
+    'Prune revoked sites at worker startup and keep sites still allowed by Chrome',
+  );
+  expect(
+    backgroundReads === 1 && backgroundWrites === 1,
+    'Prune all stale grants in one read and write',
+  );
+  chromePreviewGrants.delete(retained + '/*');
+  delete storedSettings.backgroundPreviewSites;
   return storedSettings;
 }
 
 async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<void> {
   const origin = 'https://images.example.test';
   const savedLinkOrigin = 'https://saved.example.test';
+  await checkSiteUpdates();
+  await checkUnsubscribeDuringSiteUpdate();
   const storedSettings = await installPreviewStorage(origin);
   storedSettings.linkCheckSites = [savedLinkOrigin];
   const knownImageUrl = origin + '/image.jpg';
@@ -453,7 +552,7 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
   const settingsPanel = document.createElement('div');
   const settingsLifetime = new AbortController();
 
-  const sites: Record<PreviewSitePurpose, ReadonlySet<string>> = {
+  const sites: PreviewSites = {
     image: new Set(),
     link: new Set(),
     headers: new Set(),
@@ -461,15 +560,10 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
   };
   const locale = createLocaleStore('en');
   const previews = new MessagePreviews((purpose, site) => sites[purpose].has(site), locale);
-  function watchSites(purpose: PreviewSitePurpose): () => void {
-    return watchPreviewSites(purpose, (allowedSites) => {
-      sites[purpose] = allowedSites;
-      previews.sync();
-    });
-  }
-  const unwatchImageSites = watchSites('image');
-  const unwatchLinkSites = watchSites('link');
-  const unwatchHeaderSites = watchSites('headers');
+  const unwatchSites = watchPreviewSites((patch) => {
+    Object.assign(sites, patch);
+    previews.sync();
+  });
   const changes = new MessageChanges();
   const renderer = new MessageRenderer(
     { ...defaults, mediaMode: 'preview' },
@@ -713,9 +807,7 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
   } finally {
     settingsLifetime.abort();
     settingsPanel.remove();
-    unwatchImageSites();
-    unwatchLinkSites();
-    unwatchHeaderSites();
+    unwatchSites();
     window.fetch = originalFetch;
     previews.clear();
     changes.clear();
@@ -780,13 +872,10 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
     root.after(panel);
     const lifetime = new AbortController();
     const { mountSettingsPanel } = await import('@/widgets/settings-panel');
-    const unwatchBackground = watchPreviewSites('background', (sites) =>
-      rows.updatePreviewSites('background', sites),
-    );
     let rememberedSites: ReadonlySet<string> = new Set();
-    const unwatchImage = watchPreviewSites('image', (sites) => {
-      rememberedSites = sites;
-      rows.updatePreviewSites('image', sites);
+    const unwatchSites = watchPreviewSites((patch) => {
+      rememberedSites = patch.image ?? rememberedSites;
+      rows.updatePreviewSites(patch);
     });
     try {
       mountSettingsPanel(panel, { locale: createLocaleStore('en'), signal: lifetime.signal });
@@ -962,8 +1051,7 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       await checkBackgroundPort(lifetime.signal);
     } finally {
       delayedBackgroundSiteChanges = undefined;
-      unwatchImage();
-      unwatchBackground();
+      unwatchSites();
       lifetime.abort();
       panel.remove();
     }
@@ -1059,9 +1147,9 @@ async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> 
     root.append(scroll, saved.row, ordinary.row);
     window.scrollTo(0, 0);
     let savedSites: ReadonlySet<string> = new Set();
-    const unwatch = watchPreviewSites('image', (sites) => {
-      savedSites = sites;
-      rows.updatePreviewSites('image', sites);
+    const unwatch = watchPreviewSites((patch) => {
+      savedSites = patch.image ?? savedSites;
+      rows.updatePreviewSites(patch);
     });
     try {
       rows.invalidate();
@@ -1220,6 +1308,37 @@ async function checkPreviewQueue(): Promise<void> {
   );
 }
 
+async function checkHeaderQueue(): Promise<void> {
+  const origin = 'https://queue.example.test';
+  const requests: string[] = [];
+  const gate = Promise.withResolvers<void>();
+  const fetch: typeof window.fetch = async (_url, options) => {
+    requests.push(options?.method ?? 'GET');
+    await gate.promise;
+    return new Response(null, { status: 404 });
+  };
+  await withChat({ fetch }, async ({ root, rows }) => {
+    root.style.cssText = 'position: fixed; inset: 0';
+    root.append(chatLink(origin + '/file.jpg').row);
+    rows.updatePreviewSites({ image: new Set([origin]), headers: new Set([origin]) });
+    rows.invalidate();
+    try {
+      await waitFor(() => requests.length === 1, 'Start one image download');
+      for (let index = 0; index < 4; index++) {
+        const { row } = chatLink(origin + '/file' + index);
+        root.append(row);
+        rows.enqueue(row);
+      }
+      await waitFor(() => requests.length >= 3, 'Fill the remaining slots with header checks');
+      await nextFrames(2);
+      expect(requests.join() === 'GET,HEAD,HEAD', 'Header checks share the three download slots');
+    } finally {
+      gate.resolve();
+    }
+    await waitFor(() => requests.length === 5, 'Resume waiting checks as slots open');
+  });
+}
+
 async function checkOffscreenPreviews(mediaMode: 'both' | 'preview'): Promise<void> {
   const origin = 'https://offscreen.example.test';
   // Non-square images larger than the 200 px preview box check both size limits.
@@ -1275,7 +1394,7 @@ async function checkOffscreenPreviews(mediaMode: 'both' | 'preview'): Promise<vo
   await withChat({ settings, fetch: serveImages }, async ({ root, rows }) => {
     root.style.cssText = 'position: fixed; inset: 0 auto auto 0; width: 300px';
     root.append(scroll);
-    rows.updatePreviewSites('image', new Set([origin]));
+    rows.updatePreviewSites({ image: new Set([origin]) });
     rows.invalidate();
     for (const { row, link, naturalWidth } of [
       { ...tall, naturalWidth: 300 },
@@ -1320,7 +1439,7 @@ async function checkOffscreenPreviews(mediaMode: 'both' | 'preview'): Promise<vo
       );
 
       rows.enqueue(row);
-      rows.updatePreviewSites('image', new Set([origin]));
+      rows.updatePreviewSites({ image: new Set([origin]) });
       await nextFrames(3);
       expect(
         placeholder(row) && requestCount(url) === requested,
@@ -1388,7 +1507,7 @@ async function checkOversizedDecodedPreview(png: Uint8Array<ArrayBuffer>): Promi
       { settings: { ...defaults, mediaMode: 'preview' }, fetch: fetchImage },
       async ({ root, rows }) => {
         root.append(row);
-        rows.updatePreviewSites('image', new Set([origin]));
+        rows.updatePreviewSites({ image: new Set([origin]) });
         rows.enqueue(row);
         row.scrollIntoView();
         await waitFor(
@@ -1432,6 +1551,7 @@ async function showAnimationPreviews(): Promise<void> {
 async function exercisePreviews(): Promise<void> {
   // Runs first, while no preview holds a slot.
   await checkPreviewQueue();
+  await checkHeaderQueue();
   const png = canvasImage('image/png');
   const jpeg = canvasImage('image/jpeg');
   const webp = canvasImage('image/webp');

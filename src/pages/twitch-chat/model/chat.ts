@@ -57,10 +57,7 @@ class Chat {
   async start(): Promise<void> {
     const { initial } = watchSettings((patch) => this.updateSettings(patch));
     this.updateSettings(await initial);
-    watchPreviewSites('image', (sites) => this.rows.updatePreviewSites('image', sites));
-    watchPreviewSites('link', (sites) => this.rows.updatePreviewSites('link', sites));
-    watchPreviewSites('headers', (sites) => this.rows.updatePreviewSites('headers', sites));
-    watchPreviewSites('background', (sites) => this.rows.updatePreviewSites('background', sites));
+    watchPreviewSites((patch) => this.rows.updatePreviewSites(patch));
 
     this.syncRoot();
     installChatSettingsEntry(this.locale);

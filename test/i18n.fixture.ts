@@ -29,7 +29,9 @@ async function exerciseLocale(): Promise<void> {
       storage: {
         local: {
           get(keys: unknown) {
-            if (!Array.isArray(keys)) return Promise.resolve({});
+            if (!Array.isArray(keys) || !keys.includes('language')) {
+              return Promise.resolve({});
+            }
             return new Promise((resolve) => reads.push(resolve));
           },
           onChanged: {

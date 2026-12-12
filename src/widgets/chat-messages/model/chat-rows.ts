@@ -1,5 +1,5 @@
 import type { Emote } from '@/entities/emote';
-import type { PreviewSitePurpose } from '@/entities/preview-site';
+import type { PreviewSitePurpose, PreviewSites } from '@/entities/preview-site';
 import type { SettingKey, Settings } from '@/entities/settings';
 import type { LocaleStore } from '@/shared/i18n';
 import {
@@ -139,7 +139,7 @@ export class ChatRows {
   private tooltips?: ChatTooltips;
   private readonly rowStates = new Map<HTMLElement, RowState>();
   private readonly queue = new Set<HTMLElement>();
-  private readonly previewSites: Record<PreviewSitePurpose, ReadonlySet<string>> = {
+  private readonly previewSites: PreviewSites = {
     image: new Set(),
     link: new Set(),
     headers: new Set(),
@@ -169,8 +169,8 @@ export class ChatRows {
     this.tooltips = root ? new ChatTooltips(root) : undefined;
   }
 
-  updatePreviewSites(purpose: PreviewSitePurpose, sites: ReadonlySet<string>): void {
-    this.previewSites[purpose] = sites;
+  updatePreviewSites(patch: Partial<PreviewSites>): void {
+    Object.assign(this.previewSites, patch);
     for (const { previews } of this.rowStates.values()) {
       previews.sync();
     }

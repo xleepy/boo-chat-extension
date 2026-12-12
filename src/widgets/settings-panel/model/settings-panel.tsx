@@ -5,7 +5,7 @@ import { inputValue } from './form';
 import type { SettingsNotice, SettingsTab } from './form';
 import { createSettingsPanelStore } from './settings-panel-store';
 import { changePreviewSite, previewSite, watchPreviewSites } from '@/entities/preview-site';
-import type { PreviewSitePurpose } from '@/entities/preview-site';
+import type { PreviewSitePurpose, PreviewSites } from '@/entities/preview-site';
 import { defaults, normalizeSettings, saveSettings, watchSettings } from '@/entities/settings';
 import type { SettingKey, Settings } from '@/entities/settings';
 import { createLocaleStore } from '@/shared/i18n';
@@ -159,16 +159,19 @@ export function mountSettingsPanel(
     }
   }
 
-  function updatePreviewSites(purpose: PreviewSitePurpose, sites: ReadonlySet<string>): void {
+  function updatePreviewSites(patch: Partial<PreviewSites>): void {
     const tree = container.getRootNode();
     let focusedElement = document.activeElement;
     if (tree instanceof ShadowRoot) {
       focusedElement = tree.activeElement;
     }
     const focusedSiteList = focusedElement?.closest('.tcl-preview-sites');
+    const sorted = Object.fromEntries(
+      Object.entries(patch).map(([purpose, sites]) => [purpose, [...sites].sort()]),
+    );
     const applySites = () =>
       store.setState(({ previewSites }) => ({
-        previewSites: { ...previewSites, [purpose]: [...sites].sort() },
+        previewSites: { ...previewSites, ...sorted },
       }));
     if (!focusedSiteList || !container.contains(focusedSiteList)) {
       applySites();
@@ -190,25 +193,13 @@ export function mountSettingsPanel(
     store.setState(({ settings }) => ({ settings: { ...(settings ?? defaults), ...patch } }));
   });
   const initialSettings = store.getState().loadSettings(initial);
-  const unwatchImageSites = watchPreviewSites('image', (sites) =>
-    updatePreviewSites('image', sites),
-  );
-  const unwatchLinkSites = watchPreviewSites('link', (sites) => updatePreviewSites('link', sites));
-  const unwatchHeaderSites = watchPreviewSites('headers', (sites) =>
-    updatePreviewSites('headers', sites),
-  );
-  const unwatchBackgroundSites = watchPreviewSites('background', (sites) =>
-    updatePreviewSites('background', sites),
-  );
+  const unwatchSites = watchPreviewSites(updatePreviewSites);
   container.addEventListener('change', onChange, { signal });
   signal?.addEventListener(
     'abort',
     () => {
       stop();
-      unwatchImageSites();
-      unwatchLinkSites();
-      unwatchHeaderSites();
-      unwatchBackgroundSites();
+      unwatchSites();
       unsubscribeLanguage?.();
       window.clearTimeout(noticeTimeout);
       root.unmount();
