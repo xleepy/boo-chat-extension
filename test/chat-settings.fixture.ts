@@ -29,7 +29,7 @@ function openDialogAndGetShadow(openDialog: () => void): ShadowRoot {
 async function exerciseDialogDismissal(
   opener: HTMLButtonElement,
   openDialog: () => void,
-  dismiss: 'escape' | 'backdrop',
+  dismiss: 'escape' | 'backdrop' | 'right-click-then-escape' | 'touch',
 ): Promise<void> {
   const keyEvents = ['keydown', 'keypress', 'keyup'];
   const keyEvent = (type: string, key: string) =>
@@ -79,6 +79,11 @@ async function exerciseDialogDismissal(
       },
       { once: true },
     );
+    if (dismiss === 'right-click-then-escape') {
+      Object.assign(globalThis, {
+        chatSettingsFixture: { isDialogOpen: () => dialog.open },
+      });
+    }
     result.dataset.dismiss = dismiss;
     const closed = await closeEvent;
     if (!blurredBeforeClose) {
@@ -135,7 +140,24 @@ async function exerciseChatSettings(): Promise<void> {
   const content = document.createElement('div');
   content.className = 'chat-settings__content';
   popup.append(content);
-  document.body.append(opener, popup);
+  const backgroundButton = document.createElement('button');
+  backgroundButton.id = 'settings-background-button';
+  backgroundButton.textContent = 'Page action';
+  Object.assign(backgroundButton.style, {
+    position: 'fixed',
+    inset: '0 auto auto 0',
+    width: '100px',
+    height: '80px',
+  });
+  let backgroundClicks = 0;
+  result.dataset.backgroundClicks = '0';
+  backgroundButton.addEventListener('click', (event) => {
+    if (event.isTrusted) {
+      backgroundClicks += 1;
+      result.dataset.backgroundClicks = String(backgroundClicks);
+    }
+  });
+  document.body.append(opener, popup, backgroundButton);
 
   try {
     const hasButton = () => content.querySelector('.tcl-chat-options') !== null;
@@ -154,7 +176,7 @@ async function exerciseChatSettings(): Promise<void> {
     if (!booButton) {
       throw new Error('Expected the Boo settings button');
     }
-    for (const dismiss of ['escape', 'backdrop'] as const) {
+    for (const dismiss of ['escape', 'backdrop', 'right-click-then-escape', 'touch'] as const) {
       // Chrome restores focus to the element that was focused before showModal().
       booButton.focus();
       if (document.activeElement !== booButton) {

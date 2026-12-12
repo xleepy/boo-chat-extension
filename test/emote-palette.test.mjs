@@ -285,19 +285,71 @@ async function waitForFixtureAction(evaluate, dataKey, step) {
 }
 
 async function checkSettingsDialog({ send, evaluate }) {
+  await send('Emulation.setDeviceMetricsOverride', {
+    width: 1250,
+    height: 850,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
   await send('Emulation.setFocusEmulationEnabled', { enabled: true });
-  await waitForFixtureAction(evaluate, 'dismiss', 'escape');
-  await send('Input.insertText', { text: 'escape' });
-  const escape = { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 };
-  await send('Input.dispatchKeyEvent', { ...escape, type: 'rawKeyDown' });
-  await send('Input.dispatchKeyEvent', { ...escape, type: 'keyUp' });
 
-  await waitForFixtureAction(evaluate, 'dismiss', 'backdrop');
-  await send('Input.insertText', { text: 'backdrop' });
-  const backdrop = { x: 4, y: 4, button: 'left', clickCount: 1 };
-  await send('Input.dispatchMouseEvent', { ...backdrop, type: 'mousePressed' });
-  await send('Input.dispatchMouseEvent', { ...backdrop, type: 'mouseReleased' });
+  const backdrop = { x: 14, y: 14 };
+  async function editForDismissal(dismiss) {
+    await waitForFixtureAction(evaluate, 'dismiss', dismiss);
+    await send('Input.insertText', { text: dismiss });
+  }
+  async function pressEscape() {
+    const escape = { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 };
+    await send('Input.dispatchKeyEvent', { ...escape, type: 'rawKeyDown' });
+    await send('Input.dispatchKeyEvent', { ...escape, type: 'keyUp' });
+  }
+  async function clickBackdrop(button) {
+    const click = { ...backdrop, button, clickCount: 1 };
+    await send('Input.dispatchMouseEvent', { ...click, type: 'mousePressed' });
+    await send('Input.dispatchMouseEvent', { ...click, type: 'mouseReleased' });
+  }
+  async function tapBackdrop() {
+    await send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ ...backdrop, radiusX: 2, radiusY: 2 }],
+    });
+    await delay(60);
+    await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
+
+  await editForDismissal('escape');
+  await pressEscape();
+
+  await editForDismissal('backdrop');
+  await clickBackdrop('left');
+
+  await editForDismissal('right-click-then-escape');
+  await clickBackdrop('right');
+  assert.equal(
+    await evaluate('chatSettingsFixture.isDialogOpen()'),
+    true,
+    'Right-clicking the backdrop keeps settings open',
+  );
+  await pressEscape();
+
+  await editForDismissal('touch');
+  await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+  await tapBackdrop();
   await checkRenderedFixtureOutput({ evaluate });
+
+  // Allow the click synthesized from the tap to reach its target.
+  await delay(350);
+  assert.equal(
+    await evaluate("document.getElementById('result').dataset.backgroundClicks"),
+    '0',
+    'The tap that closes settings leaves the page button untouched',
+  );
+  assert.equal(
+    await evaluate(`document.elementFromPoint(${backdrop.x}, ${backdrop.y})?.id`),
+    'settings-background-button',
+  );
+  await tapBackdrop();
+  await waitForFixtureAction(evaluate, 'backgroundClicks', '1');
 }
 
 async function confirmFixtureActions({ send, evaluate }, { dataKey, steps }) {
