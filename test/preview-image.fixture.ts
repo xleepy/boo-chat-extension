@@ -246,7 +246,7 @@ function fixtureEvent<Args extends unknown[]>() {
     addListener: (listener: (...args: Args) => void) => listeners.add(listener),
     removeListener: (listener: (...args: Args) => void) => listeners.delete(listener),
     emit(...args: Args) {
-      for (const listener of listeners) {
+      for (const listener of [...listeners]) {
         listener(...args);
       }
     },
@@ -336,6 +336,36 @@ async function checkSiteUpdates(): Promise<void> {
   expect(
     updates.length === 2 && updates[1].link?.size === 0 && updates[1].background?.has(origin),
     'Publish one patch per relevant event until unsubscribed',
+  );
+}
+
+async function checkUnsubscribeDuringSiteUpdate(): Promise<void> {
+  const onChanged = fixtureEvent<[Record<string, chrome.storage.StorageChange>]>();
+  const initial = Promise.resolve({});
+  const local = { onChanged, get: () => initial };
+  Object.assign(globalThis, { chrome: { storage: { local } } });
+
+  let deliveredRemovedListener = false;
+  function removedListener() {
+    deliveredRemovedListener = true;
+  }
+  onChanged.addListener(() => {
+    stop();
+    onChanged.removeListener(removedListener);
+  });
+  const updates: Partial<PreviewSites>[] = [];
+  const stop = watchPreviewSites((patch) => updates.push(patch));
+  onChanged.addListener(removedListener);
+
+  await initial;
+  onChanged.emit({ previewSites: { newValue: ['https://updates.example.test'] } });
+  expect(
+    deliveredRemovedListener,
+    'Dispatch still reaches a listener removed by an earlier listener',
+  );
+  expect(
+    updates.length === 1 && updates[0].image?.size === 0,
+    'Unsubscribing during dispatch prevents a preview-site update from the in-flight event',
   );
 }
 
@@ -473,6 +503,7 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
   const origin = 'https://images.example.test';
   const savedLinkOrigin = 'https://saved.example.test';
   await checkSiteUpdates();
+  await checkUnsubscribeDuringSiteUpdate();
   const storedSettings = await installPreviewStorage(origin);
   storedSettings.linkCheckSites = [savedLinkOrigin];
   const knownImageUrl = origin + '/image.jpg';

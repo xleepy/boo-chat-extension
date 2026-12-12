@@ -55,7 +55,12 @@ export async function readPreviewSites(purpose: PreviewSitePurpose): Promise<Set
 // races the initial read supersedes only its own list, including when a key is removed.
 export function watchPreviewSites(onChange: (patch: Partial<PreviewSites>) => void): () => void {
   let initial: Partial<PreviewSites> | undefined = {};
+  let stopped = false;
   const listener = (changes: Record<string, chrome.storage.StorageChange>) => {
+    // Chrome can still call a listener removed during the same dispatch.
+    if (stopped) {
+      return;
+    }
     const patch = initial ?? {};
     for (const purpose of purposes) {
       const change = changes[storageKeys[purpose]];
@@ -83,6 +88,7 @@ export function watchPreviewSites(onChange: (patch: Partial<PreviewSites>) => vo
   chrome.storage.local.onChanged.addListener(listener);
   void chrome.storage.local.get(Object.values(storageKeys)).then(initialize, () => initialize({}));
   return () => {
+    stopped = true;
     initial = undefined;
     chrome.storage.local.onChanged.removeListener(listener);
   };
