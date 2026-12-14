@@ -1299,6 +1299,69 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
   }
 }
 
+async function checkPreviewMenu(): Promise<void> {
+  const { row, body } = chatLink('https://images.example.test/photo.png');
+  const nextRow = document.createElement('div');
+  nextRow.className = 'chat-line__message test-hover';
+  nextRow.textContent = 'Next message';
+  // Twitch raises both the focused row and a hovered neighbor above the rest of the chat.
+  const style = document.createElement('style');
+  style.textContent = `
+    .chat-line__message { position: relative; z-index: 1; --color-background-float: transparent; }
+    .chat-line__message:focus-within, .chat-line__message.test-hover { z-index: 10; }
+    .test-hover { min-height: 80px; }
+  `;
+  const settings: Settings = { ...defaults, deletedMode: 'highlight' };
+  const fetch = async () => {
+    throw new Error('Opening the menu must not fetch the image');
+  };
+  await withChat({ settings, fetch }, async ({ root, rows }) => {
+    root.classList.add('tcl-dim-deleted');
+    root.append(style, row, nextRow);
+    rows.enqueue(row);
+    await waitFor(() => row.querySelector('.tcl-preview-more'), 'Offer a preview in chat');
+    row.querySelector<HTMLButtonElement>('.tcl-preview-more')?.click();
+    const remember = row.querySelector('[data-tcl-action="remember"]');
+    expect(remember, 'Open the automatic preview menu');
+    const controls = row.querySelectorAll(
+      '.tcl-preview-banner, .tcl-preview-menu, .tcl-preview-action',
+    );
+    const darkText = getComputedStyle(remember).color;
+    for (const light of [false, true]) {
+      row.classList.toggle('tw-root--theme-light', light);
+      for (const control of controls) {
+        expect(
+          getComputedStyle(control).backgroundColor.startsWith('rgb('),
+          'Keep the preview control opaque in both themes: ' + control.className,
+        );
+      }
+      const { x, y, width, height } = remember.getBoundingClientRect();
+      const stack = document.elementsFromPoint(x + width / 2, y + height / 2);
+      expect(stack.includes(nextRow), 'The menu must overlap the hovered message in this test');
+      expect(stack[0] === remember, 'Keep the automatic preview action above the hovered message');
+    }
+    expect(getComputedStyle(remember).color !== darkText, 'Adapt the menu text to the light theme');
+
+    const notice = document.createElement('span');
+    notice.dataset.aTarget = 'chat-message-deleted';
+    body.replaceChildren(notice);
+    rows.enqueue(row);
+    await waitFor(
+      () => row.querySelector('.tcl-deleted-copy .tcl-preview-banner'),
+      'Restore the preview in a deleted message',
+    );
+    const link = row.querySelector('.tcl-deleted-copy .tcl-chat-link');
+    expect(link && Number(getComputedStyle(link).opacity) < 1, 'Keep the deleted link dimmed');
+    const banner = row.querySelector('.tcl-preview-banner');
+    for (let element = banner; element; element = element.parentElement) {
+      expect(
+        getComputedStyle(element).opacity === '1',
+        'Keep preview controls fully opaque in a dimmed message',
+      );
+    }
+  });
+}
+
 async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> {
   const discordOrigin = 'https://media.discordapp.net';
   const onceUrl =
@@ -1759,6 +1822,7 @@ async function exercisePreviews(): Promise<void> {
   await checkExtensionlessLinks(jpeg);
   await checkAccessRecovery();
   await checkBackgroundAccess(jpeg);
+  await checkPreviewMenu();
   await checkInlineActions(webp);
   await checkOffscreenPreviews('both');
   await checkOffscreenPreviews('preview');
