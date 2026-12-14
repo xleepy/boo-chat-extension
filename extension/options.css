@@ -1,13 +1,3 @@
-:root {
-  color-scheme: light dark;
-  font: 14px/1.4 system-ui, sans-serif;
-  --accent: #6530b5;
-  --gray: #625b6c;
-  --line: #e3dce9;
-  --surface: #fcfaff;
-  --ink: #211a2a;
-}
-
 :host {
   font: 14px/1.4 system-ui, sans-serif;
   color-scheme: light dark;
@@ -19,21 +9,10 @@
 }
 :host([data-theme="dark"]) { color-scheme: dark; }
 :host([data-theme="light"]) { color-scheme: light; }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --accent: #cca7ff;
-    --gray: #a9a2b5;
-    --line: #37313e;
-    --surface: #201c26;
-    --ink: #f8f1ff;
-  }
-}
 
 [hidden] { display: none !important; }
-body { margin: 0; background: var(--surface); color: var(--ink); }
 main { max-width: 480px; margin: 0 auto; padding: 14px 16px 16px; }
 header { min-height: 32px; display: flex; align-items: baseline; gap: 12px; justify-content: space-between; }
-h1 { font-size: 19px; letter-spacing: -0.025em; margin: 0; }
 output { color: var(--gray); font-size: 11px; text-align: end; }
 .settings-legacy-import { margin-block: 8px; }
 .settings-legacy-import dl {
@@ -134,7 +113,6 @@ section > p { margin: 0.6rem 0; color: var(--gray); }
 }
 .tcl-forget-site:hover, .tcl-allow-preview-site button:hover { background: var(--line); }
 button { font: inherit; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 dialog {
   box-sizing: border-box;

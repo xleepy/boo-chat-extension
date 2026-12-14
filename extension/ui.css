@@ -1,3 +1,27 @@
+:root {
+  color-scheme: light dark;
+  font: 14px/1.4 system-ui, sans-serif;
+  --accent: #6530b5;
+  --gray: #625b6c;
+  --line: #e3dce9;
+  --surface: #fcfaff;
+  --ink: #211a2a;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --accent: #cca7ff;
+    --gray: #a9a2b5;
+    --line: #37313e;
+    --surface: #201c26;
+    --ink: #f8f1ff;
+  }
+}
+
+body { margin: 0; background: var(--surface); color: var(--ink); }
+h1 { font-size: 19px; letter-spacing: -0.025em; margin: 0; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
 .boo-field {
   display: grid;
   grid-template-columns: 1fr auto;
