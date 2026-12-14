@@ -5,7 +5,7 @@ import { inputValue } from './form';
 import type { SettingsNotice, SettingsTab } from './form';
 import { createSettingsPanelStore } from './settings-panel-store';
 import { changePreviewSite, previewSite, watchPreviewSites } from '@/entities/preview-site';
-import type { PreviewSitePurpose, PreviewSites } from '@/entities/preview-site';
+import type { PreviewSiteChange, PreviewSites } from '@/entities/preview-site';
 import { defaults, normalizeSettings, saveSettings, watchSettings } from '@/entities/settings';
 import type { SettingKey, Settings } from '@/entities/settings';
 import { createLocaleStore } from '@/shared/i18n';
@@ -129,11 +129,19 @@ export function mountSettingsPanel(
     }
   }
 
-  function forgetSite(purpose: PreviewSitePurpose, site: string): void {
-    void changePreviewSite({ action: 'forget', purpose, site }).then(
-      () => showStatus('saved'),
-      () => showStatus('forgetFailed'),
-    );
+  async function saveSite(change: PreviewSiteChange): Promise<boolean> {
+    try {
+      await changePreviewSite(change);
+      showStatus('saved');
+      return true;
+    } catch {
+      if (change.action === 'forget') {
+        showStatus('forgetFailed');
+      } else {
+        showStatus('saveFailed');
+      }
+      return false;
+    }
   }
 
   async function allowHeaderSite(input: string): Promise<boolean> {
@@ -149,14 +157,7 @@ export function mountSettingsPanel(
       showStatus('invalid');
       return false;
     }
-    try {
-      await changePreviewSite({ action: 'allow', purpose: 'headers', site });
-      showStatus('saved');
-      return true;
-    } catch {
-      showStatus('saveFailed');
-      return false;
-    }
+    return saveSite({ action: 'allow', purpose: 'headers', site });
   }
 
   function updatePreviewSites(patch: Partial<PreviewSites>): void {
@@ -165,27 +166,26 @@ export function mountSettingsPanel(
     if (tree instanceof ShadowRoot) {
       focusedElement = tree.activeElement;
     }
-    const focusedSiteList = focusedElement?.closest('.tcl-preview-sites');
-    const sorted = Object.fromEntries(
-      Object.entries(patch).map(([purpose, sites]) => [purpose, [...sites].sort()]),
-    );
+    const row = focusedElement?.closest('.tcl-preview-sites > li');
     const applySites = () =>
       store.setState(({ previewSites }) => ({
-        previewSites: { ...previewSites, ...sorted },
+        previewSites: { ...previewSites, ...patch },
       }));
-    if (!focusedSiteList || !container.contains(focusedSiteList)) {
+    if (!row || !container.contains(row)) {
       applySites();
       return;
     }
+    const next = row.nextElementSibling;
+    const previous = row.previousElementSibling;
     flushSync(applySites);
     if (focusedElement?.isConnected) {
       return;
     }
+    const neighbor = [row, next, previous].find((item) => item?.isConnected);
     const nextFocusTarget =
-      focusedSiteList.querySelector<HTMLElement>('button') ??
-      focusedSiteList.closest('fieldset')?.querySelector('input') ??
-      container.querySelector<HTMLElement>('#media select:not(:disabled)') ??
-      container.querySelector<HTMLElement>('#tab-media');
+      neighbor?.querySelector('button') ??
+      container.querySelector<HTMLElement>('.tcl-preview-sites button') ??
+      container.querySelector<HTMLElement>('#media summary');
     nextFocusTarget?.focus();
   }
 
@@ -214,7 +214,7 @@ export function mountSettingsPanel(
           store={store}
           initialSettings={initialSettings}
           selectTab={selectTab}
-          forgetSite={forgetSite}
+          saveSite={saveSite}
           allowHeaderSite={allowHeaderSite}
           dismiss={dismiss}
           showLegacyImport={showLegacyImport}

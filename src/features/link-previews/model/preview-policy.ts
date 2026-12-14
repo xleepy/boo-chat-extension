@@ -32,12 +32,10 @@ export function allowedPreviewTask({
   if (canShowImage) {
     return 'image';
   }
-  const knownImage = purpose === 'image';
-  const skipHeaders = knownImage && useBackground;
-  if (canCheckHeaders && !skipHeaders) {
-    return 'headers';
-  }
-  if (knownImage) {
+  if (purpose === 'image') {
     return 'offer';
+  }
+  if (canCheckHeaders) {
+    return 'headers';
   }
 }

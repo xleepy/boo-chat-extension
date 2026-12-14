@@ -43,7 +43,10 @@ export async function requestBackgroundPreviewAccess(url: URL): Promise<boolean>
     type: 'request-preview-access',
     url: url.href,
   });
-  return isRecord(reply) && reply.ok === true && reply.value === true;
+  if (!isRecord(reply) || reply.ok !== true || typeof reply.value !== 'boolean') {
+    throw new Error('Preview access could not be confirmed');
+  }
+  return reply.value;
 }
 
 async function loadGrantedPreview(

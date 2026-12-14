@@ -1,17 +1,15 @@
-import { useRef, useState } from 'react';
-import type { KeyboardEvent, MouseEvent } from 'react';
-import type { PreviewSitePurpose } from '@/entities/preview-site';
+import { useId, useRef, useState } from 'react';
+import type { ChangeEvent, KeyboardEvent, MouseEvent } from 'react';
+import type { LinkPreviewMode, PreviewSiteChange, PreviewSites } from '@/entities/preview-site';
 import { FieldGroup } from '@/shared/ui/form-fields';
 import { useI18n } from '@/shared/ui/i18n';
 
-const labels = {
-  image: 'settingsPreviewSites',
-  link: 'settingsLinkCheckSites',
-  headers: 'settingsPreviewHeaderSites',
-  background: 'settingsBackgroundPreviewAccess',
-} as const;
-
 type AllowSite = (input: string) => Promise<boolean>;
+
+interface SiteControls {
+  sites: PreviewSites;
+  saveSite: (change: PreviewSiteChange) => Promise<boolean>;
+}
 
 function AddPreviewSite({ allowSite }: { allowSite: AllowSite }) {
   const { message } = useI18n();
@@ -74,41 +72,117 @@ function AddPreviewSite({ allowSite }: { allowSite: AllowSite }) {
   );
 }
 
-export function PreviewSiteList({
-  purpose,
-  sites,
-  forgetSite,
-  allowSite,
-}: {
-  purpose: PreviewSitePurpose;
-  sites: readonly string[];
-  forgetSite: (purpose: PreviewSitePurpose, site: string) => void;
-  allowSite?: AllowSite;
-}) {
+function linkMode(sites: PreviewSites, site: string): LinkPreviewMode {
+  // Previously saved sites can have both permissions. Downloads take precedence.
+  if (sites.link.has(site)) {
+    return 'auto';
+  }
+  if (sites.headers.has(site)) {
+    return 'ask';
+  }
+  return 'off';
+}
+
+function PreviewSiteRow({ site, sites, saveSite }: SiteControls & { site: string }) {
   const { message } = useI18n();
+  const [expanded, setExpanded] = useState(false);
+  const controlsId = useId();
+  const host = new URL(site).host;
+  const hasBackgroundAccess = sites.background.has(site);
+
+  function changeImages(event: ChangeEvent<HTMLInputElement>): void {
+    if (!event.isTrusted) {
+      return;
+    }
+    if (event.currentTarget.checked) {
+      void saveSite({ action: 'allow', purpose: 'image', site });
+    } else {
+      void saveSite({ action: 'forget', purpose: 'image', site });
+    }
+  }
+
+  function changeLinks(event: ChangeEvent<HTMLSelectElement>): void {
+    const mode = event.currentTarget.value;
+    if (event.isTrusted && (mode === 'off' || mode === 'ask' || mode === 'auto')) {
+      void saveSite({ action: 'set-link-mode', site, mode });
+    }
+  }
+
+  function revokeAccess(event: ChangeEvent<HTMLInputElement>): void {
+    if (event.isTrusted && !event.currentTarget.checked) {
+      void saveSite({ action: 'forget', purpose: 'background', site });
+    }
+  }
+
+  function forgetSite(event: MouseEvent<HTMLButtonElement>): void {
+    if (event.isTrusted) {
+      void saveSite({ action: 'forget', purpose: 'all', site });
+    }
+  }
+
   return (
-    <FieldGroup label={message(labels[purpose])}>
-      {allowSite && <AddPreviewSite allowSite={allowSite} />}
-      <p hidden={sites.length !== 0}>{message('settingsNoPreviewSites')}</p>
-      <ul className="tcl-preview-sites" hidden={sites.length === 0}>
-        {sites.map((site) => (
-          <li key={site}>
-            <span>{site}</span>
-            <button
-              type="button"
-              aria-label={message('settingsForgetSiteName', site)}
-              onClick={(event) => {
-                if (!event.isTrusted) {
-                  return;
-                }
-                forgetSite(purpose, site);
-              }}
-            >
-              {message('settingsForgetSite')}
-            </button>
-          </li>
+    <li>
+      <button
+        type="button"
+        className="tcl-site-toggle"
+        aria-expanded={expanded}
+        aria-controls={controlsId}
+        onClick={() => setExpanded(!expanded)}
+      >
+        {host}
+      </button>
+      <button
+        type="button"
+        className="tcl-forget-site"
+        aria-label={message('settingsForgetSiteName', host)}
+        onClick={forgetSite}
+      >
+        {message('settingsForgetSite')}
+      </button>
+      <div id={controlsId} role="group" aria-label={host} hidden={!expanded}>
+        <label className="boo-field">
+          {message('settingsAutoImages')}
+          <input type="checkbox" checked={sites.image.has(site)} onChange={changeImages} />
+        </label>
+        <label className="boo-field" data-layout="stacked">
+          {message('settingsLinksWithoutExtension')}
+          <select value={linkMode(sites, site)} onChange={changeLinks}>
+            <option value="off">{message('settingsLinksOff')}</option>
+            <option value="ask">{message('settingsLinksAsk')}</option>
+            <option value="auto">{message('settingsLinksAuto')}</option>
+          </select>
+        </label>
+        <p>{message('settingsLinkCheckHint')}</p>
+        {hasBackgroundAccess && (
+          <label className="boo-field">
+            {message('settingsBackgroundPreviewAccess')}
+            <input type="checkbox" checked onChange={revokeAccess} />
+          </label>
+        )}
+      </div>
+    </li>
+  );
+}
+
+export function PreviewSiteList({
+  sites,
+  saveSite,
+  allowHeaderSite,
+}: SiteControls & { allowHeaderSite: AllowSite }) {
+  const { message } = useI18n();
+  const origins = new Set([...sites.image, ...sites.headers, ...sites.link, ...sites.background]);
+  return (
+    <FieldGroup label={message('settingsPreviewSites')}>
+      <ul className="tcl-preview-sites" hidden={origins.size === 0}>
+        {[...origins].sort().map((site) => (
+          <PreviewSiteRow key={site} site={site} sites={sites} saveSite={saveSite} />
         ))}
       </ul>
+      <details className="tcl-add-preview-site">
+        <summary>{message('settingsAddPreviewSite')}</summary>
+        <p>{message('settingsAddPreviewHint')}</p>
+        <AddPreviewSite allowSite={allowHeaderSite} />
+      </details>
     </FieldGroup>
   );
 }

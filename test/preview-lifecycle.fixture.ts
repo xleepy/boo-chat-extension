@@ -23,6 +23,10 @@ function checkPolicy(): void {
     allowedPreviewTask({ ...image, canCheckHeaders: true }) === 'offer',
     'Skip redundant headers',
   );
+  expect(
+    allowedPreviewTask({ ...image, access: 'idle', canCheckHeaders: true }) === 'offer',
+    'Offer a recognized image without contacting the site, even when link checks are enabled',
+  );
   const chosen = { ...image, canShowImage: true };
   expect(
     allowedPreviewTask({ ...chosen, access: 'idle' }) === 'image',
