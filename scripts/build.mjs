@@ -7,6 +7,7 @@ await build({
     'src/app/entrypoints/chat.ts',
     'src/app/entrypoints/twitch-channel.ts',
     'src/app/entrypoints/options.ts',
+    'src/app/entrypoints/popup.ts',
     'src/app/entrypoints/worker.ts',
   ],
   outdir: 'extension/generated',

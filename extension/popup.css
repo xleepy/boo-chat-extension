@@ -1,0 +1,19 @@
+body { width: 336px; }
+main { padding: 18px 20px 14px; }
+header { display: flex; align-items: center; gap: 16px; }
+/* Let Boo peek over the divider without shifting the text. */
+picture { margin: -12px; }
+img { display: block; }
+p { margin: 4px 0 0; text-wrap: pretty; }
+footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  color: var(--gray);
+  font-size: 13px;
+}
+a { color: var(--accent); font-weight: 600; text-decoration: none; }
+a:hover { text-decoration: underline; }

@@ -54,7 +54,7 @@ function format(
   });
 }
 
-function getLocale(preference: LanguagePreference): Locale {
+export function getLocale(preference: LanguagePreference): Locale {
   const language = preference === 'auto' ? getBrowserLanguage() : preference;
   const catalog = catalogs[language];
   return { language, message: (key, substitutions) => format(catalog[key], substitutions) };
