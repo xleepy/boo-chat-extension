@@ -115,23 +115,38 @@
   "settingsPreviewSites": {
     "message": "Sites allowed for image previews"
   },
-  "settingsLinkCheckSites": {
-    "message": "Sites allowed for automatic link checks"
+  "settingsAutoImages": {
+    "message": "Show images automatically"
   },
-  "settingsPreviewHeaderSites": {
-    "message": "Sites allowed for preview header checks"
+  "settingsLinksWithoutExtension": {
+    "message": "Links without a file extension"
+  },
+  "settingsLinksOff": {
+    "message": "Don’t check"
+  },
+  "settingsLinksAsk": {
+    "message": "Ask before showing"
+  },
+  "settingsLinksAuto": {
+    "message": "Show automatically"
+  },
+  "settingsLinkCheckHint": {
+    "message": "Checking links can send requests to ordinary pages on this site."
+  },
+  "settingsBackgroundPreviewAccess": {
+    "message": "Load via extension"
+  },
+  "settingsAddPreviewSite": {
+    "message": "Add site"
+  },
+  "settingsAddPreviewHint": {
+    "message": "Boo will check the response headers and ask before showing an image."
   },
   "settingsPreviewSiteAddress": {
     "message": "HTTPS site address"
   },
   "settingsAllowPreviewHeaderSite": {
     "message": "Allow header checks"
-  },
-  "settingsBackgroundPreviewAccess": {
-    "message": "Sites granted Chrome access for previews"
-  },
-  "settingsNoPreviewSites": {
-    "message": "No saved sites"
   },
   "settingsForgetSite": {
     "message": "Forget"
@@ -324,7 +339,7 @@
     "message": "More preview options"
   },
   "previewRememberSite": {
-    "message": "Always show from $SITE$",
+    "message": "Always show images from $SITE$",
     "placeholders": {
       "site": {
         "content": "$1"
@@ -346,18 +361,21 @@
     "message": "Could not confirm that the site was saved"
   },
   "previewAuthorizing": {
-    "message": "Waiting for Chrome access…"
+    "message": "Waiting for permission…"
   },
   "previewAccessUnavailable": {
-    "message": "Chrome access was not granted"
+    "message": "Permission was not granted"
   },
   "previewRequestSiteAccess": {
-    "message": "Request Chrome access to $SITE$",
+    "message": "Load from $SITE$ via extension",
     "placeholders": {
       "site": {
         "content": "$1"
       }
     }
+  },
+  "previewAccessHint": {
+    "message": "The image couldn’t load in chat. Boo will ask Chrome for permission to load it from this site."
   },
   "previewSaving": {
     "message": "Remembering site…"

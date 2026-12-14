@@ -115,23 +115,38 @@
   "settingsPreviewSites": {
     "message": "Сайти для попереднього перегляду зображень"
   },
-  "settingsLinkCheckSites": {
-    "message": "Сайти для автоматичної перевірки посилань"
+  "settingsAutoImages": {
+    "message": "Показувати зображення автоматично"
   },
-  "settingsPreviewHeaderSites": {
-    "message": "Сайти для перевірки заголовків посилань"
+  "settingsLinksWithoutExtension": {
+    "message": "Посилання без розширення"
+  },
+  "settingsLinksOff": {
+    "message": "Не перевіряти"
+  },
+  "settingsLinksAsk": {
+    "message": "Запитувати перед показом"
+  },
+  "settingsLinksAuto": {
+    "message": "Показувати автоматично"
+  },
+  "settingsLinkCheckHint": {
+    "message": "Під час перевірки Boo може звертатися й до звичайних сторінок сайту."
+  },
+  "settingsBackgroundPreviewAccess": {
+    "message": "Завантаження через розширення"
+  },
+  "settingsAddPreviewSite": {
+    "message": "Додати сайт"
+  },
+  "settingsAddPreviewHint": {
+    "message": "Boo перевірить заголовки відповіді й запитає дозволу перед показом зображення."
   },
   "settingsPreviewSiteAddress": {
     "message": "Адреса сайту HTTPS"
   },
   "settingsAllowPreviewHeaderSite": {
     "message": "Дозволити перевірку"
-  },
-  "settingsBackgroundPreviewAccess": {
-    "message": "Сайти з доступом Chrome для попереднього перегляду"
-  },
-  "settingsNoPreviewSites": {
-    "message": "Немає збережених сайтів"
   },
   "settingsForgetSite": {
     "message": "Забути"
@@ -324,7 +339,7 @@
     "message": "Інші варіанти попереднього перегляду"
   },
   "previewRememberSite": {
-    "message": "Завжди показувати з $SITE$",
+    "message": "Завжди показувати зображення з $SITE$",
     "placeholders": {
       "site": {
         "content": "$1"
@@ -346,18 +361,21 @@
     "message": "Не вдалося підтвердити збереження сайту"
   },
   "previewAuthorizing": {
-    "message": "Очікуємо дозволу Chrome…"
+    "message": "Очікуємо на дозвіл…"
   },
   "previewAccessUnavailable": {
-    "message": "Доступ Chrome не надано"
+    "message": "Дозвіл не надано"
   },
   "previewRequestSiteAccess": {
-    "message": "Запросити в Chrome доступ до $SITE$",
+    "message": "Завантажити з $SITE$ через розширення",
     "placeholders": {
       "site": {
         "content": "$1"
       }
     }
+  },
+  "previewAccessHint": {
+    "message": "Не вдалося завантажити зображення з чату. Boo запитає в Chrome дозвіл для цього сайту."
   },
   "previewSaving": {
     "message": "Збереження сайту…"

@@ -353,16 +353,13 @@ async function checkSettingsDialog({ send, evaluate }) {
 }
 
 async function confirmFixtureActions({ send, evaluate }, { dataKey, steps }) {
-  const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
+  const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' };
   for (const step of steps) {
-    await waitForFixtureAction(evaluate, dataKey, step);
-    await send('Input.dispatchKeyEvent', {
-      ...enter,
-      type: 'keyDown',
-      text: '\r',
-      unmodifiedText: '\r',
-    });
-    await send('Input.dispatchKeyEvent', { ...enter, type: 'keyUp' });
+    const { name, input } = typeof step === 'string' ? { name: step, input: enter } : step;
+    await waitForFixtureAction(evaluate, dataKey, name);
+    const { text, ...key } = input;
+    await send('Input.dispatchKeyEvent', { ...key, type: 'keyDown', text, unmodifiedText: text });
+    await send('Input.dispatchKeyEvent', { ...key, type: 'keyUp' });
   }
   await checkRenderedFixtureOutput({ evaluate });
 }
@@ -524,6 +521,7 @@ testInBrowser(
   'preview-image.fixture.ts',
   (launch) =>
     withChromeInput(launch, async (input) => {
+      const space = { key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' };
       await confirmFixtureActions(input, {
         dataKey: 'previewConsent',
         steps: [
@@ -531,16 +529,18 @@ testInBrowser(
           'allow-headers',
           'once',
           'remember',
-          'forget',
-          'forget-headers',
+          { name: 'ask', input: { key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, text: 'a' } },
+          { name: 'off', input: { key: 'd', code: 'KeyD', windowsVirtualKeyCode: 68, text: 'd' } },
+          { name: 'auto', input: { key: 's', code: 'KeyS', windowsVirtualKeyCode: 83, text: 's' } },
+          'forget-all',
           'load-direct-before-background',
           'try-background-once',
           'load-background',
           'try-background-remember',
           'deny-other-background',
           'load-other-background',
-          'forget-background-autoshow',
-          'revoke-background',
+          { name: 'forget-background-autoshow', input: space },
+          { name: 'revoke-background', input: space },
           'banner-once',
           'banner-later',
           'banner-remember',

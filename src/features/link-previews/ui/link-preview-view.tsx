@@ -193,6 +193,7 @@ export function LinkPreviewView({
       </a>
     );
   }
+  const showAccessHint = phase === 'access' && !statusKey;
   return (
     <>
       <PreviewControls
@@ -202,6 +203,7 @@ export function LinkPreviewView({
         requestHost={requestHost}
         onChoose={onChoose}
       />
+      {showAccessHint && <span className="tcl-preview-status">{message('previewAccessHint')}</span>}
       {statusKey && (
         <span className="tcl-preview-status" role="status">
           {message(statusKey)}

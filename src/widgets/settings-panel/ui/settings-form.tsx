@@ -1,7 +1,7 @@
 import { Suspense } from 'react';
 import type { FormEvent } from 'react';
 import { useStore } from 'zustand';
-import type { PreviewSitePurpose } from '@/entities/preview-site';
+import type { PreviewSiteChange } from '@/entities/preview-site';
 import type { Settings } from '@/entities/settings';
 import { CloseButton } from '@/shared/ui/close-button';
 import { useI18n } from '@/shared/ui/i18n';
@@ -20,7 +20,7 @@ interface SettingsFormProps {
   store: SettingsPanelStore;
   initialSettings: Promise<Settings | undefined>;
   selectTab: (tab: SettingsTab) => void;
-  forgetSite: (purpose: PreviewSitePurpose, site: string) => void;
+  saveSite: (change: PreviewSiteChange) => Promise<boolean>;
   allowHeaderSite: (input: string) => Promise<boolean>;
   dismiss?: () => void;
   showLegacyImport?: boolean;
@@ -35,7 +35,7 @@ export function SettingsForm({
   store,
   initialSettings,
   selectTab,
-  forgetSite,
+  saveSite,
   allowHeaderSite,
   dismiss,
   showLegacyImport,
@@ -65,21 +65,11 @@ export function SettingsForm({
             <SettingsTabFields tab={id} initialSettings={initialSettings} settings={settings} />
           </Suspense>
           {id === 'media' && (
-            <>
-              <PreviewSiteList purpose="image" sites={previewSites.image} forgetSite={forgetSite} />
-              <PreviewSiteList purpose="link" sites={previewSites.link} forgetSite={forgetSite} />
-              <PreviewSiteList
-                purpose="headers"
-                sites={previewSites.headers}
-                forgetSite={forgetSite}
-                allowSite={allowHeaderSite}
-              />
-              <PreviewSiteList
-                purpose="background"
-                sites={previewSites.background}
-                forgetSite={forgetSite}
-              />
-            </>
+            <PreviewSiteList
+              sites={previewSites}
+              saveSite={saveSite}
+              allowHeaderSite={allowHeaderSite}
+            />
           )}
         </>
       ),

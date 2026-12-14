@@ -115,23 +115,38 @@
   "settingsPreviewSites": {
     "message": "Сайты для превью изображений"
   },
-  "settingsLinkCheckSites": {
-    "message": "Сайты для автоматической проверки ссылок"
+  "settingsAutoImages": {
+    "message": "Показывать изображения автоматически"
   },
-  "settingsPreviewHeaderSites": {
-    "message": "Сайты для проверки заголовков ссылок"
+  "settingsLinksWithoutExtension": {
+    "message": "Ссылки без расширения"
+  },
+  "settingsLinksOff": {
+    "message": "Не проверять"
+  },
+  "settingsLinksAsk": {
+    "message": "Спрашивать перед показом"
+  },
+  "settingsLinksAuto": {
+    "message": "Показывать автоматически"
+  },
+  "settingsLinkCheckHint": {
+    "message": "При проверке Boo может обращаться и к обычным страницам сайта."
+  },
+  "settingsBackgroundPreviewAccess": {
+    "message": "Загрузка через расширение"
+  },
+  "settingsAddPreviewSite": {
+    "message": "Добавить сайт"
+  },
+  "settingsAddPreviewHint": {
+    "message": "Boo проверит заголовки ответа и спросит разрешение перед показом изображения."
   },
   "settingsPreviewSiteAddress": {
     "message": "Адрес HTTPS-сайта"
   },
   "settingsAllowPreviewHeaderSite": {
     "message": "Разрешить проверку"
-  },
-  "settingsBackgroundPreviewAccess": {
-    "message": "Сайты с доступом Chrome для превью"
-  },
-  "settingsNoPreviewSites": {
-    "message": "Список пуст"
   },
   "settingsForgetSite": {
     "message": "Забыть"
@@ -324,7 +339,7 @@
     "message": "Ещё варианты превью"
   },
   "previewRememberSite": {
-    "message": "Всегда показывать с $SITE$",
+    "message": "Всегда показывать изображения с $SITE$",
     "placeholders": {
       "site": {
         "content": "$1"
@@ -346,18 +361,21 @@
     "message": "Не удалось подтвердить сохранение"
   },
   "previewAuthorizing": {
-    "message": "Ожидаем разрешение Chrome…"
+    "message": "Ожидаем разрешения…"
   },
   "previewAccessUnavailable": {
-    "message": "Доступ Chrome не получен"
+    "message": "Разрешение не получено"
   },
   "previewRequestSiteAccess": {
-    "message": "Запросить у Chrome доступ к $SITE$",
+    "message": "Загрузить с $SITE$ через расширение",
     "placeholders": {
       "site": {
         "content": "$1"
       }
     }
+  },
+  "previewAccessHint": {
+    "message": "Не удалось загрузить изображение из чата. Boo запросит у Chrome разрешение для этого сайта."
   },
   "previewSaving": {
     "message": "Запоминаю сайт…"
