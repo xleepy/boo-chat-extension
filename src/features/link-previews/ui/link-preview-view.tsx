@@ -36,8 +36,9 @@ function PreviewControls({
   purpose,
   canRemember,
   requestHost,
+  describedBy,
   onChoose,
-}: PreviewControlsProps) {
+}: PreviewControlsProps & { describedBy?: string }) {
   const { message } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuId = useId();
@@ -98,6 +99,7 @@ function PreviewControls({
         className="tcl-preview-action"
         data-tcl-action={action}
         aria-disabled={action === undefined}
+        aria-describedby={describedBy}
         onClick={choosePrimary}
       >
         {message(label, [requestHost])}
@@ -157,6 +159,7 @@ export function LinkPreviewView({
   showDestination: boolean;
 }) {
   const { message } = useI18n();
+  const statusId = useId();
 
   if (phase === 'ready') {
     const destination = message('previewOpenSite', [targetHost]);
@@ -194,6 +197,7 @@ export function LinkPreviewView({
     );
   }
   const showAccessHint = phase === 'access' && !statusKey;
+  const describedBy = ((showAccessHint || statusKey) && statusId) || undefined;
   return (
     <>
       <PreviewControls
@@ -201,11 +205,16 @@ export function LinkPreviewView({
         purpose={purpose}
         canRemember={canRemember}
         requestHost={requestHost}
+        describedBy={describedBy}
         onChoose={onChoose}
       />
-      {showAccessHint && <span className="tcl-preview-status">{message('previewAccessHint')}</span>}
+      {showAccessHint && (
+        <span id={statusId} className="tcl-preview-status">
+          {message('previewAccessHint')}
+        </span>
+      )}
       {statusKey && (
-        <span className="tcl-preview-status" role="status">
+        <span id={statusId} className="tcl-preview-status" role="status">
           {message(statusKey)}
         </span>
       )}

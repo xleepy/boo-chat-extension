@@ -30,7 +30,7 @@
 }
 
 [hidden] { display: none !important; }
-body { min-width: 360px; margin: 0; background: var(--surface); color: var(--ink); }
+body { margin: 0; background: var(--surface); color: var(--ink); }
 main { max-width: 480px; margin: 0 auto; padding: 14px 16px 16px; }
 header { min-height: 32px; display: flex; align-items: baseline; gap: 12px; justify-content: space-between; }
 h1 { font-size: 19px; letter-spacing: -0.025em; margin: 0; }
@@ -159,6 +159,9 @@ dialog main {
   max-width: none;
   margin: 0;
   padding: 14px 18px;
+}
+@media (max-width: 360px) {
+  dialog main { padding-inline: 8px; }
 }
 dialog header { align-items: center; flex-shrink: 0; }
 dialog output { margin-inline-start: auto; }

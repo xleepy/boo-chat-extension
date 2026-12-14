@@ -95,7 +95,10 @@
     "message": "Preview only"
   },
   "settingsMediaHide": {
-    "message": "Hide image links recognized by URL"
+    "message": "Hide image links"
+  },
+  "settingsMediaHideHint": {
+    "message": "Boo only hides links it recognizes as images from their URLs."
   },
   "settingsBlurPreviews": {
     "message": "Blur previews until hovered"
@@ -125,7 +128,7 @@
     "message": "Don’t check"
   },
   "settingsLinksAsk": {
-    "message": "Ask before showing"
+    "message": "Ask"
   },
   "settingsLinksAuto": {
     "message": "Show automatically"
@@ -375,7 +378,7 @@
     }
   },
   "previewAccessHint": {
-    "message": "The image couldn’t load in chat. Boo will ask Chrome for permission to load it from this site."
+    "message": "Couldn’t load the preview. Loading via the extension requires permission for this site."
   },
   "previewSaving": {
     "message": "Remembering site…"

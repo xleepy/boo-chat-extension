@@ -86,16 +86,19 @@
     "message": "Посилання на зображення"
   },
   "settingsMediaBoth": {
-    "message": "Посилання й попередній перегляд"
+    "message": "Посилання й прев’ю"
   },
   "settingsMediaLinks": {
     "message": "Лише посилання"
   },
   "settingsMediaPreview": {
-    "message": "Лише попередній перегляд"
+    "message": "Лише прев’ю"
   },
   "settingsMediaHide": {
-    "message": "Приховувати посилання, розпізнані за адресою як зображення"
+    "message": "Приховувати посилання"
+  },
+  "settingsMediaHideHint": {
+    "message": "Посилання приховується, лише якщо Boo розпізнає зображення за його адресою."
   },
   "settingsBlurPreviews": {
     "message": "Розмивати до наведення"
@@ -125,10 +128,10 @@
     "message": "Не перевіряти"
   },
   "settingsLinksAsk": {
-    "message": "Запитувати перед показом"
+    "message": "Запитувати"
   },
   "settingsLinksAuto": {
-    "message": "Показувати автоматично"
+    "message": "Автоматично"
   },
   "settingsLinkCheckHint": {
     "message": "Під час перевірки Boo може звертатися й до звичайних сторінок сайту."
@@ -375,7 +378,7 @@
     }
   },
   "previewAccessHint": {
-    "message": "Не вдалося завантажити зображення з чату. Boo запитає в Chrome дозвіл для цього сайту."
+    "message": "Не вдалося завантажити прев’ю. Для завантаження через розширення потрібен дозвіл на доступ до цього сайту."
   },
   "previewSaving": {
     "message": "Збереження сайту…"

@@ -525,6 +525,7 @@ testInBrowser(
       await confirmFixtureActions(input, {
         dataKey: 'previewConsent',
         steps: [
+          'direct-jpeg',
           'invalid-site',
           'allow-headers',
           'once',

@@ -113,7 +113,6 @@ export async function writePreviewSites(
 export async function storePreviewSite(
   site: string,
   permissions: Partial<Record<PreviewSitePurpose, boolean>>,
-  revokeAccess: (site: string) => Promise<void>,
 ): Promise<void> {
   const affected = purposes.filter((purpose) => permissions[purpose] !== undefined);
   const stored = await chrome.storage.local.get(affected.map((purpose) => storageKeys[purpose]));
@@ -130,9 +129,6 @@ export async function storePreviewSite(
       sites.delete(site);
     }
     changes[key] = [...sites];
-  }
-  if (changes[storageKeys.background] && !permissions.background) {
-    await revokeAccess(site);
   }
   if (Object.keys(changes).length) {
     await chrome.storage.local.set(changes);

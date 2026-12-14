@@ -2,9 +2,10 @@ import {
   fetchBackgroundPreview,
   fetchPreviewImage,
   hasPreviewHeaders,
+  requestBackgroundPreviewAccess,
   runPreviewTask,
 } from '@/entities/preview-image';
-import { watchPreviewSites } from '@/entities/preview-site';
+import { changePreviewSite, readPreviewSites, watchPreviewSites } from '@/entities/preview-site';
 import type { PreviewSites } from '@/entities/preview-site';
 import { defaults } from '@/entities/settings';
 import type { Settings } from '@/entities/settings';
@@ -214,9 +215,9 @@ async function checkPinnedLinks(): Promise<void> {
   pinnedCard.append(messageRow('chat-line__message'));
   const chatRow = messageRow('chat-line__message');
 
-  const requests: (string | undefined)[] = [];
-  const serveJpegHeaders: typeof window.fetch = async (_input, options) => {
-    requests.push(options?.method);
+  const requests: string[] = [];
+  const serveJpegHeaders: typeof window.fetch = async (input, options) => {
+    requests.push(options?.method + ' ' + input);
     return new Response(null, { headers: { 'Content-Type': 'image/jpeg' } });
   };
   await withChat({ fetch: serveJpegHeaders }, async ({ root, rows }) => {
@@ -239,9 +240,37 @@ async function checkPinnedLinks(): Promise<void> {
       );
     }
     expect(
-      requests.join(' ') === 'HEAD HEAD',
-      'Only the ordinary chat row should request preview headers',
+      requests.join() === 'HEAD ' + urls[0],
+      'Only check the extensionless link in the ordinary chat row',
     );
+  });
+}
+
+async function checkDirectJpeg(jpeg: Uint8Array<ArrayBuffer>): Promise<void> {
+  const site = 'https://photos.example.test';
+  const photo = chatLink(site + '/photo.jpeg');
+  const second = chatLink(site + '/photo.JPEG?size=4');
+  const requests: string[] = [];
+  const servePhoto: typeof window.fetch = async (input, options) => {
+    requests.push(options?.method + ' ' + input);
+    if (options?.method === 'HEAD') {
+      return new Response(null, { status: 405 });
+    }
+    return new Response(jpeg, { headers: { 'Content-Type': 'image/jpeg' } });
+  };
+  await withChat({ fetch: servePhoto }, async ({ root, rows }) => {
+    root.append(photo.row, second.row);
+    rows.updatePreviewSites({ headers: new Set([site]) });
+    rows.invalidate();
+    const offers = () => root.querySelectorAll<HTMLButtonElement>('[data-tcl-action="once"]');
+    await waitFor(() => offers().length === 2, 'Offer both JPEGs without a header check');
+    rows.updatePreviewSites({ link: new Set([site]) });
+    await nextFrames(2);
+    expect(offers().length === 2 && !requests.length, 'Legacy link grants cannot fetch a JPEG');
+    offers()[0].focus();
+    result.dataset.previewConsent = 'direct-jpeg';
+    await waitFor(() => photo.row.querySelector('img')?.naturalWidth === 4, 'Decode the JPEG');
+    expect(requests.join() === 'GET ' + photo.link.href, 'Only download the selected JPEG');
   });
 }
 
@@ -400,7 +429,11 @@ async function installPreviewStorage(origin: string): Promise<Record<string, unk
     chrome: {
       runtime: {
         id: extensionId,
-        getManifest: () => ({ name: 'Boo Chat Extension' }),
+        getManifest: () => ({
+          name: 'Boo Chat Extension',
+          host_permissions: ['https://api.7tv.app/*'],
+          content_scripts: [{ matches: ['https://www.twitch.tv/*'] }],
+        }),
         getURL: (path: string) => `chrome-extension://${extensionId}/${path}`,
         onConnect: {
           addListener(listener: (port: FixtureWorkerPort) => void) {
@@ -429,6 +462,9 @@ async function installPreviewStorage(origin: string): Promise<Record<string, unk
       },
       permissions: {
         onRemoved,
+        async getAll() {
+          return { origins: [...chromePreviewGrants] };
+        },
         async request(permissions: chrome.permissions.Permissions) {
           const [pattern] = permissions.origins ?? [];
           expect(
@@ -779,11 +815,11 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
     const hideModeOption = () =>
       settingsPanel.querySelector('select[name="mediaMode"] option[value="hide"]');
     await waitFor(
-      () => hideModeOption()?.textContent === 'Hide image links recognized by URL',
+      () => hideModeOption()?.textContent === 'Hide image links',
       'Describe the hide mode in the Links tab',
     );
     const mode = row.querySelector('select');
-    expect(mode?.value === 'auto', 'Show automatic checks when both old choices are saved');
+    expect(mode?.value === 'auto' && !sites.headers.has(origin), 'Save one mode from chat');
     const images = row.querySelector('input');
     expect(images?.checked, 'Show the image choice separately');
     images.click();
@@ -806,7 +842,7 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
     imageLink.scrollIntoView({ block: 'center' });
     await waitFor(
       () => previewButton(imageLink, 'once')?.getAttribute('aria-disabled') === 'false',
-      'Revoking automatic downloads falls back to the saved header permission',
+      'Choosing Ask replaces automatic downloads with header checks',
     );
     expect(document.activeElement === mode, 'Keep keyboard focus on the selected rule');
     expect(sites.link.has(savedLinkOrigin), 'Keep a different existing permission');
@@ -849,6 +885,10 @@ async function checkForgetSite(panel: HTMLElement, sites: PreviewSites): Promise
   });
   await waitFor(() => siteRow(panel, origin) && siteRow(panel, otherPort), 'Keep distinct ports');
   const row = siteRow(panel, origin);
+  expect(
+    row?.querySelector('select')?.value === 'auto',
+    'Automatic checks take precedence over legacy header checks',
+  );
   const forget = row?.querySelector<HTMLButtonElement>('.tcl-forget-site');
   expect(forget, 'Offer one action to forget the whole site');
   const updates: string[][] = [];
@@ -885,6 +925,79 @@ function chatLink(url: string) {
   body.append(link);
   row.append(body);
   return { row, body, link };
+}
+
+async function checkBlockedLink(): Promise<void> {
+  const site = 'https://news.example.test';
+  const { row } = chatLink(site + '/news');
+  const fetch: typeof window.fetch = async () => {
+    throw new TypeError('Cross-origin request blocked');
+  };
+  await withChat({ fetch }, async ({ root, rows }) => {
+    root.append(row);
+    rows.updatePreviewSites({ link: new Set([site]) });
+    rows.invalidate();
+    await waitFor(
+      () => row.querySelector('[data-tcl-action="access"]'),
+      'Offer to retry a blocked link',
+    );
+    const text = row.querySelector('.tcl-preview-status')?.textContent;
+    expect(
+      text?.includes('preview') && !text.includes('image'),
+      'Avoid assuming the link is an image',
+    );
+  });
+}
+
+async function checkAccessRecovery(): Promise<void> {
+  const site = 'https://recovery.example.test';
+  const pattern = site + '/*';
+  const request = () => requestBackgroundPreviewAccess(new URL(site + '/file.jpeg'));
+  const forget = () => changePreviewSite({ action: 'forget', purpose: 'all', site });
+  const local = chrome.storage.local;
+  const { get, set } = local;
+  await changePreviewSite({ action: 'allow', purpose: 'image', site });
+  try {
+    local.set = async () => {
+      throw new Error('Write rejected');
+    };
+    expect((await request().catch(() => 'failed')) === 'failed', 'Report an unsaved grant');
+    expect(!chromePreviewGrants.has(pattern), 'Roll back a newly acquired grant');
+
+    chromePreviewGrants.add(pattern);
+    expect((await request().catch(() => 'failed')) === 'failed', 'Report a failed retry');
+    expect(chromePreviewGrants.has(pattern), 'Keep a pre-existing permission on failure');
+    local.set = set;
+    await forget();
+    expect(!chromePreviewGrants.has(pattern), 'Forget an exact grant missing from storage');
+    expect(!(await readPreviewSites('image')).has(site), 'Also clear the saved image choice');
+
+    local.set = async (patch: Record<string, unknown>) => {
+      await set(patch);
+      throw new Error('Lost acknowledgement');
+    };
+    expect(await request(), 'Confirm a successful write after a lost reply');
+    expect(chromePreviewGrants.has(pattern), 'Keep the confirmed grant');
+    local.set = set;
+    await forget();
+
+    local.set = async () => {
+      local.get = async () => {
+        throw new Error('Read failed');
+      };
+      throw new Error('Unknown outcome');
+    };
+    expect((await request().catch(() => 'failed')) === 'failed', 'Report an unknown outcome');
+    expect(chromePreviewGrants.has(pattern), 'Do not roll back an unverified write');
+  } finally {
+    Object.assign(local, { get, set });
+    await forget();
+  }
+  for (const required of ['https://api.7tv.app', 'https://www.twitch.tv']) {
+    chromePreviewGrants.add(required + '/*');
+    await changePreviewSite({ action: 'forget', purpose: 'all', site: required });
+    expect(chromePreviewGrants.has(required + '/*'), 'Keep mandatory host permissions');
+  }
 }
 
 async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<void> {
@@ -1000,9 +1113,11 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       );
       const firstAccess = accessButton(row);
       expect(firstAccess === document.activeElement, 'Keep focus on the follow-up action');
+      const hint = row.querySelector('.tcl-preview-status');
       expect(
         firstAccess?.textContent === 'Load from tubbo.lol via extension' &&
-          row.querySelector('.tcl-preview-status')?.textContent?.includes('permission'),
+          hint?.textContent?.includes('permission') &&
+          firstAccess.getAttribute('aria-describedby') === hint.id,
         'Name the target and explain the browser prompt before requesting access',
       );
       firstAccess?.click();
@@ -1048,6 +1163,11 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
         () =>
           other.querySelector('.tcl-preview-status')?.textContent === 'Permission was not granted',
         'Keep the preview offer after Chrome declines access',
+      );
+      expect(
+        accessButton(other)?.getAttribute('aria-describedby') ===
+          other.querySelector('.tcl-preview-status')?.id,
+        'Associate the retry button with the denial',
       );
       expect(
         requests.join() === [url, url, otherUrl].join(),
@@ -1628,7 +1748,10 @@ async function exercisePreviews(): Promise<void> {
     checkUnsupportedImageLink(extension);
   }
   await checkPinnedLinks();
+  await checkDirectJpeg(jpeg);
+  await checkBlockedLink();
   await checkExtensionlessLinks(jpeg);
+  await checkAccessRecovery();
   await checkBackgroundAccess(jpeg);
   await checkInlineActions(webp);
   await checkOffscreenPreviews('both');
