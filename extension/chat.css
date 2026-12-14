@@ -8,8 +8,9 @@
 .tcl-chat-link { color: var(--color-text-link, #a970ff); text-decoration: underline; overflow-wrap: anywhere; }
 .tcl-preview {
   --tcl-preview-base: #30263d;
-  --tcl-preview-hover: #49355f;
-  --tcl-preview-menu: var(--color-background-float, #292232);
+  --tcl-preview-text: var(--color-hinted-grey-14, #efeff1);
+  --tcl-preview-button: #54406e;
+  --tcl-preview-hover: #69518a;
   position: relative;
   display: block;
   width: fit-content;
@@ -19,8 +20,9 @@
 }
 .tw-root--theme-light .tcl-preview {
   --tcl-preview-base: #f0e9f7;
-  --tcl-preview-hover: #e4d8f3;
-  --tcl-preview-menu: var(--color-background-float, #fff);
+  --tcl-preview-text: var(--color-hinted-grey-1, #18181b);
+  --tcl-preview-button: #dbc9f4;
+  --tcl-preview-hover: #c9afea;
 }
 .tcl-preview-banner {
   position: relative;
@@ -33,7 +35,7 @@
   padding: 2px 3px 2px 8px;
   border-radius: 5px;
   background: var(--tcl-preview-base);
-  color: var(--color-text-base, #efeff1);
+  color: var(--tcl-preview-text);
   font-size: 12px;
   line-height: 1.4;
 }
@@ -43,14 +45,14 @@
   padding: 2px 6px;
   border: 0;
   border-radius: 4px;
-  background: transparent;
-  color: var(--color-text-link, #cca7ff);
+  background: var(--tcl-preview-button);
+  color: inherit;
   font: inherit;
   font-weight: 600;
   cursor: pointer;
   overflow-wrap: anywhere;
 }
-.tcl-preview-action[aria-disabled="true"] { color: inherit; cursor: default; }
+.tcl-preview-action[aria-disabled="true"] { cursor: default; }
 .tcl-preview-action:not([aria-disabled="true"]):hover,
 .tcl-preview-action[aria-expanded="true"] { background: var(--tcl-preview-hover); }
 .tcl-preview-action:focus-visible, .tcl-preview-link:focus-visible {
@@ -58,6 +60,8 @@
   outline-offset: 1px;
 }
 .tcl-preview-more { min-width: 26px; font-size: 17px; line-height: 1; }
+/* Twitch raises both focused and hovered rows to 10. Keep the open menu above the next row. */
+.chat-line__message:has(.tcl-preview-more[aria-expanded="true"]) { z-index: 11; }
 .tcl-preview-menu {
   position: absolute;
   z-index: 3;
@@ -68,13 +72,12 @@
   padding: 3px;
   border: 1px solid var(--color-border-base, #403747);
   border-radius: 6px;
-  background: var(--tcl-preview-menu);
+  background: var(--tcl-preview-base);
   box-shadow: 0 6px 16px #0004;
 }
 .tcl-preview-menu .tcl-preview-action {
   width: 100%;
   min-height: 32px;
-  color: inherit;
   text-align: start;
 }
 @media (pointer: coarse) {
@@ -237,7 +240,15 @@
   background: color-mix(in srgb, var(--tcl-line-highlight, var(--tcl-highlight)) var(--tcl-highlight-opacity), transparent) !important;
 }
 .tcl-row-deleted { border-inline-start: 2px solid #f28291; }
-.tcl-dim-deleted .tcl-row-deleted :is([data-a-target="chat-line-message-body"], .tcl-deleted-copy) { opacity: 0.58; }
+.tcl-dim-deleted .tcl-row-deleted :is([data-a-target="chat-line-message-body"], .tcl-deleted-copy) {
+  --tcl-deleted-opacity: 0.58;
+  &:not(:has(.tcl-preview-banner)) { opacity: var(--tcl-deleted-opacity); }
+  /* Parent opacity would also fade the preview controls and their open menu. */
+  &:has(.tcl-preview-banner) {
+    color: rgb(from currentColor r g b / var(--tcl-deleted-opacity));
+    & :is(a, img):not(a *) { opacity: var(--tcl-deleted-opacity); }
+  }
+}
 .tcl-custom-font :is(.chat-scrollable-area__message-container, .video-chat__message) { font-family: var(--tcl-font) !important; }
 .tcl-custom-font-size :is(.chat-scrollable-area__message-container, .video-chat__message) {
   font-size: var(--tcl-font-size) !important;
