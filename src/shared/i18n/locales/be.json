@@ -92,7 +92,10 @@
     "message": "Толькі перадпрагляд"
   },
   "settingsMediaHide": {
-    "message": "Хаваць спасылкі, распазнаныя па адрасе як выявы"
+    "message": "Хаваць спасылкі"
+  },
+  "settingsMediaHideHint": {
+    "message": "Boo хавае толькі спасылкі, якія распазнае як выявы па адрасе."
   },
   "settingsBlurPreviews": {
     "message": "Размываць да навядзення"
@@ -112,23 +115,38 @@
   "settingsPreviewSites": {
     "message": "Сайты для перадпрагляду выяў"
   },
-  "settingsLinkCheckSites": {
-    "message": "Сайты для аўтаматычнай праверкі спасылак"
+  "settingsAutoImages": {
+    "message": "Паказваць выявы аўтаматычна"
   },
-  "settingsPreviewHeaderSites": {
-    "message": "Сайты для праверкі загалоўкаў спасылак"
+  "settingsLinksWithoutExtension": {
+    "message": "Спасылкі без пашырэння"
+  },
+  "settingsLinksOff": {
+    "message": "Не правяраць"
+  },
+  "settingsLinksAsk": {
+    "message": "Пытацца"
+  },
+  "settingsLinksAuto": {
+    "message": "Аўтаматычна"
+  },
+  "settingsLinkCheckHint": {
+    "message": "Падчас праверкі Boo можа звяртацца і да звычайных старонак сайта."
+  },
+  "settingsBackgroundPreviewAccess": {
+    "message": "Загрузка праз пашырэнне"
+  },
+  "settingsAddPreviewSite": {
+    "message": "Дадаць сайт"
+  },
+  "settingsAddPreviewHint": {
+    "message": "Boo праверыць загалоўкі адказу і запытае дазвол перад паказам выявы."
   },
   "settingsPreviewSiteAddress": {
     "message": "Адрас сайта HTTPS"
   },
   "settingsAllowPreviewHeaderSite": {
     "message": "Дазволіць праверку"
-  },
-  "settingsBackgroundPreviewAccess": {
-    "message": "Сайты з доступам Chrome для перадпрагляду"
-  },
-  "settingsNoPreviewSites": {
-    "message": "Няма захаваных сайтаў"
   },
   "settingsForgetSite": {
     "message": "Забыць"
@@ -321,7 +339,7 @@
     "message": "Іншыя варыянты перадпрагляду"
   },
   "previewRememberSite": {
-    "message": "Заўсёды паказваць з $SITE$",
+    "message": "Заўсёды паказваць выявы з $SITE$",
     "placeholders": {
       "site": {
         "content": "$1"
@@ -343,18 +361,21 @@
     "message": "Не ўдалося пацвердзіць захаванне сайта"
   },
   "previewAuthorizing": {
-    "message": "Чакаем дазволу Chrome…"
+    "message": "Чакаем дазволу…"
   },
   "previewAccessUnavailable": {
-    "message": "Доступ Chrome не дадзены"
+    "message": "Дазвол не атрыманы"
   },
   "previewRequestSiteAccess": {
-    "message": "Запытаць у Chrome доступ да $SITE$",
+    "message": "Загрузіць з $SITE$ праз пашырэнне",
     "placeholders": {
       "site": {
         "content": "$1"
       }
     }
+  },
+  "previewAccessHint": {
+    "message": "Не ўдалося загрузіць перадпрагляд. Для загрузкі праз пашырэнне патрэбны дазвол на доступ да гэтага сайта."
   },
   "previewSaving": {
     "message": "Захаванне сайта…"

@@ -9,14 +9,14 @@ const storageKeys = {
 
 export type PreviewSitePurpose = keyof typeof storageKeys;
 export type PreviewSites = Record<PreviewSitePurpose, ReadonlySet<string>>;
+export type LinkPreviewMode = 'off' | 'ask' | 'auto';
 
 const purposes = Object.keys(storageKeys) as PreviewSitePurpose[];
 
-interface PreviewSiteChange {
-  action: 'allow' | 'forget';
-  purpose: PreviewSitePurpose;
-  site: string;
-}
+export type PreviewSiteChange =
+  | { action: 'allow'; purpose: Exclude<PreviewSitePurpose, 'background'>; site: string }
+  | { action: 'forget'; purpose: PreviewSitePurpose | 'all'; site: string }
+  | { action: 'set-link-mode'; mode: LinkPreviewMode; site: string };
 
 export function previewSite(value: unknown): string | undefined {
   if (typeof value !== 'string') {
@@ -108,20 +108,29 @@ export async function writePreviewSites(
   await chrome.storage.local.set({ [storageKeys[purpose]]: [...sites] });
 }
 
-export async function storePreviewSite({
-  action,
-  purpose,
-  site,
-}: PreviewSiteChange): Promise<void> {
-  const sites = await readPreviewSites(purpose);
-  const shouldAllowSite = action === 'allow';
-  if (sites.has(site) === shouldAllowSite) {
-    return;
+// Publish one change so a revoked automatic download cannot fall back to a
+// header check while the other permissions for the same site are being removed.
+export async function storePreviewSite(
+  site: string,
+  permissions: Partial<Record<PreviewSitePurpose, boolean>>,
+): Promise<void> {
+  const affected = purposes.filter((purpose) => permissions[purpose] !== undefined);
+  const stored = await chrome.storage.local.get(affected.map((purpose) => storageKeys[purpose]));
+  const changes: Record<string, string[]> = {};
+  for (const purpose of affected) {
+    const key = storageKeys[purpose];
+    const sites = readSites(stored[key]);
+    if (sites.has(site) === permissions[purpose]) {
+      continue;
+    }
+    if (permissions[purpose]) {
+      sites.add(site);
+    } else {
+      sites.delete(site);
+    }
+    changes[key] = [...sites];
   }
-  if (shouldAllowSite) {
-    sites.add(site);
-  } else {
-    sites.delete(site);
+  if (Object.keys(changes).length) {
+    await chrome.storage.local.set(changes);
   }
-  await writePreviewSites(purpose, sites);
 }

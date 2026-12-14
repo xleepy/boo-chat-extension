@@ -2,9 +2,10 @@ import {
   fetchBackgroundPreview,
   fetchPreviewImage,
   hasPreviewHeaders,
+  requestBackgroundPreviewAccess,
   runPreviewTask,
 } from '@/entities/preview-image';
-import { watchPreviewSites } from '@/entities/preview-site';
+import { changePreviewSite, readPreviewSites, watchPreviewSites } from '@/entities/preview-site';
 import type { PreviewSites } from '@/entities/preview-site';
 import { defaults } from '@/entities/settings';
 import type { Settings } from '@/entities/settings';
@@ -214,9 +215,9 @@ async function checkPinnedLinks(): Promise<void> {
   pinnedCard.append(messageRow('chat-line__message'));
   const chatRow = messageRow('chat-line__message');
 
-  const requests: (string | undefined)[] = [];
-  const serveJpegHeaders: typeof window.fetch = async (_input, options) => {
-    requests.push(options?.method);
+  const requests: string[] = [];
+  const serveJpegHeaders: typeof window.fetch = async (input, options) => {
+    requests.push(options?.method + ' ' + input);
     return new Response(null, { headers: { 'Content-Type': 'image/jpeg' } });
   };
   await withChat({ fetch: serveJpegHeaders }, async ({ root, rows }) => {
@@ -239,9 +240,37 @@ async function checkPinnedLinks(): Promise<void> {
       );
     }
     expect(
-      requests.join(' ') === 'HEAD HEAD',
-      'Only the ordinary chat row should request preview headers',
+      requests.join() === 'HEAD ' + urls[0],
+      'Only check the extensionless link in the ordinary chat row',
     );
+  });
+}
+
+async function checkDirectJpeg(jpeg: Uint8Array<ArrayBuffer>): Promise<void> {
+  const site = 'https://photos.example.test';
+  const photo = chatLink(site + '/photo.jpeg');
+  const second = chatLink(site + '/photo.JPEG?size=4');
+  const requests: string[] = [];
+  const servePhoto: typeof window.fetch = async (input, options) => {
+    requests.push(options?.method + ' ' + input);
+    if (options?.method === 'HEAD') {
+      return new Response(null, { status: 405 });
+    }
+    return new Response(jpeg, { headers: { 'Content-Type': 'image/jpeg' } });
+  };
+  await withChat({ fetch: servePhoto }, async ({ root, rows }) => {
+    root.append(photo.row, second.row);
+    rows.updatePreviewSites({ headers: new Set([site]) });
+    rows.invalidate();
+    const offers = () => root.querySelectorAll<HTMLButtonElement>('[data-tcl-action="once"]');
+    await waitFor(() => offers().length === 2, 'Offer both JPEGs without a header check');
+    rows.updatePreviewSites({ link: new Set([site]) });
+    await nextFrames(2);
+    expect(offers().length === 2 && !requests.length, 'Legacy link grants cannot fetch a JPEG');
+    offers()[0].focus();
+    result.dataset.previewConsent = 'direct-jpeg';
+    await waitFor(() => photo.row.querySelector('img')?.naturalWidth === 4, 'Decode the JPEG');
+    expect(requests.join() === 'GET ' + photo.link.href, 'Only download the selected JPEG');
   });
 }
 
@@ -400,7 +429,11 @@ async function installPreviewStorage(origin: string): Promise<Record<string, unk
     chrome: {
       runtime: {
         id: extensionId,
-        getManifest: () => ({ name: 'Boo Chat Extension' }),
+        getManifest: () => ({
+          name: 'Boo Chat Extension',
+          host_permissions: ['https://api.7tv.app/*'],
+          content_scripts: [{ matches: ['https://www.twitch.tv/*'] }],
+        }),
         getURL: (path: string) => `chrome-extension://${extensionId}/${path}`,
         onConnect: {
           addListener(listener: (port: FixtureWorkerPort) => void) {
@@ -429,6 +462,9 @@ async function installPreviewStorage(origin: string): Promise<Record<string, unk
       },
       permissions: {
         onRemoved,
+        async getAll() {
+          return { origins: [...chromePreviewGrants] };
+        },
         async request(permissions: chrome.permissions.Permissions) {
           const [pattern] = permissions.origins ?? [];
           expect(
@@ -504,6 +540,11 @@ async function installPreviewStorage(origin: string): Promise<Record<string, unk
   return storedSettings;
 }
 
+function siteRow(panel: HTMLElement, site: string) {
+  const host = new URL(site).host;
+  return panel.querySelector<HTMLButtonElement>(`[aria-label="Forget ${host}"]`)?.closest('li');
+}
+
 async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<void> {
   const origin = 'https://images.example.test';
   const savedLinkOrigin = 'https://saved.example.test';
@@ -511,7 +552,7 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
   await checkUnsubscribeDuringSiteUpdate();
   const storedSettings = await installPreviewStorage(origin);
   storedSettings.linkCheckSites = [savedLinkOrigin];
-  const knownImageUrl = origin + '/image.jpg';
+  const knownImageUrl = origin + '/image.jpeg';
   const manualImageUrl = origin + '/manual';
   const imageUrl = origin + '/images?q=thumbnail&s=10';
   const savedLinkUrl = savedLinkOrigin + '/image';
@@ -657,6 +698,9 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
     document.body.append(settingsPanel);
     mountSettingsPanel(settingsPanel, { locale, signal: settingsLifetime.signal });
     settingsPanel.querySelector<HTMLButtonElement>('#tab-media')?.click();
+    const addSite = settingsPanel.querySelector('details');
+    expect(addSite && !addSite.open, 'Keep the manual site form collapsed initially');
+    addSite.querySelector('summary')?.click();
     const headerInput = settingsPanel.querySelector<HTMLInputElement>('[name="previewHeaderSite"]');
     expect(headerInput, 'Offer a field for adding a site in the Links tab');
     headerInput.value = 'http://images.example.test';
@@ -760,32 +804,37 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
     );
     expect(usesPrivateFetchOptions, 'Check links without credentials, redirects, or a referrer');
 
-    const [imagePermissionList, linkPermissionList, headerPermissionList] =
-      settingsPanel.querySelectorAll('.tcl-preview-sites');
-    const findForgetLinkButton = () =>
-      Array.from(linkPermissionList?.querySelectorAll('li') ?? [])
-        .find((site) => site.querySelector('span')?.textContent === origin)
-        ?.querySelector('button');
-    await waitFor(
-      findForgetLinkButton,
-      'The Links tab should list the separately allowed link check site',
-    );
+    const list = settingsPanel.querySelector('.tcl-preview-sites');
+    const row = siteRow(settingsPanel, origin);
+    expect(list?.childElementCount === 2 && row, 'Group overlapping permissions by origin');
+    const toggle = row.querySelector('button[aria-expanded]');
+    expect(toggle?.textContent === new URL(origin).host, 'Display the host without its scheme');
+    expect(toggle instanceof HTMLButtonElement, 'Offer keyboard access to site settings');
+    toggle.click();
+    await waitFor(() => toggle.getAttribute('aria-expanded') === 'true', 'Expand site rules');
     const hideModeOption = () =>
       settingsPanel.querySelector('select[name="mediaMode"] option[value="hide"]');
     await waitFor(
-      () => hideModeOption()?.textContent === 'Hide image links recognized by URL',
+      () => hideModeOption()?.textContent === 'Hide image links',
       'Describe the hide mode in the Links tab',
     );
-    expect(imagePermissionList?.textContent?.includes(origin), 'Show the saved image permission');
-    expect(
-      headerPermissionList?.textContent?.includes(origin),
-      'List the separate header permission',
-    );
-    const forgetButton = findForgetLinkButton();
-    expect(forgetButton, 'Offer a button to revoke the link check permission');
-    forgetButton.focus();
-    result.dataset.previewConsent = 'forget';
-    await waitFor(() => !sites.link.has(origin), 'Revoke the automatic link check permission');
+    const mode = row.querySelector('select');
+    expect(mode?.value === 'auto' && !sites.headers.has(origin), 'Save one mode from chat');
+    const images = row.querySelector('input');
+    expect(images?.checked, 'Show the image choice separately');
+    images.click();
+    mode.value = 'off';
+    mode.dispatchEvent(new Event('change', { bubbles: true }));
+    await nextFrames(2);
+    expect(images.checked && mode.value === 'auto', 'Ignore untrusted site changes');
+    const chooseMode = (choice: string) => {
+      // Start a new typeahead search for the first letter of each option.
+      mode.blur();
+      mode.focus({ preventScroll: true });
+      result.dataset.previewConsent = choice;
+    };
+    chooseMode('ask');
+    await waitFor(() => !sites.link.has(origin) && sites.headers.has(origin), 'Ask before loading');
     expect(
       keepsPreview(knownImageLink),
       'Revoking link checks preserves the preview of the recognized image URL',
@@ -793,22 +842,25 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
     imageLink.scrollIntoView({ block: 'center' });
     await waitFor(
       () => previewButton(imageLink, 'once')?.getAttribute('aria-disabled') === 'false',
-      'Revoking automatic downloads falls back to the saved header permission',
+      'Choosing Ask replaces automatic downloads with header checks',
     );
-    expect(!findForgetLinkButton(), 'Remove the revoked permission from the Links tab');
-    expect(settingsPanel.contains(document.activeElement), 'Keep keyboard focus in the Links tab');
+    expect(document.activeElement === mode, 'Keep keyboard focus on the selected rule');
     expect(sites.link.has(savedLinkOrigin), 'Keep a different existing permission');
     expect(sites.image.has(origin), 'Keep the original image permission in storage');
     expect(!imageLink.classList.contains('tcl-source-hidden'), 'Restore the original link');
 
-    const forgetHeaders = headerPermissionList?.querySelector('button');
-    expect(forgetHeaders, 'Offer a button to revoke header checks');
-    forgetHeaders.focus({ preventScroll: true });
-    result.dataset.previewConsent = 'forget-headers';
+    chooseMode('off');
     await waitFor(() => !sites.headers.has(origin), 'Revoke header checks separately');
     expect(showsOnlyLink(imageLink), 'Remove the consent controls after revoking header checks');
-    expect(document.activeElement === headerInput, 'Return focus to the site input');
+    expect(document.activeElement === mode, 'Keep the selector focused while the site remains');
     expect(keepsPreview(manualImageLink), 'Keep a one-time preview');
+    chooseMode('auto');
+    await waitFor(() => sites.link.has(origin), 'Enable automatic checks in settings');
+    await waitFor(
+      () => imagePreview(imageLink)?.naturalWidth === 4,
+      'Automatically download the image',
+    );
+    await checkForgetSite(settingsPanel, sites);
   } finally {
     settingsLifetime.abort();
     settingsPanel.remove();
@@ -821,6 +873,49 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
   }
 }
 
+async function checkForgetSite(panel: HTMLElement, sites: PreviewSites): Promise<void> {
+  const origin = 'https://grouped.example.test';
+  const otherPort = origin + ':8443';
+  chromePreviewGrants.add(origin + '/*');
+  await chrome.storage.local.set({
+    previewSites: [...sites.image, origin, otherPort],
+    linkCheckSites: [...sites.link, origin],
+    previewHeaderSites: [...sites.headers, origin],
+    backgroundPreviewSites: [...sites.background, origin],
+  });
+  await waitFor(() => siteRow(panel, origin) && siteRow(panel, otherPort), 'Keep distinct ports');
+  const row = siteRow(panel, origin);
+  expect(
+    row?.querySelector('select')?.value === 'auto',
+    'Automatic checks take precedence over legacy header checks',
+  );
+  const forget = row?.querySelector<HTMLButtonElement>('.tcl-forget-site');
+  expect(forget, 'Offer one action to forget the whole site');
+  const updates: string[][] = [];
+  const record = (changes: Record<string, chrome.storage.StorageChange>) => {
+    updates.push(Object.keys(changes));
+  };
+  chrome.storage.local.onChanged.addListener(record);
+  try {
+    forget.click();
+    await nextFrames(2);
+    expect(row?.isConnected && !updates.length, 'Ignore a synthetic forget click');
+    forget.focus();
+    result.dataset.previewConsent = 'forget-all';
+    await waitFor(() => !siteRow(panel, origin), 'Forget the entire site');
+    expect(updates.length === 1 && updates[0].length === 4, 'Revoke all choices in one update');
+    expect(
+      Object.values(sites).every((set) => !set.has(origin)),
+      'Clear every saved choice',
+    );
+    expect(!chromePreviewGrants.has(origin + '/*'), 'Remove the optional browser grant');
+    expect(sites.image.has(otherPort), 'Keep the other port');
+    expect(siteRow(panel, otherPort)?.contains(document.activeElement), 'Focus the adjacent host');
+  } finally {
+    chrome.storage.local.onChanged.removeListener(record);
+  }
+}
+
 function chatLink(url: string) {
   const row = document.createElement('div');
   row.className = 'chat-line__message';
@@ -830,6 +925,85 @@ function chatLink(url: string) {
   body.append(link);
   row.append(body);
   return { row, body, link };
+}
+
+async function checkBlockedLink(): Promise<void> {
+  const site = 'https://news.example.test';
+  const { row } = chatLink(site + '/news');
+  const fetch: typeof window.fetch = async () => {
+    throw new TypeError('Cross-origin request blocked');
+  };
+  await withChat({ fetch }, async ({ root, rows }) => {
+    root.append(row);
+    rows.updatePreviewSites({ link: new Set([site]) });
+    rows.invalidate();
+    await waitFor(
+      () => row.querySelector('[data-tcl-action="access"]'),
+      'Offer to retry a blocked link',
+    );
+    const text = row.querySelector('.tcl-preview-status')?.textContent;
+    expect(
+      text?.includes('preview') && !text.includes('image'),
+      'Avoid assuming the link is an image',
+    );
+  });
+}
+
+async function checkAccessRecovery(): Promise<void> {
+  const site = 'https://recovery.example.test';
+  const pattern = site + '/*';
+  const request = () =>
+    requestBackgroundPreviewAccess(new URL(site + '/file.jpeg')).catch(() => 'failed');
+  const forget = () => changePreviewSite({ action: 'forget', purpose: 'all', site });
+  const local = chrome.storage.local;
+  const { get, set } = local;
+  await changePreviewSite({ action: 'allow', purpose: 'image', site });
+  try {
+    local.set = async () => {
+      throw new Error('Write rejected');
+    };
+    const initialRequest = await request();
+    expect(initialRequest === 'failed', 'Report an unsaved grant');
+    expect(!chromePreviewGrants.has(pattern), 'Roll back a newly acquired grant');
+
+    chromePreviewGrants.add(pattern);
+    const retry = await request();
+    expect(retry === 'failed', 'Report a failed retry');
+    expect(chromePreviewGrants.has(pattern), 'Keep a pre-existing permission on failure');
+    local.set = set;
+    await forget();
+    expect(!chromePreviewGrants.has(pattern), 'Forget an exact grant missing from storage');
+    const imageSites = await readPreviewSites('image');
+    expect(!imageSites.has(site), 'Also clear the saved image choice');
+
+    local.set = async (patch: Record<string, unknown>) => {
+      await set(patch);
+      throw new Error('Lost acknowledgement');
+    };
+    const confirmed = await request();
+    expect(confirmed === true, 'Confirm a successful write after a lost reply');
+    expect(chromePreviewGrants.has(pattern), 'Keep the confirmed grant');
+    local.set = set;
+    await forget();
+
+    local.set = async () => {
+      local.get = async () => {
+        throw new Error('Read failed');
+      };
+      throw new Error('Unknown outcome');
+    };
+    const unconfirmed = await request();
+    expect(unconfirmed === 'failed', 'Report an unknown outcome');
+    expect(chromePreviewGrants.has(pattern), 'Do not roll back an unverified write');
+  } finally {
+    Object.assign(local, { get, set });
+    await forget();
+  }
+  for (const required of ['https://api.7tv.app', 'https://www.twitch.tv']) {
+    chromePreviewGrants.add(required + '/*');
+    await changePreviewSite({ action: 'forget', purpose: 'all', site: required });
+    expect(chromePreviewGrants.has(required + '/*'), 'Keep mandatory host permissions');
+  }
 }
 
 async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<void> {
@@ -885,8 +1059,6 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
     try {
       mountSettingsPanel(panel, { locale: createLocaleStore('en'), signal: lifetime.signal });
       panel.querySelector<HTMLButtonElement>('#tab-media')?.click();
-      const revokeButton = (site: string) =>
-        panel.querySelector<HTMLButtonElement>(`[aria-label="Forget ${site}"]`);
       root.append(row, other, direct);
       rows.enqueue(row);
       rows.enqueue(other);
@@ -947,6 +1119,13 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       );
       const firstAccess = accessButton(row);
       expect(firstAccess === document.activeElement, 'Keep focus on the follow-up action');
+      const hint = row.querySelector('.tcl-preview-status');
+      expect(
+        firstAccess?.textContent === 'Load from tubbo.lol via extension' &&
+          hint?.textContent?.includes('permission') &&
+          firstAccess.getAttribute('aria-describedby') === hint.id,
+        'Name the target and explain the browser prompt before requesting access',
+      );
       firstAccess?.click();
       expect(chromePreviewRequests.length === requestStart, 'Ignore a synthetic grant click');
       result.dataset.previewConsent = 'load-background';
@@ -988,9 +1167,13 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       result.dataset.previewConsent = 'deny-other-background';
       await waitFor(
         () =>
-          other.querySelector('.tcl-preview-status')?.textContent ===
-          'Chrome access was not granted',
+          other.querySelector('.tcl-preview-status')?.textContent === 'Permission was not granted',
         'Keep the preview offer after Chrome declines access',
+      );
+      expect(
+        accessButton(other)?.getAttribute('aria-describedby') ===
+          other.querySelector('.tcl-preview-status')?.id,
+        'Associate the retry button with the denial',
       );
       expect(
         requests.join() === [url, url, otherUrl].join(),
@@ -1016,11 +1199,14 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       delayedBackgroundSiteChanges = undefined;
       publishBackgroundSiteChange();
 
-      const imageSites = panel.querySelector('.tcl-preview-sites');
-      const forgetRememberedSite = imageSites?.querySelector<HTMLButtonElement>(
-        `[aria-label="Forget ${otherSite}"]`,
+      const otherRow = siteRow(panel, otherSite);
+      otherRow?.querySelector('button')?.click();
+      await waitFor(
+        () => otherRow?.querySelectorAll('input:checked').length === 2,
+        'Show both grants',
       );
-      expect(forgetRememberedSite, 'Offer to forget automatic previews for the second host');
+      const forgetRememberedSite = otherRow?.querySelector('input');
+      expect(forgetRememberedSite, 'Offer to disable automatic previews for the second host');
       forgetRememberedSite.focus();
       result.dataset.previewConsent = 'forget-background-autoshow';
       await waitFor(() => !rememberedSites.has(otherSite), 'Forget the saved image site');
@@ -1028,13 +1214,16 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
         () => !previewImage(other) && previewButton(other),
         'Restore the one-time offer when automatic previews are disabled',
       );
-      expect(revokeButton(otherSite), 'Keep the separate Chrome grant listed');
+      expect(siteRow(panel, otherSite), 'Keep the separate Chrome grant listed');
 
-      const revoke = revokeButton(firstSite);
+      const firstRow = siteRow(panel, firstSite);
+      firstRow?.querySelector('button')?.click();
+      await waitFor(() => firstRow?.querySelector('input:checked'), 'Show the browser grant');
+      const revoke = firstRow?.querySelector<HTMLInputElement>('input:checked');
       expect(revoke, 'Keep the Chrome grant revocable');
       revoke.focus();
       result.dataset.previewConsent = 'revoke-background';
-      await waitFor(() => !revokeButton(firstSite), 'Remove the first site permission');
+      await waitFor(() => !siteRow(panel, firstSite), 'Remove the first site permission');
       await waitFor(() => !previewImage(row), 'Remove the preview after revocation');
       expect(
         previewImage(direct)?.src === directPreviewSrc,
@@ -1049,7 +1238,7 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
         requests.join() === [url, url, otherUrl, otherUrl].join(),
         'Revocation does not retry the download',
       );
-      expect(revokeButton(otherSite), 'Revoking a host keeps the other grant');
+      expect(siteRow(panel, otherSite), 'Revoking a host keeps the other grant');
       row.scrollIntoView();
       await waitFor(() => accessButton(row), 'Offer access when the revoked preview returns');
 
@@ -1210,7 +1399,7 @@ async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> 
       saved.row.querySelector<HTMLButtonElement>('.tcl-preview-more')?.click();
       const remember = saved.row.querySelector<HTMLButtonElement>('[data-tcl-action="remember"]');
       expect(
-        remember?.textContent === 'Always show from i.giphy.com',
+        remember?.textContent === 'Always show images from i.giphy.com',
         'Disclose the real image host',
       );
       remember.focus({ preventScroll: true });
@@ -1565,7 +1754,10 @@ async function exercisePreviews(): Promise<void> {
     checkUnsupportedImageLink(extension);
   }
   await checkPinnedLinks();
+  await checkDirectJpeg(jpeg);
+  await checkBlockedLink();
   await checkExtensionlessLinks(jpeg);
+  await checkAccessRecovery();
   await checkBackgroundAccess(jpeg);
   await checkInlineActions(webp);
   await checkOffscreenPreviews('both');

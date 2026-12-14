@@ -355,12 +355,18 @@ class LinkPreview {
     }
     this.backgroundAccess = 'requesting';
     this.refresh();
-    const allowed = await requestBackgroundPreviewAccess(this.requestUrl).catch(() => false);
+    const allowed = await requestBackgroundPreviewAccess(this.requestUrl).catch(() => undefined);
     if (this.backgroundAccess !== 'requesting') {
       return;
     }
     if (!this.placement?.anchor.isConnected) {
       this.backgroundAccess = 'needed';
+      return;
+    }
+    if (allowed === undefined) {
+      this.backgroundAccess = 'needed';
+      this.saving = 'unconfirmed';
+      this.refresh();
       return;
     }
     if (!allowed) {

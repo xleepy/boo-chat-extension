@@ -23,6 +23,7 @@
 - При работе над UI прочитай [React Best Practices](docs/agent-guides/react-best-practices.md) и применяй подходящие рекомендации. Ориентируйся на [официальную документацию React](https://react.dev/) и [React Best Practices от Vercel](https://vercel.com/blog/introducing-react-best-practices).
 - Для UI внутри Twitch следуй дизайн-паттернам текущего интерфейса Twitch. Ориентируйся на аналогичные элементы чата, их темы, отступы, поведение меню и управление с клавиатуры.
 - При работе с TypeScript используй [TypeScript Best Practices и гайды](docs/agent-guides/typescript-best-practices.md). Источник истины по языку и компилятору — [официальная документация TypeScript](https://www.typescriptlang.org/).
+- Если результат `await` нужен дальше, сначала сохрани его в именованную переменную. Используй её в условии, при обращении к свойству или в аргументах вызова. Сохраняй порядок проверок, чтобы не запускать лишние асинхронные операции.
 - В рендере React-компонентов можно использовать логические выражения `&&` и `||`. При применении правил оформления TypeScript сохраняй существующие условия рендера.
 - Используй PascalCase для React-компонентов и именованные условия в рендере. Оформляй многострочные JSX-теги по одному пропсу на строку.
 - При работе с состоянием и загрузкой данных используй [Zustand Best Practices](docs/agent-guides/zustand-best-practices.md) и [официальную документацию Zustand](https://zustand.docs.pmnd.rs/).

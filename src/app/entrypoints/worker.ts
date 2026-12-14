@@ -7,6 +7,7 @@ import {
   storePreviewSite,
   writePreviewSites,
 } from '@/entities/preview-site';
+import type { PreviewSitePurpose } from '@/entities/preview-site';
 import { loadEmotes } from '@/entities/emote';
 import { parseRecentSelection, saveRecentEmote } from '@/entities/emote';
 import { isRecord } from '@/shared/lib/validation';
@@ -35,10 +36,14 @@ function pruneBackgroundPreviewAccess(): Promise<void> {
     const previousSize = sites.size;
     for (const site of sites) {
       const target = backgroundPreviewTarget(site);
-      if (target && (await chrome.permissions.contains(target.permission))) {
+      if (!target) {
+        sites.delete(site);
         continue;
       }
-      sites.delete(site);
+      const granted = await chrome.permissions.contains(target.permission);
+      if (!granted) {
+        sites.delete(site);
+      }
     }
     if (sites.size !== previousSize) {
       await writePreviewSites('background', sites);
@@ -48,21 +53,41 @@ function pruneBackgroundPreviewAccess(): Promise<void> {
 
 const pendingPreviewAccess = new Map<string, Promise<boolean>>();
 
-async function savePreviewAccess({ url, permission }: BackgroundPreviewTarget): Promise<boolean> {
-  if (!(await chrome.permissions.contains(permission))) {
+async function savePreviewAccess(
+  { url, permission }: BackgroundPreviewTarget,
+  hadAccess: boolean | undefined,
+): Promise<boolean> {
+  const hasAccess = await chrome.permissions.contains(permission);
+  if (!hasAccess) {
     return false;
   }
-  await storePreviewSite({ action: 'allow', purpose: 'background', site: url.origin });
-  return true;
+  try {
+    await storePreviewSite(url.origin, { background: true });
+    return true;
+  } catch (error) {
+    // A lost acknowledgement can follow a successful write. Only undo a new
+    // grant when a fresh read confirms that the site was not saved.
+    const saved = await readPreviewSites('background');
+    if (saved.has(url.origin)) {
+      return true;
+    }
+    if (hadAccess === false) {
+      await revokePreviewAccess(url.origin);
+    }
+    throw error;
+  }
 }
 
 async function grantPreviewAccess(target: BackgroundPreviewTarget): Promise<boolean> {
-  // Request the exact host while the initiating click is still active.
-  const granted = await chrome.permissions.request(target.permission);
+  // Start the permission check first, but request access in the same click.
+  const [hadAccess, granted] = await Promise.all([
+    chrome.permissions.contains(target.permission).catch(() => undefined),
+    chrome.permissions.request(target.permission),
+  ]);
   if (!granted) {
     return false;
   }
-  return queueWrite(() => savePreviewAccess(target));
+  return queueWrite(() => savePreviewAccess(target, hadAccess));
 }
 
 function requestPreviewAccess(value: unknown): Promise<boolean> | undefined {
@@ -75,43 +100,76 @@ function requestPreviewAccess(value: unknown): Promise<boolean> | undefined {
   );
 }
 
-function forgetPreviewAccess({ url, permission }: BackgroundPreviewTarget): Promise<void> {
-  return queueWrite(async () => {
-    const site = url.origin;
-    const sites = await readPreviewSites('background');
-    if (!sites.delete(site)) {
-      return;
-    }
-    const [pattern] = permission.origins;
-    const manifest = chrome.runtime.getManifest();
-    const isRequired =
-      manifest.host_permissions?.includes(pattern) ||
-      manifest.content_scripts?.some(({ matches }) => matches?.includes(pattern));
-    if (!isRequired) {
-      await chrome.permissions.remove(permission);
-    }
-    await writePreviewSites('background', sites);
-  });
+async function hasExactHostGrant(pattern: string): Promise<boolean> {
+  const { origins } = await chrome.permissions.getAll();
+  return origins?.includes(pattern) ?? false;
 }
 
-function updatePreviewSite(message: Record<string, unknown>): Promise<void> | undefined {
-  const { action, purpose = 'image' } = message;
-  const site = previewSite(message.site);
-  const isValidAction = action === 'allow' || action === 'forget';
-  if (!site || !isValidAction) {
-    return;
-  }
-  if (purpose === 'image' || purpose === 'link' || purpose === 'headers') {
-    return queueWrite(() => storePreviewSite({ action, purpose, site }));
-  }
-  if (purpose !== 'background' || action !== 'forget') {
-    return;
-  }
+async function revokePreviewAccess(site: string): Promise<void> {
   const target = backgroundPreviewTarget(site);
   if (!target) {
     return;
   }
-  return forgetPreviewAccess(target);
+  const { permission } = target;
+  const [pattern] = permission.origins;
+  const manifest = chrome.runtime.getManifest();
+  const isRequired =
+    manifest.host_permissions?.includes(pattern) ||
+    manifest.content_scripts?.some(({ matches }) => matches?.includes(pattern));
+  if (isRequired) {
+    return;
+  }
+  const granted = await hasExactHostGrant(pattern);
+  if (!granted) {
+    return;
+  }
+  const removed = await chrome.permissions.remove(permission);
+  if (removed) {
+    return;
+  }
+  const stillGranted = await hasExactHostGrant(pattern);
+  if (stillGranted) {
+    throw new Error('Preview access still granted');
+  }
+}
+
+function previewPermissions(
+  message: Record<string, unknown>,
+): Partial<Record<PreviewSitePurpose, boolean>> | undefined {
+  const { action, purpose = 'image', mode } = message;
+  const isLinkMode = mode === 'off' || mode === 'ask' || mode === 'auto';
+  if (action === 'set-link-mode' && isLinkMode) {
+    return { headers: mode === 'ask', link: mode === 'auto' };
+  }
+  if (action === 'forget' && purpose === 'all') {
+    return { image: false, headers: false, link: false, background: false };
+  }
+  if (action === 'forget' && purpose === 'background') {
+    return { background: false };
+  }
+  if (action === 'allow' && purpose === 'link') {
+    return { headers: false, link: true };
+  }
+  if (action !== 'allow' && action !== 'forget') {
+    return;
+  }
+  if (purpose === 'image' || purpose === 'link' || purpose === 'headers') {
+    return { [purpose]: action === 'allow' };
+  }
+}
+
+function updatePreviewSite(message: Record<string, unknown>): Promise<void> | undefined {
+  const site = previewSite(message.site);
+  const permissions = previewPermissions(message);
+  if (!site || !permissions) {
+    return;
+  }
+  return queueWrite(async () => {
+    if (permissions.background === false) {
+      await revokePreviewAccess(site);
+    }
+    await storePreviewSite(site, permissions);
+  });
 }
 
 chrome.permissions.onRemoved.addListener(({ origins }) => {
@@ -121,7 +179,10 @@ chrome.permissions.onRemoved.addListener(({ origins }) => {
   void pruneBackgroundPreviewAccess().catch(() => {});
 });
 void pruneBackgroundPreviewAccess().catch(() => {});
-installBackgroundPreviewLoader(async (site) => (await readPreviewSites('background')).has(site));
+installBackgroundPreviewLoader(async (site) => {
+  const sites = await readPreviewSites('background');
+  return sites.has(site);
+});
 
 chrome.runtime.onMessage.addListener((raw: unknown, sender, respond) => {
   if (sender.id !== chrome.runtime.id || !isRecord(raw)) return false;

@@ -1,5 +1,6 @@
 import { MessagePreviews } from '@/features/link-previews';
 import { createLocaleStore } from '@/shared/i18n';
+import belarusian from '@/shared/i18n/locales/be.json';
 import english from '@/shared/i18n/locales/en.json';
 import russian from '@/shared/i18n/locales/ru.json';
 import ukrainian from '@/shared/i18n/locales/uk.json';
@@ -122,7 +123,7 @@ async function exerciseLocale(): Promise<void> {
     locale.getState().setLanguage('uk');
     expect(locale.getState().locale === current, 'The same language should keep its snapshot');
 
-    for (const read of reads) read({ language: 'ru' });
+    for (const read of reads) read({ language: 'ru', mediaMode: 'hide' });
     await waitFor(
       () =>
         tabName(options) === russian.settingsTabGeneral.message &&
@@ -143,6 +144,32 @@ async function exerciseLocale(): Promise<void> {
       'Expected the Belarusian browser locale',
     );
     expect(dialog.lang === 'uk', 'Expected the chat preference to stay scoped to the chat');
+
+    for (const listener of listeners) {
+      listener({ previewHeaderSites: { newValue: ['https://images.example.test'] } });
+    }
+    dialog.querySelector<HTMLButtonElement>('#tab-media')?.click();
+    await waitFor(() => dialog.querySelector('.tcl-site-toggle'), 'Show the saved site');
+    dialog.querySelector<HTMLButtonElement>('.tcl-site-toggle')?.click();
+    const catalogs = { en: english, ru: russian, uk: ukrainian, be: belarusian };
+    for (const language of ['en', 'ru', 'uk', 'be'] as const) {
+      locale.getState().setLanguage(language);
+      const catalog = catalogs[language];
+      await waitFor(() => dialog.lang === language, 'Apply the preview settings language');
+      const mode = dialog.querySelector<HTMLSelectElement>('.tcl-preview-sites select');
+      expect(
+        mode?.checkVisibility() &&
+          mode.value === 'ask' &&
+          mode.selectedOptions[0].textContent === catalog.settingsLinksAsk.message,
+        'Keep the expanded rule and translate its selection in ' + language,
+      );
+      expect(
+        dialog.querySelector('[name="mediaMode"] option:checked')?.textContent ===
+          catalog.settingsMediaHide.message &&
+          dialog.textContent?.includes(catalog.settingsMediaHideHint.message),
+        'Explain which links are hidden in ' + language,
+      );
+    }
   } finally {
     previews.clear();
     window.fetch = originalFetch;
