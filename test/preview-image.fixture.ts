@@ -952,7 +952,8 @@ async function checkBlockedLink(): Promise<void> {
 async function checkAccessRecovery(): Promise<void> {
   const site = 'https://recovery.example.test';
   const pattern = site + '/*';
-  const request = () => requestBackgroundPreviewAccess(new URL(site + '/file.jpeg'));
+  const request = () =>
+    requestBackgroundPreviewAccess(new URL(site + '/file.jpeg')).catch(() => 'failed');
   const forget = () => changePreviewSite({ action: 'forget', purpose: 'all', site });
   const local = chrome.storage.local;
   const { get, set } = local;
@@ -961,22 +962,26 @@ async function checkAccessRecovery(): Promise<void> {
     local.set = async () => {
       throw new Error('Write rejected');
     };
-    expect((await request().catch(() => 'failed')) === 'failed', 'Report an unsaved grant');
+    const initialRequest = await request();
+    expect(initialRequest === 'failed', 'Report an unsaved grant');
     expect(!chromePreviewGrants.has(pattern), 'Roll back a newly acquired grant');
 
     chromePreviewGrants.add(pattern);
-    expect((await request().catch(() => 'failed')) === 'failed', 'Report a failed retry');
+    const retry = await request();
+    expect(retry === 'failed', 'Report a failed retry');
     expect(chromePreviewGrants.has(pattern), 'Keep a pre-existing permission on failure');
     local.set = set;
     await forget();
     expect(!chromePreviewGrants.has(pattern), 'Forget an exact grant missing from storage');
-    expect(!(await readPreviewSites('image')).has(site), 'Also clear the saved image choice');
+    const imageSites = await readPreviewSites('image');
+    expect(!imageSites.has(site), 'Also clear the saved image choice');
 
     local.set = async (patch: Record<string, unknown>) => {
       await set(patch);
       throw new Error('Lost acknowledgement');
     };
-    expect(await request(), 'Confirm a successful write after a lost reply');
+    const confirmed = await request();
+    expect(confirmed === true, 'Confirm a successful write after a lost reply');
     expect(chromePreviewGrants.has(pattern), 'Keep the confirmed grant');
     local.set = set;
     await forget();
@@ -987,7 +992,8 @@ async function checkAccessRecovery(): Promise<void> {
       };
       throw new Error('Unknown outcome');
     };
-    expect((await request().catch(() => 'failed')) === 'failed', 'Report an unknown outcome');
+    const unconfirmed = await request();
+    expect(unconfirmed === 'failed', 'Report an unknown outcome');
     expect(chromePreviewGrants.has(pattern), 'Do not roll back an unverified write');
   } finally {
     Object.assign(local, { get, set });

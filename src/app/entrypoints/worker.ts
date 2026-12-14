@@ -36,10 +36,14 @@ function pruneBackgroundPreviewAccess(): Promise<void> {
     const previousSize = sites.size;
     for (const site of sites) {
       const target = backgroundPreviewTarget(site);
-      if (target && (await chrome.permissions.contains(target.permission))) {
+      if (!target) {
+        sites.delete(site);
         continue;
       }
-      sites.delete(site);
+      const granted = await chrome.permissions.contains(target.permission);
+      if (!granted) {
+        sites.delete(site);
+      }
     }
     if (sites.size !== previousSize) {
       await writePreviewSites('background', sites);
@@ -53,7 +57,8 @@ async function savePreviewAccess(
   { url, permission }: BackgroundPreviewTarget,
   hadAccess: boolean | undefined,
 ): Promise<boolean> {
-  if (!(await chrome.permissions.contains(permission))) {
+  const hasAccess = await chrome.permissions.contains(permission);
+  if (!hasAccess) {
     return false;
   }
   try {
@@ -95,6 +100,11 @@ function requestPreviewAccess(value: unknown): Promise<boolean> | undefined {
   );
 }
 
+async function hasExactHostGrant(pattern: string): Promise<boolean> {
+  const { origins } = await chrome.permissions.getAll();
+  return origins?.includes(pattern) ?? false;
+}
+
 async function revokePreviewAccess(site: string): Promise<void> {
   const target = backgroundPreviewTarget(site);
   if (!target) {
@@ -106,12 +116,19 @@ async function revokePreviewAccess(site: string): Promise<void> {
   const isRequired =
     manifest.host_permissions?.includes(pattern) ||
     manifest.content_scripts?.some(({ matches }) => matches?.includes(pattern));
-  const hasExactGrant = async () => (await chrome.permissions.getAll()).origins?.includes(pattern);
-  if (isRequired || !(await hasExactGrant())) {
+  if (isRequired) {
+    return;
+  }
+  const granted = await hasExactHostGrant(pattern);
+  if (!granted) {
     return;
   }
   const removed = await chrome.permissions.remove(permission);
-  if (!removed && (await hasExactGrant())) {
+  if (removed) {
+    return;
+  }
+  const stillGranted = await hasExactHostGrant(pattern);
+  if (stillGranted) {
     throw new Error('Preview access still granted');
   }
 }
@@ -120,11 +137,9 @@ function previewPermissions(
   message: Record<string, unknown>,
 ): Partial<Record<PreviewSitePurpose, boolean>> | undefined {
   const { action, purpose = 'image', mode } = message;
-  if (action === 'set-link-mode') {
-    if (mode === 'off' || mode === 'ask' || mode === 'auto') {
-      return { headers: mode === 'ask', link: mode === 'auto' };
-    }
-    return;
+  const isLinkMode = mode === 'off' || mode === 'ask' || mode === 'auto';
+  if (action === 'set-link-mode' && isLinkMode) {
+    return { headers: mode === 'ask', link: mode === 'auto' };
   }
   if (action === 'forget' && purpose === 'all') {
     return { image: false, headers: false, link: false, background: false };
@@ -146,14 +161,15 @@ function previewPermissions(
 function updatePreviewSite(message: Record<string, unknown>): Promise<void> | undefined {
   const site = previewSite(message.site);
   const permissions = previewPermissions(message);
-  if (site && permissions) {
-    return queueWrite(async () => {
-      if (permissions.background === false) {
-        await revokePreviewAccess(site);
-      }
-      await storePreviewSite(site, permissions);
-    });
+  if (!site || !permissions) {
+    return;
   }
+  return queueWrite(async () => {
+    if (permissions.background === false) {
+      await revokePreviewAccess(site);
+    }
+    await storePreviewSite(site, permissions);
+  });
 }
 
 chrome.permissions.onRemoved.addListener(({ origins }) => {
@@ -163,7 +179,10 @@ chrome.permissions.onRemoved.addListener(({ origins }) => {
   void pruneBackgroundPreviewAccess().catch(() => {});
 });
 void pruneBackgroundPreviewAccess().catch(() => {});
-installBackgroundPreviewLoader(async (site) => (await readPreviewSites('background')).has(site));
+installBackgroundPreviewLoader(async (site) => {
+  const sites = await readPreviewSites('background');
+  return sites.has(site);
+});
 
 chrome.runtime.onMessage.addListener((raw: unknown, sender, respond) => {
   if (sender.id !== chrome.runtime.id || !isRecord(raw)) return false;
