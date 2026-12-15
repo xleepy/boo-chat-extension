@@ -1,7 +1,9 @@
 import { BODY, ROW } from '@/shared/lib/twitch';
 import type { TooltipContent } from '../ui/chat-tooltip';
 
-const REPLY_LINE = '.reply-line, [class*="reply-line--"], .chat-line__reply';
+// Twitch highlights the viewer's name inside the quote with reply-line--mentioned.
+const REPLY_LINE =
+  '.reply-line, [class*="reply-line--"]:not(.reply-line--mentioned), .chat-line__reply';
 const REPLY_AUTHOR = /^\s*[^@]*(@[\da-z_]{1,25})\s*[:：]\s*([\s\S]*)$/i;
 const ACTION = 'button, a[href], [role="button"]';
 const CONTROL = ACTION + ', [tabindex]';
