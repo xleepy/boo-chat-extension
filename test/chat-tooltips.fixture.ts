@@ -129,12 +129,14 @@ async function checkTwitchReply(chat: ChatRows, root: HTMLElement): Promise<void
   const quote = row.appendChild(document.createElement('p'));
   const author = document.createElement('span');
   author.dir = 'auto';
+  author.className = 'reply-line--mentioned';
   author.textContent = '@pixeltea';
   const message = document.createElement('span');
   message.dir = 'auto';
-  message.textContent = 'Is this the original message?';
+  const fullMessage = 'Is this the original message?';
+  message.textContent = 'Is this the original…';
   quote.append('Replying to ', author, ': ', message);
-  quote.title = message.textContent;
+  quote.title = fullMessage;
   root.prepend(row);
   chat.enqueue(row);
   await awaitRender();
@@ -146,13 +148,21 @@ async function checkTwitchReply(chat: ChatRows, root: HTMLElement): Promise<void
     quote.getAttribute('title') === '' && quote.tabIndex === 0,
     'Replace the native Twitch hint',
   );
-  hover(message);
   expect(
-    tooltip()?.querySelector('.tcl-chat-tooltip-author')?.textContent === '@pixeltea' &&
-      tooltip()?.textContent === '@pixeltea' + message.textContent,
-    'Use a message-only title in the Twitch paragraph without a reply class',
+    quote.querySelector('.reply-line--mentioned') === author && !author.hasAttribute('tabindex'),
+    'Keep the viewer highlight without adding a separate focus target',
   );
+  for (const target of [author, message]) {
+    hover(target);
+    expect(
+      tooltip()?.querySelector('.tcl-chat-tooltip-author')?.textContent === '@pixeltea' &&
+        tooltip()?.textContent === '@pixeltea' + fullMessage,
+      'Show the full quote over both the highlighted viewer name and the message',
+    );
+    quote.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  }
   checkReplyAuthorColor(chat, root, quote);
+  author.classList.remove('reply-line--mentioned');
   message.textContent = '@reader: is this the original message?';
   quote.title = message.textContent;
   chat.updateReplyTooltip(row);
