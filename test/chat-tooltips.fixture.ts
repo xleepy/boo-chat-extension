@@ -15,13 +15,17 @@ function expect(condition: unknown, message: string): asserts condition {
 }
 
 function makeEmote(code: string, provider: EmoteProvider): Emote {
-  const id = '54fa8f1401e468494b85b537';
-  const host = provider === 'sevenTV' ? '7tv.app' : 'betterttv.com';
+  const id = provider === 'ffz' ? '501379' : '54fa8f1401e468494b85b537';
+  const pages = {
+    sevenTV: 'https://7tv.app/emotes/' + id,
+    betterTTV: 'https://betterttv.com/emotes/' + id,
+    ffz: 'https://www.frankerfacez.com/emoticon/' + id + '-' + code,
+  };
   return {
     code,
     provider,
     id,
-    page: 'https://' + host + '/emotes/' + id,
+    page: pages[provider],
     image: pixel,
     width: 28,
     height: 28,
@@ -319,7 +323,7 @@ async function exercise(): Promise<void> {
   const fullQuote = quote.title;
   const message = row.appendChild(document.createElement('span'));
   message.dataset.aTarget = 'chat-line-message-body';
-  message.textContent = '7TVSample BttvSample';
+  message.textContent = '7TVSample BttvSample WeirdCat';
 
   const sevenTV = {
     ...makeEmote('7TVSample', 'sevenTV'),
@@ -327,7 +331,8 @@ async function exercise(): Promise<void> {
     image: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="84" height="28"/>',
   };
   const betterTTV = makeEmote('BttvSample', 'betterTTV');
-  const emotes = new Map([sevenTV, betterTTV].map((item) => [item.code, item]));
+  const ffz = makeEmote('WeirdCat', 'ffz');
+  const emotes = new Map([sevenTV, betterTTV, ffz].map((item) => [item.code, item]));
   const locale = createLocaleStore('en');
   let settings = { ...defaults, copyMessages: true };
   const chat = new ChatRows(locale, () => ({ settings, emotes }));
@@ -399,8 +404,8 @@ async function exercise(): Promise<void> {
     await new Promise((resolve) => window.setTimeout(resolve, 220));
     expect(!tooltip(), 'Late clipboard feedback must not keep the tooltip open after pointerout');
 
-    const [first, second] = row.querySelectorAll<HTMLAnchorElement>('.tcl-emote');
-    expect(first && second, 'Both third-party emotes are available');
+    const [first, second, third] = row.querySelectorAll<HTMLAnchorElement>('.tcl-emote');
+    expect(first && second && third, 'All three third-party emotes are available');
     const rowGeometry = row.getBoundingClientRect();
     first.click();
     expect(
@@ -424,7 +429,15 @@ async function exercise(): Promise<void> {
     );
     checkProviderLink(betterTTV);
     await checkPreviewImage(betterTTV, 140);
-    second.click();
+    third.click();
+    expect(
+      tooltip()?.querySelector('.tcl-chat-tooltip-provider')?.textContent === 'FrankerFaceZ' &&
+        tooltip()?.querySelector('.tcl-chat-tooltip-name')?.textContent === ffz.code,
+      'Clicking a channel emote opens the FrankerFaceZ preview',
+    );
+    checkProviderLink(ffz);
+    await checkPreviewImage(ffz, 140);
+    third.click();
     expect(!tooltip(), 'Clicking the same emote dismisses its preview');
     let followsLink = false;
     first.addEventListener(

@@ -134,7 +134,13 @@ async function exerciseGifDescription(root: HTMLElement): Promise<void> {
 }
 
 async function exercise(): Promise<void> {
-  const settings = { language: 'en', sevenTV: false, betterTTV: false, hideNativeGifs: true };
+  const settings = {
+    language: 'en',
+    sevenTV: false,
+    betterTTV: false,
+    ffz: false,
+    hideNativeGifs: true,
+  };
   Object.assign(globalThis, {
     chrome: {
       i18n: { getMessage: () => 'en' },

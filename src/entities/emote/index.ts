@@ -4,6 +4,8 @@ export {
   emoteScopes,
   emoteSource,
   hasEmoteProvider,
+  isEmoteProvider,
+  mapEmoteProviders,
   SET_REFRESH_MS,
 } from './model/emotes';
 export type {

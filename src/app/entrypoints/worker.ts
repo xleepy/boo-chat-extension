@@ -8,8 +8,12 @@ import {
   writePreviewSites,
 } from '@/entities/preview-site';
 import type { PreviewSitePurpose } from '@/entities/preview-site';
-import { loadEmotes } from '@/entities/emote';
-import { parseRecentSelection, saveRecentEmote } from '@/entities/emote';
+import {
+  isEmoteProvider,
+  loadEmotes,
+  parseRecentSelection,
+  saveRecentEmote,
+} from '@/entities/emote';
 import { isRecord } from '@/shared/lib/validation';
 
 let pendingWrite: Promise<unknown> = Promise.resolve();
@@ -193,7 +197,9 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, respond) => {
   let result: Promise<unknown> | undefined;
 
   if (type === 'load-emotes' && isTwitch) {
-    if (provider !== 'sevenTV' && provider !== 'betterTTV') return false;
+    if (!isEmoteProvider(provider)) {
+      return false;
+    }
     if (channelId !== undefined && (typeof channelId !== 'string' || !/^\d{1,20}$/.test(channelId)))
       return false;
     const { refreshAfter } = raw;

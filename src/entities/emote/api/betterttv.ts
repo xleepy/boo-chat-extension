@@ -1,3 +1,4 @@
+import { emoteImageDimension } from '../model/emotes';
 import type { Emote } from '../model/emotes';
 import type { BetterTTVEmoteChange } from '../model/betterttv-channel-changes';
 import { betterTTVImageUrl, isBetterTTVId } from './betterttv-format';
@@ -10,11 +11,6 @@ const EVENT_API = 'wss://sockets.betterttv.net/ws';
 
 function isEmoteCode(value: unknown): value is string {
   return typeof value === 'string' && /^[^\s]{1,100}$/u.test(value);
-}
-
-function imageDimension(value: unknown): number {
-  const valid = typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= 512;
-  return valid ? value : 28;
 }
 
 function normalizeEmote(value: unknown): Emote | undefined {
@@ -31,8 +27,8 @@ function normalizeEmote(value: unknown): Emote | undefined {
     page: 'https://betterttv.com/emotes/' + id,
     image: betterTTVImageUrl(id),
     stillImage: hasAnimation ? betterTTVImageUrl(id, 'static') : undefined,
-    width: imageDimension(width),
-    height: imageDimension(height),
+    width: emoteImageDimension(width),
+    height: emoteImageDimension(height),
     listed: true,
     overlay: modifier === true,
   };

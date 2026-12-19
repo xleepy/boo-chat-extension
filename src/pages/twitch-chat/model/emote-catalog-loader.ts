@@ -7,6 +7,7 @@ import {
   emoteProviders,
   emoteScopes,
   hasEmoteProvider,
+  mapEmoteProviders,
   sameEmoteCatalog,
   SET_REFRESH_MS,
 } from '@/entities/emote';
@@ -81,10 +82,10 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
       }
     },
   });
-  private readonly slots: EmoteSets<EmoteSlot> = {
-    sevenTV: { channel: emptySlot(), global: emptySlot() },
-    betterTTV: { channel: emptySlot(), global: emptySlot() },
-  };
+  private readonly slots: EmoteSets<EmoteSlot> = mapEmoteProviders(() => ({
+    channel: emptySlot(),
+    global: emptySlot(),
+  }));
   private snapshot: EmoteCatalogSnapshot = {
     catalog: createEmoteCatalog(undefined, this.emoteSets.current, defaults),
     status: this.readStatus(),
@@ -251,13 +252,16 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
   }
 
   private readStatus(): EmoteSets<EmoteSetStatus> {
-    const status = (slots: Record<EmoteScope, EmoteSlot>): Record<EmoteScope, EmoteSetStatus> => {
+    return mapEmoteProviders((provider) => {
+      const slots = this.slots[provider];
       let channel = slots.channel.status;
-      if (!this.route.key) channel = 'ready';
-      else if (!this.channel) channel = this.channelLookup.status;
+      if (!this.route.key) {
+        channel = 'ready';
+      } else if (!this.channel) {
+        channel = this.channelLookup.status;
+      }
       return { channel, global: slots.global.status };
-    };
-    return { sevenTV: status(this.slots.sevenTV), betterTTV: status(this.slots.betterTTV) };
+    });
   }
 
   private publishCatalog(): boolean {

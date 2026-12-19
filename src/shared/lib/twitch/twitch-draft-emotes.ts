@@ -17,6 +17,7 @@ const IMAGE_REQUEST = {
 const EMOTE_CODE = /^[^\s\p{Cc}]{1,100}$/u;
 const CDN_IMAGE =
   /^https:\/\/(?:cdn\.7tv\.app|cdn\.betterttv\.net)\/emote\/[a-z\d-]+\/[a-z\d_.-]+$/i;
+const FFZ_IMAGE = /^https:\/\/cdn\.frankerfacez\.com\/emote\/[1-9]\d*\/(?:animated\/)?[124]$/;
 const TWITCH_EMOTE_FRAGMENT = 6;
 
 type EmoteImageLookup = (code: string) => string | undefined;
@@ -148,7 +149,10 @@ function lastInsertedText(editor: SlateEditor, from = 0): string | undefined {
 }
 
 function readImage(value: unknown): string | undefined {
-  if (typeof value === 'string' && CDN_IMAGE.test(value)) {
+  if (typeof value !== 'string') {
+    return;
+  }
+  if (CDN_IMAGE.test(value) || FFZ_IMAGE.test(value)) {
     return value;
   }
 }

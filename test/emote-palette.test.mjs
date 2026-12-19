@@ -510,6 +510,23 @@ async function checkRecentEmoteHistory({ send, evaluate }) {
       trusted: () => clickRecentEmoteTarget({ send, evaluate }, target, mouse.button),
     });
   }
+
+  await evaluate('recentEmotesFixture.reset()');
+  await clickRecentEmoteTarget(
+    { send, evaluate },
+    'document.querySelector("[data-a-target=emote-picker-button]")',
+  );
+  const menu = "document.getElementById('tcl-emote-menu').shadowRoot";
+  await clickRecentEmoteTarget({ send, evaluate }, `${menu}.querySelector('[data-provider=ffz]')`);
+  await clickRecentEmoteTarget(
+    { send, evaluate },
+    `${menu}.querySelector('[data-group=ffz-channel] button.emote')`,
+  );
+  const selection = await evaluate('recentEmotesFixture.read()');
+  assert.deepEqual(selection, {
+    draft: 'fallDamage ',
+    history: [{ provider: 'ffz', id: '739826', code: 'fallDamage' }],
+  });
 }
 
 testInBrowser(
@@ -650,7 +667,11 @@ testInBrowser(
   (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
 );
 testInBrowser(
-  'emote suggestions combine Twitch, 7TV and BetterTTV in the Boo composer',
+  'FrankerFaceZ catalogs respect channel and global availability and image variants',
+  'frankerfacez.fixture.ts',
+);
+testInBrowser(
+  'emote suggestions combine Twitch, 7TV, BetterTTV and FrankerFaceZ in the Boo composer',
   'emote-suggestions.fixture.ts',
 );
 testInBrowser(
@@ -693,7 +714,7 @@ testInBrowser(
   'chat-copy-actions.fixture.ts',
 );
 testInBrowser(
-  'chat tooltips preserve reply context and open previews for both third-party providers',
+  'chat tooltips preserve reply context and open previews for all third-party providers',
   'chat-tooltips.fixture.ts',
   (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
 );

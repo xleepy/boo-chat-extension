@@ -51,8 +51,7 @@ export function SettingsForm({
   }
 
   const items = settingsTabs.map(({ id, label }) => {
-    let title = '7TV';
-    if (label) title = message(label);
+    const title = message(label);
     if (id === 'about') {
       return { id, label: title, content: <AboutProject />, focusable: true };
     }

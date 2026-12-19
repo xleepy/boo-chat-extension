@@ -15,6 +15,7 @@ export type EmoteCatalogSettings = Record<EmoteProvider | 'unlistedEmotes', bool
 
 export interface EmoteCatalog {
   byCode: ReadonlyMap<string, Emote>;
+  // Only codes that can be offered in the picker, in display order.
   groups: readonly EmoteGroup[];
 }
 
@@ -39,7 +40,7 @@ export function createEmoteCatalog(
   const byCode = new Map<string, Emote>();
   const groups: EmoteGroup[] = [];
 
-  // Channel aliases take priority over globals, with 7TV first within each scope.
+  // Channel aliases take priority over globals across all providers.
   for (const scope of emoteScopes) {
     for (const provider of emoteProviders) {
       if (!settings[provider]) {
@@ -52,7 +53,9 @@ export function createEmoteCatalog(
           continue;
         }
         byCode.set(emote.code, emote);
-        available.push(emote);
+        if (!emote.hidden) {
+          available.push(emote);
+        }
       }
       groups.push({
         id: `${provider}-${scope}`,
@@ -68,11 +71,13 @@ export function createEmoteCatalog(
 
 function sameEmote(first: Emote, second: Emote): boolean {
   return (
-    first.code === second.code &&
+    first.provider === second.provider &&
     first.id === second.id &&
     first.page === second.page &&
     first.image === second.image &&
     first.stillImage === second.stillImage &&
+    first.largeImage === second.largeImage &&
+    first.largeStillImage === second.largeStillImage &&
     first.width === second.width &&
     first.height === second.height &&
     first.overlay === second.overlay
@@ -80,14 +85,22 @@ function sameEmote(first: Emote, second: Emote): boolean {
 }
 
 export function sameEmoteCatalog(previous: EmoteCatalog, next: EmoteCatalog): boolean {
-  if (previous.groups.length !== next.groups.length) return false;
+  if (previous.groups.length !== next.groups.length || previous.byCode.size !== next.byCode.size) {
+    return false;
+  }
+  for (const [code, emote] of previous.byCode) {
+    const other = next.byCode.get(code);
+    if (!other || (emote !== other && !sameEmote(emote, other))) {
+      return false;
+    }
+  }
   return previous.groups.every((group, index) => {
     const other = next.groups[index];
     return (
       group.id === other.id &&
       group.channelLogin === other.channelLogin &&
       group.emotes.length === other.emotes.length &&
-      group.emotes.every((emote, emoteIndex) => sameEmote(emote, other.emotes[emoteIndex]))
+      group.emotes.every((emote, emoteIndex) => emote.code === other.emotes[emoteIndex].code)
     );
   });
 }

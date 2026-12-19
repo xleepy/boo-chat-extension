@@ -174,6 +174,20 @@ async function testDraftEmotes(): Promise<void> {
   previewTwitchDraftEmote(picked.input, 'peepoHappy');
   check(picked.emotes().length === 1, 'a picked emote must preview immediately');
 
+  const ffz = 'https://cdn.frankerfacez.com/emote/739826/';
+  for (const path of ['2', 'animated/2']) {
+    const preview = draft('fallDamage');
+    preview.catalog.set('fallDamage', ffz + path);
+    preview.editor.insertText(' ');
+    check(preview.emotes().length === 1, 'allow static and animated FFZ draft images');
+  }
+  for (const path of ['animated/3', '2?redirect=1', '../2']) {
+    const invalid = draft('fallDamage');
+    invalid.catalog.set('fallDamage', ffz + path);
+    invalid.editor.insertText(' ');
+    check(!invalid.emotes().length, 'reject unsupported FFZ draft URLs');
+  }
+
   const unmatched = draft('notpeepoHappy');
   unmatched.editor.insertText(' ');
   check(!unmatched.emotes().length, 'a suffix of an ordinary word must stay text');

@@ -67,7 +67,7 @@ async function exerciseCatalog(): Promise<void> {
   });
 
   const loader = new EmoteCatalogLoader(() => {});
-  loader.updateSettings({ ...defaults, betterTTV: false });
+  loader.updateSettings({ ...defaults, betterTTV: false, ffz: false });
   const forChannel = (id?: string) => requests.filter((request) => request.channelId === id);
   const channelStatus = () => loader.current.status.sevenTV.channel;
   try {

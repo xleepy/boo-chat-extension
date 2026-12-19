@@ -1,6 +1,6 @@
 {
   "extensionDescription": {
-    "message": "Смайлікі 7TV, перадпрагляд спасылак і налады чата Twitch."
+    "message": "Смайлікі 7TV, BetterTTV і FrankerFaceZ, перадпрагляд спасылак і налады чата Twitch."
   },
   "settings": {
     "message": "Налады"
@@ -49,6 +49,9 @@
   "settingsBetterTTV": {
     "message": "Смайлікі BetterTTV"
   },
+  "settingsFrankerFaceZ": {
+    "message": "Смайлікі FrankerFaceZ"
+  },
   "settingsAnimatedEmotes": {
     "message": "Анімацыя смайлікаў"
   },
@@ -65,16 +68,16 @@
     "message": "Вертыкальны водступ, rem"
   },
   "settingsEmoteMenu": {
-    "message": "Адкрываць меню 7TV Lite кнопкай смайлікаў"
+    "message": "Адкрываць меню Boo кнопкай смайлікаў"
   },
   "settingsAutocomplete": {
     "message": "Падказваць смайлікі пасля «:» з выбарам праз Enter або Tab"
   },
   "settingsEmoteDraftPreview": {
-    "message": "Паказваць смайлікі 7TV і BetterTTV у полі ўводу"
+    "message": "Паказваць смайлікі 7TV, BetterTTV і FFZ у полі ўводу"
   },
   "settingsPreferEmotes": {
-    "message": "Аддаваць перавагу 7TV і BetterTTV у падказках"
+    "message": "Аддаваць перавагу 7TV, BetterTTV і FFZ у падказках"
   },
   "settingsInsertOnRightClick": {
     "message": "Устаўляць правай кнопкай мышы"

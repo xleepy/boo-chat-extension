@@ -1,4 +1,5 @@
 import { fetchBetterTTVEmotes } from './betterttv';
+import { fetchFrankerFaceZEmotes } from './frankerfacez';
 import { SET_REFRESH_MS } from '../model/emotes';
 import type { EmoteProvider, EmoteSet } from '../model/emotes';
 import { fetchSevenTVEmotes } from './seventv';
@@ -6,6 +7,7 @@ import { fetchSevenTVEmotes } from './seventv';
 const sources = {
   sevenTV: fetchSevenTVEmotes,
   betterTTV: async (channelId?: string) => ({ emotes: await fetchBetterTTVEmotes(channelId) }),
+  ffz: async (channelId?: string) => ({ emotes: await fetchFrankerFaceZEmotes(channelId) }),
 };
 const cache = new Map<string, { startedAt: number; emoteSet: EmoteSet }>();
 const inFlight = new Map<

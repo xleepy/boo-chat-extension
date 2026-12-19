@@ -24,7 +24,12 @@ export function largeEmoteImage(
   onUnavailable: (image: HTMLImageElement) => void,
 ): HTMLImageElement {
   const fallback = emoteSource(emote, animated);
-  let source = sevenTVLargeImageUrl(fallback) ?? betterTTVLargeImageUrl(fallback) ?? fallback;
+  let large = emote.largeImage;
+  if (!animated && emote.stillImage) {
+    large = emote.largeStillImage;
+  }
+  let source =
+    large ?? sevenTVLargeImageUrl(fallback) ?? betterTTVLargeImageUrl(fallback) ?? fallback;
   const image = emoteImage({ ...emote, image: source }, true);
   image.addEventListener('error', () => {
     if (source !== fallback) {
