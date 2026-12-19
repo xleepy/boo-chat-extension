@@ -172,10 +172,10 @@
     "message": "Як у Twitch"
   },
   "settingsFontSize": {
-    "message": "Памер шрыфту, px (0 — як у Twitch)"
+    "message": "Памер шрыфту, px (8–32, 0 — як у Twitch)"
   },
   "settingsChatWidth": {
-    "message": "Шырыня чата, px (0 — як у Twitch)"
+    "message": "Шырыня чата, px (220–800, 0 — як у Twitch)"
   },
   "settingsChatSide": {
     "message": "Размяшчэнне чата"
@@ -191,6 +191,9 @@
   },
   "settingsStripeChat": {
     "message": "Чаргаваць фон радкоў"
+  },
+  "settingsCustomStripeColor": {
+    "message": "Уласны колер палос"
   },
   "settingsStripeColor": {
     "message": "Колер палос"
@@ -288,7 +291,10 @@
     "message": "Праверыць налады з RTE"
   },
   "settingsLegacyImportHelp": {
-    "message": "Гэтыя значэнні атрыманы з Twitch. Boo імпартуе толькі налады, якія вы яшчэ не захоўвалі."
+    "message": "Гэтыя значэнні атрыманы з Twitch. Boo імпартуе толькі налады, якія вы яшчэ не захоўвалі. Boo прапусціць правіла, калі не распазнае ніводнага з указаных каналаў."
+  },
+  "settingsLegacyImportUnconfirmed": {
+    "message": "Не ўдалося пацвердзіць імпарт. Абнавіце старонку і праверце налады."
   },
   "settingsLegacyImportConfirm": {
     "message": "Імпартаваць налады"

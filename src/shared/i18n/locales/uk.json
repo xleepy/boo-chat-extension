@@ -175,10 +175,10 @@
     "message": "Як у Twitch"
   },
   "settingsFontSize": {
-    "message": "Розмір шрифту, px (0 — як у Twitch)"
+    "message": "Розмір шрифту, px (8–32, 0 — як у Twitch)"
   },
   "settingsChatWidth": {
-    "message": "Ширина чату, px (0 — як у Twitch)"
+    "message": "Ширина чату, px (220–800, 0 — як у Twitch)"
   },
   "settingsChatSide": {
     "message": "Розташування чату"
@@ -194,6 +194,9 @@
   },
   "settingsStripeChat": {
     "message": "Чергувати тло рядків"
+  },
+  "settingsCustomStripeColor": {
+    "message": "Власний колір смуг"
   },
   "settingsStripeColor": {
     "message": "Колір смуг"
@@ -291,7 +294,10 @@
     "message": "Перевірити налаштування з RTE"
   },
   "settingsLegacyImportHelp": {
-    "message": "Ці значення отримано з Twitch. Boo імпортує лише налаштування, які ви ще не зберігали."
+    "message": "Ці значення отримано з Twitch. Boo імпортує лише налаштування, які ви ще не зберігали. Boo пропустить правило, якщо не розпізнає жодного із зазначених каналів."
+  },
+  "settingsLegacyImportUnconfirmed": {
+    "message": "Не вдалося підтвердити імпорт. Оновіть сторінку та перевірте налаштування."
   },
   "settingsLegacyImportConfirm": {
     "message": "Імпортувати налаштування"

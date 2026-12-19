@@ -5,7 +5,7 @@ import type { SettingKey, Settings } from './settings';
 const importMarker = 'rteSettingsImported';
 const pendingKey = 'pendingLegacySettings';
 
-export type LegacyImportResult = 'imported' | 'empty';
+export type LegacyImportResult = 'imported' | 'empty' | 'unconfirmed';
 
 async function unimportedSettings(input: unknown): Promise<Partial<Settings>> {
   const settings = normalizeSettings(input);
@@ -79,13 +79,30 @@ export function watchLegacyImport(
 export async function approveLegacyImport(
   settings: Partial<Settings>,
 ): Promise<LegacyImportResult> {
-  const reply: unknown = await chrome.runtime.sendMessage({ type: 'import-settings', settings });
-  if (isRecord(reply) && reply.ok === true) {
-    if (reply.value === 'imported' || reply.value === 'empty') {
-      return reply.value;
+  const reply: unknown = await chrome.runtime
+    .sendMessage({ type: 'import-settings', settings })
+    .catch(() => undefined);
+  if (isRecord(reply)) {
+    const { ok, value } = reply;
+    if (ok === false) {
+      throw new Error('Legacy import failed');
+    }
+    const knownResult = value === 'imported' || value === 'empty';
+    if (ok === true && knownResult) {
+      return value;
     }
   }
-  throw new Error('Legacy import unavailable');
+
+  // The worker can commit the settings and marker before its reply is lost.
+  const keys = Object.keys(settings) as SettingKey[];
+  const stored = await chrome.storage.local.get([importMarker, ...keys]).catch(() => undefined);
+  if (stored?.[importMarker] !== true) {
+    return 'unconfirmed';
+  }
+  if (keys.length && keys.every((key) => stored[key] === settings[key])) {
+    return 'imported';
+  }
+  return 'unconfirmed';
 }
 
 // The worker accepts this write from the options page and serializes it with other settings writes.

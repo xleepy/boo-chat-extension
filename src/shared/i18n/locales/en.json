@@ -175,10 +175,10 @@
     "message": "Twitch default"
   },
   "settingsFontSize": {
-    "message": "Font size, px (0 uses Twitch default)"
+    "message": "Font size, px (8–32, 0 uses Twitch default)"
   },
   "settingsChatWidth": {
-    "message": "Chat width, px (0 uses Twitch default)"
+    "message": "Chat width, px (220–800, 0 uses Twitch default)"
   },
   "settingsChatSide": {
     "message": "Chat position"
@@ -194,6 +194,9 @@
   },
   "settingsStripeChat": {
     "message": "Alternate row backgrounds"
+  },
+  "settingsCustomStripeColor": {
+    "message": "Use a custom stripe color"
   },
   "settingsStripeColor": {
     "message": "Stripe color"
@@ -291,7 +294,10 @@
     "message": "Review settings from RTE"
   },
   "settingsLegacyImportHelp": {
-    "message": "These values come from Twitch. Boo imports only settings you have yet to save."
+    "message": "These values come from Twitch. Boo imports only settings you have yet to save. Boo skips rules if none of their channel names are valid."
+  },
+  "settingsLegacyImportUnconfirmed": {
+    "message": "Could not confirm the import. Reload the page to check your settings."
   },
   "settingsLegacyImportConfirm": {
     "message": "Import settings"
