@@ -2,7 +2,7 @@ import type { SettingKey, Settings } from '@/entities/settings';
 
 export const settingsTabs = [
   { id: 'general', label: 'settingsTabGeneral' },
-  { id: 'emotes', label: undefined },
+  { id: 'emotes', label: 'emoteMenu' },
   { id: 'media', label: 'settingsTabLinks' },
   { id: 'chat', label: 'settingsTabChat' },
   { id: 'filters', label: 'settingsTabFilters' },

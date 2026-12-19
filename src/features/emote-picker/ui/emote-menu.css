@@ -150,7 +150,8 @@ button:focus-visible {
   height: 40px;
   flex: 0 0 auto;
 }
-.source[data-provider='sevenTV'] > svg {
+.source[data-provider='sevenTV'] > svg,
+.source[data-provider='ffz'] > svg {
   width: 24px;
   height: 24px;
 }

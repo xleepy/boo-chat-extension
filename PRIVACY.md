@@ -12,7 +12,7 @@ The extension stores preferences, filter rules you enter, recently used emote id
 
 ## External requests
 
-The extension requests public emote catalogs and images from 7TV and, if enabled, BetterTTV. A channel catalog request includes the public Twitch channel ID. Twitch can also serve native emote images and the public channel avatar. These HTTPS requests let the extension show the emotes and their source. Catalog providers and CDNs receive the requests under their own privacy practices.
+The extension requests public emote catalogs and images from the providers you enable in the Emotes tab. 7TV, BetterTTV, and FrankerFaceZ are enabled by default. A channel catalog request includes the public Twitch channel ID. Twitch can also serve native emote images and the public channel avatar. These HTTPS requests let the extension show the emotes and their source. Catalog providers and CDNs receive the requests under their own privacy practices.
 
 A visible link recognized as an image by its URL can show its own preview prompt without contacting the site. **Show once** authorizes downloading the selected image. **Always show images from** authorizes automatic previews for links recognized by URL that load an image from the named origin. The prompt can name an image host that differs from the host in the original chat link.
 

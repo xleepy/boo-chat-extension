@@ -6,6 +6,7 @@ export const defaults = {
   language: 'auto' as LanguagePreference,
   sevenTV: true,
   betterTTV: true,
+  ffz: true,
   animatedEmotes: true,
   zeroWidth: true,
   unlistedEmotes: true,

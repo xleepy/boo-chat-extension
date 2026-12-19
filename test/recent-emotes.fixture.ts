@@ -30,6 +30,7 @@ const saved = {
 };
 const alias = { ...saved, code: 'ChannelAlias' };
 const unavailable = { ...emote, id: '100000000000000000000003', code: 'NoAlias' };
+const ffz: Emote = { ...emote, provider: 'ffz', id: '739826', code: 'fallDamage' };
 const winner: Emote = {
   ...saved,
   provider: 'betterTTV',
@@ -42,6 +43,7 @@ const catalog = createEmoteCatalog(
   undefined,
   {
     sevenTV: { channel: { emotes: [alias] }, global: { emotes: [emote, saved, unavailable] } },
+    ffz: { channel: { emotes: [ffz] }, global: { emotes: [] } },
     betterTTV: {
       channel: {
         emotes: [winner, { ...winner, id: '200000000000000000000003', code: unavailable.code }],
@@ -98,6 +100,7 @@ const composer = new EmoteComposer({
       status: {
         sevenTV: { channel: 'ready', global: 'ready' },
         betterTTV: { channel: 'ready', global: 'ready' },
+        ffz: { channel: 'ready', global: 'ready' },
       },
     },
     retryFailed() {},

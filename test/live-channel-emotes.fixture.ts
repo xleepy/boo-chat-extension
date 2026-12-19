@@ -57,6 +57,7 @@ interface SetRequest {
 
 const sevenTVRequests: SetRequest[] = [];
 const betterTTVRequests: SetRequest[] = [];
+const ffzRequests: SetRequest[] = [];
 
 function response(body: unknown): Response {
   return new Response(JSON.stringify(body));
@@ -112,6 +113,15 @@ async function exercise(): Promise<void> {
     WebSocket: FixtureSocket,
     async fetch(input: string, init?: RequestInit): Promise<Response> {
       const { hostname, pathname } = new URL(input);
+      if (hostname === 'api.frankerfacez.com') {
+        if (pathname === '/v1/set/global') {
+          return response({ default_sets: [], sets: {} });
+        }
+        expect(pathname === '/v1/room/id/' + channelId, 'Load FFZ by Twitch channel ID');
+        return new Promise((resolve) => {
+          ffzRequests.push({ init, respond: (body) => resolve(response(body)) });
+        });
+      }
       if (pathname.endsWith('/global')) {
         if (hostname === 'api.7tv.app') return response({ emotes: [] });
         return response([]);
@@ -163,8 +173,8 @@ async function exercise(): Promise<void> {
   try {
     loader.mount(root, route);
     expect(
-      sevenTVRequests[0] && betterTTVRequests[0],
-      'Both initial channel requests should start',
+      sevenTVRequests[0] && betterTTVRequests[0] && ffzRequests[0],
+      'Start all channel requests independently',
     );
     sevenTVRequests[0].respond(sevenTVSet(firstSet, 'InitialSeven'));
     betterTTVRequests[0].respond(betterTTVSet(removed, existing));
@@ -197,6 +207,22 @@ async function exercise(): Promise<void> {
     );
     const subscribedAt = Date.now();
     sevenTV.receive({ op: 5, d: { command: 'SUBSCRIBE' } });
+
+    const cat = {
+      id: 501379,
+      name: 'WeirdCat',
+      urls: { 1: 'https://cdn.frankerfacez.com/emote/501379/1' },
+    };
+    ffzRequests[0].respond({
+      room: { twitch_id: Number(channelId), set: 12 },
+      sets: { 12: { id: 12, emoticons: [cat] } },
+    });
+    await waitFor(() => has('WeirdCat'), 'Publish the independent FFZ response');
+    expect(!sevenTV.closed && !betterTTV.closed, 'An FFZ response keeps live subscriptions open');
+    loader.updateSettings({ ...defaults, ffz: false });
+    expect(!has('WeirdCat') && has('Existing') && has('InitialSeven'), 'Disable only FFZ');
+    loader.updateSettings(defaults);
+    expect(has('WeirdCat') && ffzRequests.length === 1, 'Reuse the cached FFZ channel set');
 
     const betterTTVJoin = await waitFor(
       () => betterTTVRequests[1],

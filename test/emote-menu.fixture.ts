@@ -26,6 +26,7 @@ const menu = new EmoteMenu({
       status: {
         sevenTV: { channel: 'ready', global: 'ready' },
         betterTTV: { channel: 'ready', global: 'ready' },
+        ffz: { channel: 'ready', global: 'ready' },
       },
     },
     retryFailed() {},

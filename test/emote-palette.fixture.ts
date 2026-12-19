@@ -71,11 +71,12 @@ function checkRecentEmotes(sample: Emote): void {
   const saved = { ...sample, id: 'a'.repeat(24) };
   const alias = { ...saved, code: 'ChannelAlias' };
   const winner: Emote = { ...saved, provider: 'betterTTV' };
-  const history = { sevenTV: [saved], betterTTV: [] };
-  const settings = { sevenTV: true, betterTTV: true, unlistedEmotes: false };
+  const history = { sevenTV: [saved], betterTTV: [], ffz: [] };
+  const settings = { ...defaults, unlistedEmotes: false };
   const sets = {
     sevenTV: { channel: { emotes: [alias] }, global: { emotes: [saved] } },
     betterTTV: { channel: { emotes: [winner] }, global: { emotes: [] } },
+    ffz: { channel: { emotes: [] }, global: { emotes: [] } },
   };
   const catalog = createEmoteCatalog('fixture_channel', sets, settings);
   equal(catalog.byCode.get(saved.code), winner, 'Keep the channel winner for chat and suggestions');
@@ -124,6 +125,42 @@ function checkRecentEmotes(sample: Emote): void {
   expect(parseRecentSelection(winner), 'Allow a valid BetterTTV ID');
 }
 
+function checkFrankerFaceZPriority(sample: Emote): void {
+  const bttv: Emote = { ...sample, provider: 'betterTTV' };
+  const ffz: Emote = { ...sample, provider: 'ffz', id: '25927' };
+  const history = { sevenTV: [], betterTTV: [], ffz: [ffz] };
+  const sets = {
+    sevenTV: { channel: { emotes: [sample] }, global: { emotes: [sample] } },
+    betterTTV: { channel: { emotes: [bttv] }, global: { emotes: [] } },
+    ffz: { channel: { emotes: [ffz] }, global: { emotes: [] } },
+  };
+  const catalog = () => createEmoteCatalog('fixture_channel', sets, defaults);
+  equal(catalog().byCode.get(sample.code), sample, 'Prefer 7TV among channel emotes');
+  sets.sevenTV.channel.emotes = [];
+  equal(catalog().byCode.get(sample.code), bttv, 'Prefer BetterTTV over FFZ in the same scope');
+  equal(availableRecentEmotes(history, 'ffz', catalog()).length, 0, 'Omit shadowed FFZ history');
+  sets.betterTTV.channel.emotes = [];
+  const visible = catalog();
+  equal(visible.byCode.get(sample.code), ffz, 'Prefer FFZ channel emotes over 7TV globals');
+  equal(availableRecentEmotes(history, 'ffz', visible)[0], ffz, 'Restore available FFZ history');
+  expect(parseRecentSelection(ffz), 'Accept numeric FFZ IDs in stored history');
+  expect(
+    !parseRecentSelection({ ...ffz, id: 'a'.repeat(24) }),
+    'Reject other providers’ IDs for FFZ',
+  );
+  sets.ffz.channel.emotes = [{ ...ffz, hidden: true }];
+  const hidden = catalog();
+  expect(hidden.byCode.has(sample.code), 'Render a hidden FFZ code in chat');
+  expect(!sameEmoteCatalog(visible, hidden), 'Refresh the menu when visibility changes');
+  equal(
+    availableRecentEmotes(history, 'ffz', hidden).length,
+    0,
+    'Keep hidden FFZ codes out of history',
+  );
+  sets.ffz.channel.emotes = [{ ...ffz, hidden: true, image: 'changed' }];
+  expect(!sameEmoteCatalog(hidden, catalog()), 'Update hidden images in chat');
+}
+
 async function exercisePicker(): Promise<void> {
   Object.defineProperty(navigator, 'language', { value: 'en-US' });
   Object.assign(globalThis, {
@@ -150,18 +187,19 @@ async function exercisePicker(): Promise<void> {
     overlay: false,
   }));
   checkRecentEmotes(emotes[0]);
-  const catalog: EmoteCatalog = {
-    byCode: new Map(emotes.map((emote) => [emote.code, emote])),
-    groups: [
-      {
-        id: 'sevenTV-channel',
-        provider: 'sevenTV',
-        scope: 'channel',
-        channelLogin: 'fixture_channel',
-        emotes,
-      },
-    ],
-  };
+  checkFrankerFaceZPriority(emotes[0]);
+  const channel: Emote = { ...emotes[0], provider: 'ffz', code: 'fallDamage', id: '739826' };
+  const global = { ...channel, code: 'CatBag', id: '25927' };
+  const hidden = { ...channel, code: 'ZrehplaR', id: '9', hidden: true };
+  const catalog = createEmoteCatalog(
+    'fixture_channel',
+    {
+      sevenTV: { channel: { emotes }, global: { emotes: [] } },
+      betterTTV: { channel: { emotes: [] }, global: { emotes: [] } },
+      ffz: { channel: { emotes: [channel] }, global: { emotes: [global, hidden] } },
+    },
+    settings,
+  );
   const emptyCatalog: EmoteCatalog = {
     byCode: new Map(),
     groups: catalog.groups.map((group) => ({ ...group, emotes: [] })),
@@ -173,6 +211,7 @@ async function exercisePicker(): Promise<void> {
       status: {
         sevenTV: { channel, global: 'ready' },
         betterTTV: { channel: 'ready', global: 'ready' },
+        ffz: { channel: 'ready', global: 'ready' },
       },
     };
   }
@@ -191,7 +230,7 @@ async function exercisePicker(): Promise<void> {
         palette.refresh();
       },
     },
-    recentEmotes: () => ({ sevenTV: [], betterTTV: [] }),
+    recentEmotes: () => ({ sevenTV: [], betterTTV: [], ffz: [global] }),
     loadTwitch: () => new Promise((resolve, reject) => requests.push({ resolve, reject })),
     insert: () => {},
     dismiss: () => {},
@@ -260,8 +299,23 @@ async function exercisePicker(): Promise<void> {
     equal(buttons().length, 24, 'Clearing the search should reset pagination');
     equal(requests.length, 0, '7TV catalog updates should leave the Twitch loader idle');
 
-    settings = { ...settings, sevenTV: false, betterTTV: false };
+    type('damage');
+    equal(buttons().length, 1, 'Search FFZ from the 7TV tab');
+    equal(buttons()[0].getAttribute('aria-label'), 'fallDamage', 'Match FFZ by substring');
+    const ffzButton = find<HTMLButtonElement>(root, 'button[data-provider="ffz"]');
+    equal(ffzButton.getAttribute('aria-label'), 'FrankerFaceZ', 'Label the FFZ button');
+    ffzButton.click();
+    find(root, '[data-group="ffz-recent"] button[aria-label="CatBag"]');
+    find(root, '[data-group="ffz-channel"] button[aria-label="fallDamage"]');
+    find<HTMLButtonElement>(root, '.scope:last-child').click();
+    find(root, '[data-group="ffz-global"] button[aria-label="CatBag"]');
+    expect(
+      !root.querySelector('[data-tcl-code="ZrehplaR"]'),
+      'Keep hidden codes out of the picker',
+    );
+    settings = { ...settings, sevenTV: false, betterTTV: false, ffz: false };
     palette.refresh();
+    expect(ffzButton.disabled, 'Disable the FFZ button with the provider');
     equal(
       status(),
       english.emoteTwitchLoading.message,

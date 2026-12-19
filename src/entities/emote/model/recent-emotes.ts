@@ -1,7 +1,9 @@
 import type { Emote, EmoteIdentity, EmoteProvider } from './emotes';
+import { isEmoteProvider, mapEmoteProviders } from './emotes';
 import { isRecord } from '@/shared/lib/validation';
 import { isSevenTVId } from '../api/seventv-format';
 import { isBetterTTVId } from '../api/betterttv-format';
+import { isFrankerFaceZId } from '../api/frankerfacez-format';
 import type { EmoteCatalog } from './emote-catalog';
 
 const STORAGE_KEY = 'recentEmotes';
@@ -9,9 +11,9 @@ const LIMIT = 12;
 
 type RecentEmote = Pick<EmoteIdentity, 'id' | 'code'>;
 export type RecentEmotes = Record<EmoteProvider, readonly RecentEmote[]>;
-export const emptyRecentEmotes: RecentEmotes = { sevenTV: [], betterTTV: [] };
+export const emptyRecentEmotes: RecentEmotes = mapEmoteProviders(() => []);
 
-const validId = { sevenTV: isSevenTVId, betterTTV: isBetterTTVId };
+const validId = { sevenTV: isSevenTVId, betterTTV: isBetterTTVId, ffz: isFrankerFaceZId };
 
 function parseEntry(provider: EmoteProvider, raw: unknown): RecentEmote | undefined {
   if (!isRecord(raw)) {
@@ -27,7 +29,9 @@ function parseEntry(provider: EmoteProvider, raw: unknown): RecentEmote | undefi
 }
 
 export function parseRecentSelection(raw: unknown): EmoteIdentity | undefined {
-  if (!isRecord(raw) || (raw.provider !== 'sevenTV' && raw.provider !== 'betterTTV')) return;
+  if (!isRecord(raw) || !isEmoteProvider(raw.provider)) {
+    return;
+  }
   const entry = parseEntry(raw.provider, raw);
   if (entry) return { provider: raw.provider, ...entry };
 }
@@ -49,10 +53,7 @@ function parseList(provider: EmoteProvider, raw: unknown): RecentEmote[] {
 
 function parseHistory(raw: unknown): RecentEmotes {
   if (!isRecord(raw)) return emptyRecentEmotes;
-  return {
-    sevenTV: parseList('sevenTV', raw.sevenTV),
-    betterTTV: parseList('betterTTV', raw.betterTTV),
-  };
+  return mapEmoteProviders((provider) => parseList(provider, raw[provider]));
 }
 
 function resolveRecentEmote(
@@ -61,7 +62,7 @@ function resolveRecentEmote(
   catalog: EmoteCatalog,
 ): Emote | undefined {
   const current = catalog.byCode.get(entry.code);
-  if (current?.provider === provider && current.id === entry.id) {
+  if (current?.provider === provider && current.id === entry.id && !current.hidden) {
     return current;
   }
 

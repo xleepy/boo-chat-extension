@@ -4,6 +4,7 @@ import type { SettingKey } from './settings';
 export const emotePreferences = [
   { key: 'sevenTV', labelKey: 'settingsSevenTV' },
   { key: 'betterTTV', labelKey: 'settingsBetterTTV' },
+  { key: 'ffz', labelKey: 'settingsFrankerFaceZ' },
   { key: 'animatedEmotes', labelKey: 'settingsAnimatedEmotes' },
   { key: 'zeroWidth', labelKey: 'settingsZeroWidth' },
   { key: 'unlistedEmotes', labelKey: 'settingsUnlistedEmotes' },

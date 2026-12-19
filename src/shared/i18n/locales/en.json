@@ -3,7 +3,7 @@
     "message": "en"
   },
   "extensionDescription": {
-    "message": "7TV emotes, link previews, and settings for Twitch chat."
+    "message": "7TV, BetterTTV, and FrankerFaceZ emotes, link previews, and settings for Twitch chat."
   },
   "settings": {
     "message": "Settings"
@@ -52,6 +52,9 @@
   "settingsBetterTTV": {
     "message": "BetterTTV emotes"
   },
+  "settingsFrankerFaceZ": {
+    "message": "FrankerFaceZ emotes"
+  },
   "settingsAnimatedEmotes": {
     "message": "Animated emotes"
   },
@@ -68,16 +71,16 @@
     "message": "Vertical spacing, rem"
   },
   "settingsEmoteMenu": {
-    "message": "Open the 7TV Lite menu with the emote button"
+    "message": "Open the Boo menu with the emote button"
   },
   "settingsAutocomplete": {
     "message": "Suggest emotes after “:” and select with Enter or Tab"
   },
   "settingsEmoteDraftPreview": {
-    "message": "Preview 7TV and BetterTTV emotes in the chat input"
+    "message": "Preview 7TV, BetterTTV, and FFZ emotes in the chat input"
   },
   "settingsPreferEmotes": {
-    "message": "Prioritize 7TV and BetterTTV in suggestions"
+    "message": "Prioritize 7TV, BetterTTV, and FFZ in suggestions"
   },
   "settingsInsertOnRightClick": {
     "message": "Insert on right-click"

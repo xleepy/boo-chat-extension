@@ -1,7 +1,7 @@
 import { watchBetterTTVChannel } from '../api/betterttv';
 import { watchSevenTVChannel } from '../api/seventv-events';
 import { BetterTTVChannelChanges } from './betterttv-channel-changes';
-import { emoteProviders } from './emotes';
+import { emoteProviders, mapEmoteProviders } from './emotes';
 import type {
   Emote,
   EmoteProvider,
@@ -12,10 +12,10 @@ import type {
 } from './emotes';
 
 export class ChatEmoteSets {
-  private readonly sets: EmoteSets<{ emotes: Emote[] }> = {
-    sevenTV: { channel: { emotes: [] }, global: { emotes: [] } },
-    betterTTV: { channel: { emotes: [] }, global: { emotes: [] } },
-  };
+  private readonly sets: EmoteSets<{ emotes: Emote[] }> = mapEmoteProviders(() => ({
+    channel: { emotes: [] },
+    global: { emotes: [] },
+  }));
   private sevenTVEnabled = false;
   private sevenTVChannel?: SevenTVChannel;
   private sevenTVWatch?: { channel: SevenTVChannel; stop: () => void };
@@ -35,15 +35,14 @@ export class ChatEmoteSets {
 
   replace(provider: EmoteProvider, scope: EmoteScope, { emotes, sevenTVChannel }: EmoteSet): void {
     const set = this.sets[provider][scope];
-    if (scope === 'global') {
-      set.emotes = emotes;
-      return;
-    }
-    if (provider === 'betterTTV') {
+    if (scope === 'channel' && provider === 'betterTTV') {
       set.emotes = this.betterTTVChanges.reconcile(emotes);
       return;
     }
     set.emotes = emotes;
+    if (scope === 'global' || provider !== 'sevenTV') {
+      return;
+    }
     const previous = this.sevenTVChannel;
     const sameSubscription =
       previous?.userId === sevenTVChannel?.userId && previous?.setId === sevenTVChannel?.setId;

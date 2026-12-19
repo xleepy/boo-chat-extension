@@ -1,4 +1,5 @@
-export const emoteProviders = ['sevenTV', 'betterTTV'] as const;
+// Within a scope, the first provider with a matching code wins.
+export const emoteProviders = ['sevenTV', 'betterTTV', 'ffz'] as const;
 export const emoteScopes = ['channel', 'global'] as const;
 
 export type EmoteProvider = (typeof emoteProviders)[number];
@@ -7,7 +8,19 @@ export type EmoteSets<T> = Record<EmoteProvider, Record<EmoteScope, T>>;
 export const emoteProviderNames: Record<EmoteProvider, string> = {
   sevenTV: '7TV',
   betterTTV: 'BetterTTV',
+  ffz: 'FrankerFaceZ',
 };
+
+export function isEmoteProvider(value: unknown): value is EmoteProvider {
+  return emoteProviders.some((provider) => provider === value);
+}
+
+export function mapEmoteProviders<T>(
+  create: (provider: EmoteProvider) => T,
+): Record<EmoteProvider, T> {
+  const entries = emoteProviders.map((provider) => [provider, create(provider)] as const);
+  return Object.fromEntries(entries) as Record<EmoteProvider, T>;
+}
 
 export function hasEmoteProvider(settings: Record<EmoteProvider, boolean>): boolean {
   return emoteProviders.some((provider) => settings[provider]);
@@ -25,9 +38,13 @@ export interface Emote extends EmoteIdentity {
   page: string;
   image: string;
   stillImage?: string;
+  largeImage?: string;
+  largeStillImage?: string;
   width: number;
   height: number;
   listed: boolean;
+  // Hidden codes still render in chat when typed, but aren't offered for selection.
+  hidden?: boolean;
   overlay: boolean;
 }
 
@@ -41,7 +58,17 @@ export interface EmoteSet {
   sevenTVChannel?: SevenTVChannel;
 }
 
-export type EmoteThumbnail = Pick<Emote, 'code' | 'image' | 'stillImage' | 'width' | 'height'>;
+export type EmoteThumbnail = Pick<
+  Emote,
+  'code' | 'image' | 'stillImage' | 'largeImage' | 'largeStillImage' | 'width' | 'height'
+>;
+
+export function emoteImageDimension(value: unknown): number {
+  if (typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= 512) {
+    return value;
+  }
+  return 28;
+}
 
 export function emoteSource(emote: Pick<Emote, 'image' | 'stillImage'>, animated: boolean): string {
   return animated ? emote.image : (emote.stillImage ?? emote.image);

@@ -240,6 +240,9 @@ export class EmoteSuggestions {
   private externalMatches(prefix: string): Emote[] {
     const items: Emote[] = [];
     for (const emote of this.options.catalog().byCode.values()) {
+      if (emote.hidden) {
+        continue;
+      }
       if (emote.code.toLowerCase().startsWith(prefix)) {
         items.push(emote);
         if (items.length === LIMIT) {

@@ -1,15 +1,21 @@
 import { createEditor } from 'slate';
 import type { Element as SlateElement } from 'slate';
 import { withHistory } from 'slate-history';
+import { createEmoteCatalog, mapEmoteProviders } from '@/entities/emote';
+import type { Emote, EmoteSets, EmoteSetStatus } from '@/entities/emote';
+import { defaults } from '@/entities/settings';
+import { createLocaleStore } from '@/shared/i18n';
+import { EmoteComposer } from '@/widgets/chat-composer';
 import {
   connectTwitchDraftEmotes,
   installTwitchDraftEmotes,
   previewTwitchDraftEmote,
-  setTwitchDraftEmotesEnabled,
+  refreshTwitchDraftEmotes,
 } from '@/shared/lib/twitch';
 
 const result = document.querySelector<HTMLOutputElement>('#result')!;
 const image = 'https://cdn.7tv.app/emote/0123456789abcdef01234567/2x.webp';
+const ffz = 'https://cdn.frankerfacez.com/emote/739826/';
 const isEmote = (node: SlateElement) => 'type' in node && node.type === 'emote';
 
 function check(condition: boolean, message: string): void {
@@ -20,7 +26,7 @@ function check(condition: boolean, message: string): void {
 
 const lifetime = new AbortController();
 
-function draft(text: string, offset = text.length) {
+function draftEditor(text: string, offset = text.length) {
   const editor = withHistory(createEditor());
   const paragraph = { type: 'paragraph', children: [{ type: 'text', text }] };
   editor.children = [paragraph];
@@ -38,15 +44,11 @@ function draft(text: string, offset = text.length) {
   });
   document.body.append(input);
   const { insertText, normalizeNode, apply, undo, redo } = editor;
-  const catalog = new Map([['peepoHappy', image]]);
-  connectTwitchDraftEmotes(input, lifetime.signal, (code) => catalog.get(code));
   return {
     editor,
     input,
-    catalog,
     emotes: () =>
       Array.from(editor.nodes({ at: [], match: (node) => 'children' in node && isEmote(node) })),
-    setPreview: (enabled: boolean) => setTwitchDraftEmotesEnabled(input, enabled),
     checkDetached() {
       check(editor.insertText === insertText, 'detach must restore the original insertion method');
       check(editor.normalizeNode === normalizeNode, 'detach must restore normalization');
@@ -58,8 +60,181 @@ function draft(text: string, offset = text.length) {
   };
 }
 
+function draft(text: string, offset = text.length) {
+  const instance = draftEditor(text, offset);
+  const catalog = new Map([['peepoHappy', image]]);
+  connectTwitchDraftEmotes(instance.input, lifetime.signal, (code) => catalog.get(code));
+  return {
+    ...instance,
+    catalog,
+    setPreview: (enabled: boolean) =>
+      refreshTwitchDraftEmotes(instance.input, { enabled, loadingProviders: [] }),
+  };
+}
+
+async function testCatalogRefresh(): Promise<void> {
+  Object.assign(globalThis, {
+    chrome: { storage: { local: { get: async () => ({}), onChanged: { addListener() {} } } } },
+  });
+  const settings = { ...defaults };
+  const channel: Emote = {
+    provider: 'ffz',
+    id: '739826',
+    code: 'fallDamage',
+    image: ffz + 'animated/2',
+    stillImage: ffz + '2',
+    page: '',
+    width: 28,
+    height: 28,
+    listed: true,
+    overlay: false,
+  };
+  const fallback: Emote = {
+    ...channel,
+    provider: 'sevenTV',
+    id: '0123456789abcdef01234567',
+    image,
+    stillImage: undefined,
+  };
+  const sets = {
+    ffz: { channel: { emotes: [channel] }, global: { emotes: [] } },
+    sevenTV: { channel: { emotes: [] }, global: { emotes: [fallback] } },
+    betterTTV: { channel: { emotes: [] }, global: { emotes: [] } },
+  };
+  const status: EmoteSets<EmoteSetStatus> = mapEmoteProviders(() => ({
+    channel: 'ready',
+    global: 'ready',
+  }));
+  const composer = new EmoteComposer({
+    settings: () => settings,
+    locale: createLocaleStore('en'),
+    emotes: {
+      get current() {
+        return { catalog: createEmoteCatalog('fixture', sets, settings), status };
+      },
+      retryFailed() {},
+    },
+  });
+  const { editor, input, emotes } = draftEditor('hey fallDamage');
+  const root = document.body.appendChild(document.createElement('div'));
+  root.append(input);
+  composer.mount(root);
+  function expectImage(url: string) {
+    const [node] = emotes()[0] ?? [];
+    check(
+      JSON.stringify(node)?.includes(JSON.stringify({ '1x': url })),
+      'expected draft image ' + url,
+    );
+  }
+  editor.insertText(' ');
+  expectImage(channel.image);
+  await Promise.resolve();
+  editor.select({ anchor: { path: [0, 0], offset: 1 }, focus: { path: [0, 2], offset: 1 } });
+  const selection = JSON.stringify(editor.selection);
+  settings.animatedEmotes = false;
+  composer.refresh();
+  expectImage(ffz + '2');
+  check(JSON.stringify(editor.selection) === selection, 'refresh must keep the selection');
+  const before = editor.operations.length;
+  composer.refresh();
+  check(editor.operations.length === before, 'identical images must not rewrite the editor');
+  editor.undo();
+  check(editor.string([]) === 'hey fallDamage', 'undo must remove the space, not change animation');
+  editor.redo();
+  expectImage(ffz + '2');
+  settings.animatedEmotes = true;
+  composer.refresh();
+  expectImage(channel.image);
+  settings.ffz = false;
+  composer.refresh();
+  expectImage(image);
+  sets.sevenTV.global.emotes = [];
+  status.sevenTV.global = 'loading';
+  composer.refresh();
+  expectImage(image);
+  status.sevenTV.global = 'ready';
+  composer.refreshCatalog();
+  check(
+    !emotes().length && editor.string([]) === 'hey fallDamage ',
+    'a missing code must become text after loading',
+  );
+  check(
+    editor.selection?.focus.offset === 'hey fallDamage '.length,
+    'keep the caret after the restored code',
+  );
+  editor.undo();
+  check(editor.string([]) === 'hey fallDamage', 'restoring text must stay out of undo');
+  editor.redo();
+  check(
+    !emotes().length && editor.string([]) === 'hey fallDamage ',
+    'redo must respect the current catalog',
+  );
+  settings.ffz = true;
+  composer.refresh();
+  expectImage(channel.image);
+  status.betterTTV.channel = 'loading';
+  settings.ffz = false;
+  composer.refresh();
+  check(
+    !emotes().length && editor.string([]) === 'hey fallDamage ',
+    'loading BetterTTV must not keep a disabled FFZ image',
+  );
+  editor.select({ path: [0, 0], offset: 6 });
+  settings.ffz = true;
+  composer.refresh();
+  check(
+    !emotes().length && editor.selection?.focus.offset === 6,
+    'leave a code under the caret editable',
+  );
+  composer.mount(undefined);
+  root.remove();
+}
+
+async function testPartialRefresh(): Promise<void> {
+  const { editor, catalog, emotes, setPreview } = draft('peepoHappy');
+  const bttv = 'https://cdn.betterttv.net/emote/0123456789abcdef01234567/2x';
+  catalog.set('Wave', bttv);
+  editor.insertText(' ');
+  await Promise.resolve();
+  editor.insertText('Wave');
+  editor.insertText(' ');
+  await Promise.resolve();
+  check(emotes().length === 2, 'both providers should preview');
+  catalog.delete('peepoHappy');
+  setPreview(true);
+  check(
+    emotes().length === 1 && editor.string([]) === 'peepoHappy  ',
+    'only the unavailable code becomes text',
+  );
+  catalog.set('Wave', bttv + '.png');
+  setPreview(true);
+  check(
+    JSON.stringify(emotes()).includes(bttv + '.png'),
+    'the remaining preview must still update',
+  );
+  await Promise.resolve();
+  catalog.clear();
+  setPreview(true);
+  check(
+    editor.string([]) === 'peepoHappy Wave ',
+    'multiple catalog changes must preserve separators',
+  );
+  editor.insertText('ok');
+  await Promise.resolve();
+  editor.undo();
+  check(editor.string([]) === 'peepoHappy Wave ', 'undo typing after two catalog changes');
+  editor.undo();
+  check(editor.string([]) === 'peepoHappy ', 'undo the second emote without stale node paths');
+  editor.redo();
+  check(editor.string([]) === 'peepoHappy Wave ', 'redo the second emote as text');
+  editor.redo();
+  check(editor.string([]) === 'peepoHappy Wave ok', 'redo typing after two catalog changes');
+}
+
 async function testDraftEmotes(): Promise<void> {
   installTwitchDraftEmotes();
+  await testCatalogRefresh();
+  await testPartialRefresh();
   const typed = draft('hi peepoHappy');
   check(!typed.emotes().length, 'typing the code alone must leave it editable as text');
   typed.editor.insertText(' ');
@@ -174,6 +349,19 @@ async function testDraftEmotes(): Promise<void> {
   previewTwitchDraftEmote(picked.input, 'peepoHappy');
   check(picked.emotes().length === 1, 'a picked emote must preview immediately');
 
+  for (const path of ['2', 'animated/2']) {
+    const preview = draft('fallDamage');
+    preview.catalog.set('fallDamage', ffz + path);
+    preview.editor.insertText(' ');
+    check(preview.emotes().length === 1, 'allow static and animated FFZ draft images');
+  }
+  for (const path of ['animated/3', '2?redirect=1', '../2']) {
+    const invalid = draft('fallDamage');
+    invalid.catalog.set('fallDamage', ffz + path);
+    invalid.editor.insertText(' ');
+    check(!invalid.emotes().length, 'reject unsupported FFZ draft URLs');
+  }
+
   const unmatched = draft('notpeepoHappy');
   unmatched.editor.insertText(' ');
   check(!unmatched.emotes().length, 'a suffix of an ordinary word must stay text');
@@ -183,6 +371,15 @@ async function testDraftEmotes(): Promise<void> {
   composing.editor.insertText(' ');
   check(!composing.emotes().length, 'space used during composition must stay with the editor');
   composing.input.dispatchEvent(new CompositionEvent('compositionend'));
+
+  const pending = draft('peepoHappy');
+  pending.editor.insertText(' ');
+  pending.input.dispatchEvent(new CompositionEvent('compositionstart'));
+  pending.catalog.clear();
+  pending.setPreview(true);
+  check(pending.emotes().length === 1, 'a catalog update must not interrupt composition');
+  pending.input.dispatchEvent(new CompositionEvent('compositionend'));
+  check(pending.editor.string([]) === 'peepoHappy ', 'apply the catalog once composition ends');
 
   const unavailable = draft('peepoHappy');
   unavailable.catalog.clear();

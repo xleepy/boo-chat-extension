@@ -77,11 +77,15 @@ async function exerciseSuggestions(): Promise<void> {
 
   const sevenTV = externalEmote('sevenTV', 'FixtureWave');
   const betterTTV = externalEmote('betterTTV', 'FixtureClap');
+  const ffz = externalEmote('ffz', 'CatBag');
+  const secret = { ...externalEmote('ffz', 'ZrehplaR'), hidden: true };
   const catalog = {
     groups: [],
     byCode: new Map([
       [sevenTV.code, sevenTV],
       [betterTTV.code, betterTTV],
+      [ffz.code, ffz],
+      [secret.code, secret],
     ]),
   };
   let settings = { ...defaults };
@@ -94,6 +98,7 @@ async function exerciseSuggestions(): Promise<void> {
         status: {
           sevenTV: { channel: 'ready', global: 'ready' },
           betterTTV: { channel: 'ready', global: 'ready' },
+          ffz: { channel: 'ready', global: 'ready' },
         },
       },
       retryFailed() {},
@@ -150,9 +155,14 @@ async function exerciseSuggestions(): Promise<void> {
     expect(dock && !dock.hasAttribute('lang'), 'Keep the React suggestion list idle on startup');
     editor.focus();
     type('before :');
-    expect(codes() === 'FixtureWave FixtureClap', 'Open Boo suggestions for a bare colon');
+    expect(codes() === 'FixtureWave FixtureClap CatBag', 'Offer visible codes from all providers');
     expect(dock.lang === 'en', 'Mount the localized list on the first query');
     expect(getComputedStyle(tray).visibility === 'hidden', 'Hide the empty Twitch tray');
+
+    type('before :cat');
+    expect(codes() === 'CatBag', 'Suggest a matching FFZ emote');
+    press('Tab');
+    expect(String(editor.value) === 'before CatBag ', 'Complete the FFZ code with Tab');
 
     type('before :fi');
     const twitch = twitchOption('FixtureTwitch');

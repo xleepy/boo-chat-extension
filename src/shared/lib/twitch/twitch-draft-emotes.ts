@@ -2,21 +2,30 @@ import { isRecord } from '../validation';
 import { requestPageData } from './page-events';
 import { EDITOR } from './twitch-dom';
 import { connectDraftHistory } from './twitch-draft-history';
-import type { SlateHistoryEditor, SlateOperation } from './twitch-draft-history';
+import type { DraftDisplay, SlateHistoryEditor, SlateOperation } from './twitch-draft-history';
 import { reactProps } from './twitch-react';
 
 const SLATE_INPUT = EDITOR + '[data-slate-editor="true"]';
 const ATTACH = 'twitch-7tv-lite:attach-draft-emotes';
 const DETACH = 'twitch-7tv-lite:detach-draft-emotes';
 const PREVIEW = 'twitch-7tv-lite:preview-draft-emote';
-const SET_ENABLED = 'twitch-7tv-lite:set-draft-emotes';
+const REFRESH = 'twitch-7tv-lite:refresh-draft-emotes';
 const IMAGE_REQUEST = {
   request: 'twitch-7tv-lite:draft-emote-image',
   response: 'twitch-7tv-lite:draft-emote-image-data',
 };
 const EMOTE_CODE = /^[^\s\p{Cc}]{1,100}$/u;
-const CDN_IMAGE =
-  /^https:\/\/(?:cdn\.7tv\.app|cdn\.betterttv\.net)\/emote\/[a-z\d-]+\/[a-z\d_.-]+$/i;
+const IMAGE_SOURCES = [
+  { provider: 'sevenTV', pattern: /^https:\/\/cdn\.7tv\.app\/emote\/[a-z\d-]+\/[a-z\d_.-]+$/i },
+  {
+    provider: 'betterTTV',
+    pattern: /^https:\/\/cdn\.betterttv\.net\/emote\/[a-z\d-]+\/[a-z\d_.-]+$/i,
+  },
+  {
+    provider: 'ffz',
+    pattern: /^https:\/\/cdn\.frankerfacez\.com\/emote\/[1-9]\d*\/(?:animated\/)?[124]$/,
+  },
+];
 const TWITCH_EMOTE_FRAGMENT = 6;
 
 type EmoteImageLookup = (code: string) => string | undefined;
@@ -51,8 +60,13 @@ export function previewTwitchDraftEmote(input: HTMLElement, code: string): void 
   input.dispatchEvent(new CustomEvent(PREVIEW, { detail: code }));
 }
 
-export function setTwitchDraftEmotesEnabled(input: HTMLElement, enabled: boolean): void {
-  input.dispatchEvent(new CustomEvent(SET_ENABLED, { detail: enabled }));
+interface DraftSettings {
+  enabled: boolean;
+  loadingProviders: readonly string[];
+}
+
+export function refreshTwitchDraftEmotes(input: HTMLElement, settings: DraftSettings): void {
+  input.dispatchEvent(new CustomEvent(REFRESH, { detail: settings }));
 }
 
 type SlatePath = number[];
@@ -72,16 +86,20 @@ interface SlateText {
   text: string;
 }
 
+function draftEmoteData(code: string, image: string) {
+  return {
+    type: TWITCH_EMOTE_FRAGMENT,
+    // Twitch reads the image sources directly when the fragment has no Twitch emote ID.
+    content: { alt: code, images: { themed: false, sources: { '1x': image } } },
+  };
+}
+
 function twitchDraftEmote(text: SlateText, image: string) {
   return {
     type: 'emote',
     emoteName: text.text,
     tclDraftText: text,
-    emoteData: {
-      type: TWITCH_EMOTE_FRAGMENT,
-      // Twitch reads the image sources directly when the fragment has no Twitch emote ID.
-      content: { alt: text.text, images: { themed: false, sources: { '1x': image } } },
-    },
+    emoteData: draftEmoteData(text.text, image),
     children: [{ type: 'text', text: '' }],
   } as const;
 }
@@ -101,9 +119,9 @@ interface SlateEditor extends SlateHistoryEditor {
     options: { at: SlateRange | SlatePath; select: false },
   ): void;
   removeNodes(options: { at: SlatePath }): void;
+  setNodes(props: Pick<TwitchDraftEmote, 'emoteData'>, options: { at: SlatePath }): void;
   nodes(options: { at: SlatePath; match: (node: unknown) => boolean }): Iterable<SlateEntry>;
   normalizeNode(entry: SlateEntry, options?: unknown): void;
-  withoutNormalizing(action: () => void): void;
 }
 
 function isSlateEditor(value: unknown): value is SlateEditor {
@@ -117,6 +135,7 @@ function isSlateEditor(value: unknown): value is SlateEditor {
     typeof value.isVoid === 'function' &&
     typeof value.insertNodes === 'function' &&
     typeof value.removeNodes === 'function' &&
+    typeof value.setNodes === 'function' &&
     typeof value.nodes === 'function' &&
     typeof value.normalizeNode === 'function' &&
     typeof value.withoutNormalizing === 'function' &&
@@ -147,8 +166,12 @@ function lastInsertedText(editor: SlateEditor, from = 0): string | undefined {
   }
 }
 
+function imageProvider(url: string): string | undefined {
+  return IMAGE_SOURCES.find(({ pattern }) => pattern.test(url))?.provider;
+}
+
 function readImage(value: unknown): string | undefined {
-  if (typeof value === 'string' && CDN_IMAGE.test(value)) {
+  if (typeof value === 'string' && imageProvider(value)) {
     return value;
   }
 }
@@ -170,21 +193,82 @@ function restoreDraftText(editor: SlateEditor, path: SlatePath, text: SlateText)
   editor.removeNodes({ at: next });
 }
 
-function restoreAllDraftText(editor: SlateEditor): void {
-  const previews = Array.from(
-    editor.nodes({ at: [], match: (node) => Boolean(readDraftText(node)) }),
-  );
-  if (!previews.length) {
+function currentImage(node: unknown): string | undefined {
+  if (!isRecord(node) || !isRecord(node.emoteData)) {
     return;
   }
-  editor.withoutNormalizing(() => {
-    for (const [node, path] of previews.reverse()) {
-      const text = readDraftText(node);
-      if (text) {
+  const { content } = node.emoteData;
+  if (isRecord(content) && isRecord(content.images) && isRecord(content.images.sources)) {
+    const image = content.images.sources['1x'];
+    if (typeof image === 'string') {
+      return image;
+    }
+  }
+}
+
+function resolveDraftImage(
+  code: string,
+  previous: string | undefined,
+  settings: DraftSettings,
+  findImage: EmoteImageLookup,
+): string | undefined {
+  if (!settings.enabled) {
+    return;
+  }
+  const image = findImage(code);
+  if (image || !previous) {
+    return image;
+  }
+  // A set can be temporarily empty while switching channels.
+  const provider = imageProvider(previous);
+  if (provider && settings.loadingProviders.includes(provider)) {
+    return previous;
+  }
+}
+
+function syncDraftPreviews(
+  editor: SlateEditor,
+  display: DraftDisplay,
+  settings: DraftSettings,
+  findImage: EmoteImageLookup,
+): void {
+  if (settings.enabled) {
+    display.restorePreviews((code) => Boolean(findImage(code)));
+  }
+  const images: { path: SlatePath; emoteData: TwitchDraftEmote['emoteData'] }[] = [];
+  const missing: { path: SlatePath; text: SlateText }[] = [];
+  const previews = editor.nodes({
+    at: [],
+    match: (node) => isRecord(node) && node.type === 'emote',
+  });
+  for (const [node, path] of previews) {
+    const text = readDraftText(node);
+    if (!text) {
+      continue;
+    }
+    const previous = currentImage(node);
+    const image = resolveDraftImage(text.text, previous, settings, findImage);
+    if (!image) {
+      missing.push({ path, text });
+    } else if (image !== previous) {
+      images.push({ path, emoteData: draftEmoteData(text.text, image) });
+    }
+  }
+  if (images.length) {
+    display.updateImages(() => {
+      for (const { path, emoteData } of images) {
+        editor.setNodes({ emoteData }, { at: path });
+      }
+    });
+  }
+  if (missing.length) {
+    const codes = missing.map(({ text }) => text.text);
+    display.showText(codes, () => {
+      for (const { path, text } of missing.reverse()) {
         restoreDraftText(editor, path, text);
       }
-    }
-  });
+    });
+  }
 }
 
 function leafText(node: unknown): string | undefined {
@@ -286,16 +370,26 @@ export function installTwitchDraftEmotes(): void {
     const { signal } = lifetime;
     const findImage = (code: string) => requestPageData(input, IMAGE_REQUEST, readImage, code);
     keepDraftWordBoundaries(editor, signal);
-    const history = connectDraftHistory(editor, signal, () => restoreAllDraftText(editor));
+    let settings: DraftSettings = { enabled: true, loadingProviders: [] };
+    const refresh = connectDraftHistory(editor, signal, (display) =>
+      syncDraftPreviews(editor, display, settings, findImage),
+    );
     let composing = false;
     input.addEventListener('compositionstart', () => (composing = true), { signal });
-    input.addEventListener('compositionend', () => (composing = false), { signal });
+    input.addEventListener(
+      'compositionend',
+      () => {
+        composing = false;
+        refresh();
+      },
+      { signal },
+    );
 
     const insertText = editor.insertText;
     const insertAndPreview = (text: string) => {
       const previous = editor.operations.length;
       insertText.call(editor, text);
-      const canPreview = history.enabled && !signal.aborted && !composing;
+      const canPreview = settings.enabled && !signal.aborted && !composing;
       if (!canPreview || text !== ' ' || lastInsertedText(editor, previous) !== ' ') {
         return;
       }
@@ -307,7 +401,7 @@ export function installTwitchDraftEmotes(): void {
       PREVIEW,
       (event) => {
         const code: unknown = (event as CustomEvent<unknown>).detail;
-        if (!history.enabled || event.target !== input || typeof code !== 'string') {
+        if (!settings.enabled || event.target !== input || typeof code !== 'string') {
           return;
         }
         if (lastInsertedText(editor)?.trim() !== code) {
@@ -322,11 +416,22 @@ export function installTwitchDraftEmotes(): void {
       { signal },
     );
     input.addEventListener(
-      SET_ENABLED,
+      REFRESH,
       (event) => {
-        const enabled: unknown = (event as CustomEvent<unknown>).detail;
-        if (event.target === input && typeof enabled === 'boolean') {
-          history.setEnabled(enabled);
+        const detail: unknown = (event as CustomEvent<unknown>).detail;
+        if (event.target !== input || !isRecord(detail)) {
+          return;
+        }
+        const { enabled, loadingProviders } = detail;
+        if (typeof enabled !== 'boolean' || !Array.isArray(loadingProviders)) {
+          return;
+        }
+        settings = {
+          enabled,
+          loadingProviders: loadingProviders.filter((provider) => typeof provider === 'string'),
+        };
+        if (!composing) {
+          refresh();
         }
       },
       { signal },

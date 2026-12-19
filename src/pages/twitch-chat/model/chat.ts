@@ -27,7 +27,7 @@ class Chat {
   private readonly locale = createLocaleStore(defaults.language);
   private readonly catalog = new EmoteCatalogLoader(({ catalogChanged, channelChanged }) => {
     if (catalogChanged) this.composer.refresh();
-    else this.composer.refreshMenu();
+    else this.composer.refreshCatalog();
     if (catalogChanged || channelChanged) this.rows.invalidate();
   });
   private readonly composer: EmoteComposer;

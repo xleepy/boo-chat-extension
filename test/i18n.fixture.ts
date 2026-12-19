@@ -134,6 +134,19 @@ async function exerciseLocale(): Promise<void> {
       tabName(dialog) === ukrainian.settingsTabGeneral.message,
       'A dialog read must respect the chat locale',
     );
+    const ffz = (pane: HTMLElement) =>
+      pane.querySelector<HTMLInputElement>('#emotes input[name="ffz"]');
+    await waitFor(
+      () => ffz(options)?.checked && ffz(dialog)?.checked,
+      'Enable FrankerFaceZ by default in both settings panels for existing profiles',
+    );
+    for (const listener of listeners) {
+      listener({ ffz: { newValue: false } });
+    }
+    await waitFor(
+      () => ffz(options)?.checked === false && ffz(dialog)?.checked === false,
+      'Sync a disabled FrankerFaceZ setting across both panels',
+    );
 
     for (const listener of listeners) listener({ language: { newValue: 'auto' } });
     await waitFor(() => document.documentElement.lang === 'en', 'Expected the auto locale');
@@ -156,6 +169,11 @@ async function exerciseLocale(): Promise<void> {
       locale.getState().setLanguage(language);
       const catalog = catalogs[language];
       await waitFor(() => dialog.lang === language, 'Apply the preview settings language');
+      expect(
+        dialog.querySelector('#tab-emotes')?.textContent === catalog.emoteMenu.message &&
+          ffz(dialog)?.labels?.[0]?.textContent === catalog.settingsFrankerFaceZ.message,
+        'Translate the Emotes tab and FrankerFaceZ setting in ' + language,
+      );
       const mode = dialog.querySelector<HTMLSelectElement>('.tcl-preview-sites select');
       expect(
         mode?.checkVisibility() &&
