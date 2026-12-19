@@ -33,6 +33,18 @@ function makeEmote(code: string, provider: EmoteProvider): Emote {
 const awaitRender = () => new Promise<void>((resolve) => window.setTimeout(resolve, 55));
 const tooltip = () => document.querySelector<HTMLElement>('#tcl-chat-tooltip');
 
+async function checkPreviewImage(emote: Emote, width: number): Promise<void> {
+  const image = tooltip()?.querySelector('img');
+  expect(image, `Show the preview image for ${emote.code}`);
+  await image.decode();
+  expect(
+    image.naturalWidth / image.naturalHeight === emote.width / emote.height,
+    `Load the expected image proportions for ${emote.code}`,
+  );
+  expect(image.width === width && image.height === 86, `Fill the ${width} × 86 preview`);
+  expect(getComputedStyle(image).objectFit === 'fill', 'Stretch the emote along both axes');
+}
+
 function checkProviderLink(emote: Emote): void {
   const link = tooltip()?.querySelector<HTMLAnchorElement>('a.tcl-chat-tooltip-provider');
   expect(link?.href === emote.page, 'Link to the displayed emote on its provider website');
@@ -309,7 +321,11 @@ async function exercise(): Promise<void> {
   message.dataset.aTarget = 'chat-line-message-body';
   message.textContent = '7TVSample BttvSample';
 
-  const sevenTV = makeEmote('7TVSample', 'sevenTV');
+  const sevenTV = {
+    ...makeEmote('7TVSample', 'sevenTV'),
+    width: 84,
+    image: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="84" height="28"/>',
+  };
   const betterTTV = makeEmote('BttvSample', 'betterTTV');
   const emotes = new Map([sevenTV, betterTTV].map((item) => [item.code, item]));
   const locale = createLocaleStore('en');
@@ -393,10 +409,7 @@ async function exercise(): Promise<void> {
       'The first click opens the 7TV preview',
     );
     checkProviderLink(sevenTV);
-    expect(
-      tooltip()?.querySelector('img')?.getBoundingClientRect().width === 76,
-      'The preview enlarges the image to 76 pixels',
-    );
+    await checkPreviewImage(sevenTV, 140);
     const card = tooltip()?.getBoundingClientRect();
     const bounds = root.getBoundingClientRect();
     expect(card && card.left >= bounds.left && card.right <= bounds.right, 'Stay within the chat');
@@ -410,6 +423,7 @@ async function exercise(): Promise<void> {
       'Space switches to the BetterTTV preview',
     );
     checkProviderLink(betterTTV);
+    await checkPreviewImage(betterTTV, 140);
     second.click();
     expect(!tooltip(), 'Clicking the same emote dismisses its preview');
     let followsLink = false;
@@ -425,7 +439,9 @@ async function exercise(): Promise<void> {
       new MouseEvent('click', { bubbles: true, ctrlKey: true, cancelable: true }),
     );
     expect(followsLink && !tooltip(), 'Modified clicks still follow the provider link');
+    root.style.width = '146px';
     first.click();
+    await checkPreviewImage(sevenTV, 120);
     root.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse' }));
     expect(!tooltip(), 'Outside presses dismiss the preview');
 
