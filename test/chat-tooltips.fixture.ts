@@ -33,9 +33,15 @@ function makeEmote(code: string, provider: EmoteProvider): Emote {
 const awaitRender = () => new Promise<void>((resolve) => window.setTimeout(resolve, 55));
 const tooltip = () => document.querySelector<HTMLElement>('#tcl-chat-tooltip');
 
-function checkPreviewImage(width: number): void {
+async function checkPreviewImage(emote: Emote, width: number): Promise<void> {
   const image = tooltip()?.querySelector('img');
-  expect(image && image.width === width && image.height === 86, `Fill the ${width} × 86 preview`);
+  expect(image, `Show the preview image for ${emote.code}`);
+  await image.decode();
+  expect(
+    image.naturalWidth / image.naturalHeight === emote.width / emote.height,
+    `Load the expected image proportions for ${emote.code}`,
+  );
+  expect(image.width === width && image.height === 86, `Fill the ${width} × 86 preview`);
   expect(getComputedStyle(image).objectFit === 'fill', 'Stretch the emote along both axes');
 }
 
@@ -403,7 +409,7 @@ async function exercise(): Promise<void> {
       'The first click opens the 7TV preview',
     );
     checkProviderLink(sevenTV);
-    checkPreviewImage(140);
+    await checkPreviewImage(sevenTV, 140);
     const card = tooltip()?.getBoundingClientRect();
     const bounds = root.getBoundingClientRect();
     expect(card && card.left >= bounds.left && card.right <= bounds.right, 'Stay within the chat');
@@ -417,7 +423,7 @@ async function exercise(): Promise<void> {
       'Space switches to the BetterTTV preview',
     );
     checkProviderLink(betterTTV);
-    checkPreviewImage(140);
+    await checkPreviewImage(betterTTV, 140);
     second.click();
     expect(!tooltip(), 'Clicking the same emote dismisses its preview');
     let followsLink = false;
@@ -435,7 +441,7 @@ async function exercise(): Promise<void> {
     expect(followsLink && !tooltip(), 'Modified clicks still follow the provider link');
     root.style.width = '146px';
     first.click();
-    checkPreviewImage(120);
+    await checkPreviewImage(sevenTV, 120);
     root.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse' }));
     expect(!tooltip(), 'Outside presses dismiss the preview');
 
