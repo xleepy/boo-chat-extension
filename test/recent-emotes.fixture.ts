@@ -140,11 +140,24 @@ Object.assign(globalThis, {
       editor.setSelectionRange(start, text.length);
       composer.refresh();
     },
-    replaceEditableSelection(slate: boolean) {
+    replaceEditableSelection(slate: boolean, boundary?: 'br' | 'block' | 'inline') {
       const input = document.createElement('div');
       input.dataset.aTarget = 'chat-input';
       input.contentEditable = 'true';
-      const text = input.appendChild(document.createTextNode('helloWorld'));
+      let line: HTMLElement = input;
+      let original = 'helloWorld';
+      if (boundary) {
+        input.append('hello');
+        original = 'World';
+        if (boundary === 'br') {
+          input.append(document.createElement('br'));
+        } else if (boundary === 'block') {
+          line = input.appendChild(document.createElement('div'));
+        } else {
+          line = input.appendChild(document.createElement('span'));
+        }
+      }
+      const text = line.appendChild(document.createTextNode(original));
       let insertion: { text: string | null; start: number; end: number } | undefined;
       if (slate) {
         input.dataset.slateEditor = 'true';
@@ -158,9 +171,9 @@ Object.assign(globalThis, {
       composer.mount(root);
       try {
         input.focus();
-        getSelection()?.setBaseAndExtent(text, 10, text, 5);
+        getSelection()?.setBaseAndExtent(text, text.length, text, text.length - 5);
         image.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
-        return insertion ?? input.textContent.replaceAll('\u00a0', ' ');
+        return insertion ?? input.innerText.replaceAll('\u00a0', ' ');
       } finally {
         input.replaceWith(editor);
         composer.mount(root);
