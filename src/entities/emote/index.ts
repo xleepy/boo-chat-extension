@@ -36,6 +36,7 @@ export {
   watchRecentEmotes,
 } from './model/recent-emotes';
 export type { RecentEmotes } from './model/recent-emotes';
-export { emoteImage, largeEmoteImage } from './lib/image';
+export { emoteImage, largeEmoteImage, matchesEmoteImage } from './lib/image';
 export { isSevenTVId, sevenTVImageUrl, sevenTVLargeImageUrl } from './api/seventv-format';
 export { loadEmotes } from './api/emote-sets';
+export { readEmoteReply } from './api/emote-reply';

@@ -8,6 +8,7 @@ import {
   emoteScopes,
   hasEmoteProvider,
   mapEmoteProviders,
+  readEmoteReply,
   sameEmoteCatalog,
   SET_REFRESH_MS,
 } from '@/entities/emote';
@@ -61,11 +62,11 @@ async function askEmotes(request: {
   channelId?: string;
   refreshAfter?: number;
 }): Promise<EmoteSet | undefined> {
-  const reply: { ok?: boolean; value?: EmoteSet } | undefined = await chrome.runtime.sendMessage({
+  const reply: unknown = await chrome.runtime.sendMessage({
     type: 'load-emotes',
     ...request,
   });
-  if (reply?.ok && Array.isArray(reply.value?.emotes)) return reply.value;
+  return readEmoteReply(reply, request.provider);
 }
 
 export class EmoteCatalogLoader implements EmoteCatalogSource {

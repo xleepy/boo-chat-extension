@@ -31,6 +31,13 @@ const saved = {
 const alias = { ...saved, code: 'ChannelAlias' };
 const unavailable = { ...emote, id: '100000000000000000000003', code: 'NoAlias' };
 const ffz: Emote = { ...emote, provider: 'ffz', id: '739826', code: 'fallDamage' };
+const hidden = { ...ffz, id: '9', code: 'ZrehplaR', hidden: true };
+const giant = {
+  ...emote,
+  id: '100000000000000000000004',
+  code: 'MegaWave',
+  image: 'https://cdn.7tv.app/emote/100000000000000000000004/2x.webp',
+};
 const winner: Emote = {
   ...saved,
   provider: 'betterTTV',
@@ -42,8 +49,11 @@ const settings = { ...defaults, autocomplete: true, insertOnRightClick: true };
 const catalog = createEmoteCatalog(
   undefined,
   {
-    sevenTV: { channel: { emotes: [alias] }, global: { emotes: [emote, saved, unavailable] } },
-    ffz: { channel: { emotes: [ffz] }, global: { emotes: [] } },
+    sevenTV: {
+      channel: { emotes: [alias, giant] },
+      global: { emotes: [emote, saved, unavailable] },
+    },
+    ffz: { channel: { emotes: [ffz, hidden] }, global: { emotes: [] } },
     betterTTV: {
       channel: {
         emotes: [winner, { ...winner, id: '200000000000000000000003', code: unavailable.code }],
@@ -85,11 +95,18 @@ opener.textContent = 'Emotes';
 
 const row = root.appendChild(document.createElement('div'));
 row.dataset.aTarget = 'chat-line-message';
-const image = row.appendChild(new Image(emote.width, emote.height));
-image.id = 'chat-emote';
-image.className = 'tcl-emote-image';
-image.dataset.tclCode = emote.code;
-image.src = emote.image;
+function chatImage(id: string, item: Emote, src = item.image): HTMLImageElement {
+  const image = row.appendChild(new Image(item.width, item.height));
+  image.id = id;
+  image.className = 'tcl-emote-image';
+  image.dataset.tclCode = item.code;
+  image.src = src;
+  return image;
+}
+const image = chatImage('chat-emote', emote);
+chatImage('giant-emote', giant, 'https://cdn.7tv.app/emote/100000000000000000000004/4x.webp');
+chatImage('foreign-emote', giant, 'https://cdn.7tv.app/emote/100000000000000000000005/4x.webp');
+chatImage('hidden-emote', hidden);
 
 const composer = new EmoteComposer({
   settings: () => settings,
@@ -116,12 +133,51 @@ Object.assign(globalThis, {
     resolveCode(code: string) {
       return catalog.byCode.get(code);
     },
-    reset() {
+    reset(text = '', start = 0) {
       history.length = 0;
-      editor.value = '';
+      editor.value = text;
       editor.focus();
-      editor.setSelectionRange(0, 0);
+      editor.setSelectionRange(start, text.length);
       composer.refresh();
+    },
+    replaceEditableSelection(slate: boolean, boundary?: 'br' | 'block' | 'inline') {
+      const input = document.createElement('div');
+      input.dataset.aTarget = 'chat-input';
+      input.contentEditable = 'true';
+      let line: HTMLElement = input;
+      let original = 'helloWorld';
+      if (boundary) {
+        input.append('hello');
+        original = 'World';
+        if (boundary === 'br') {
+          input.append(document.createElement('br'));
+        } else if (boundary === 'block') {
+          line = input.appendChild(document.createElement('div'));
+        } else {
+          line = input.appendChild(document.createElement('span'));
+        }
+      }
+      const text = line.appendChild(document.createTextNode(original));
+      let insertion: { text: string | null; start: number; end: number } | undefined;
+      if (slate) {
+        input.dataset.slateEditor = 'true';
+        input.addEventListener('beforeinput', (event) => {
+          event.preventDefault();
+          const [range] = event.getTargetRanges();
+          insertion = { text: event.data, start: range.startOffset, end: range.endOffset };
+        });
+      }
+      editor.replaceWith(input);
+      composer.mount(root);
+      try {
+        input.focus();
+        getSelection()?.setBaseAndExtent(text, text.length, text, text.length - 5);
+        image.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+        return insertion ?? input.innerText.replaceAll('\u00a0', ' ');
+      } finally {
+        input.replaceWith(editor);
+        composer.mount(root);
+      }
     },
     read() {
       return { draft: editor.value, history };

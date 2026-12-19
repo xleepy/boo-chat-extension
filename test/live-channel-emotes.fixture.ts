@@ -1,3 +1,4 @@
+import { loadEmotes } from '@/entities/emote';
 import type { EmoteSet } from '@/entities/emote';
 import { defaults } from '@/entities/settings';
 import { EmoteCatalogLoader } from '@/pages/twitch-chat/model/emote-catalog-loader';
@@ -106,7 +107,35 @@ function latestSocket(host: string): FixtureSocket | undefined {
   return sockets.filter((socket) => new URL(socket.url).host === host && !socket.closed).at(-1);
 }
 
+async function checkChannelResponses(): Promise<void> {
+  const request = { channelId: '123' };
+  const sevenTV = () => loadEmotes('sevenTV', request);
+  const betterTTV = () => loadEmotes('betterTTV', request);
+  const originalFetch = globalThis.fetch;
+  try {
+    const mismatched = { ...sevenTVSet(secondSet, 'OtherSet'), emote_set_id: firstSet };
+    globalThis.fetch = async () => response(mismatched);
+    const conflict = await sevenTV().catch((error: unknown) => error);
+    expect(conflict instanceof Error, 'Do not subscribe to one 7TV set and render another');
+
+    globalThis.fetch = async () => response(null);
+    for (const read of [sevenTV, betterTTV]) {
+      const error = await read().catch((cause: unknown) => cause);
+      expect(error instanceof Error, 'An HTTP 200 null response must not clear the channel');
+    }
+
+    globalThis.fetch = async () => new Response(null, { status: 404 });
+    for (const read of [sevenTV, betterTTV]) {
+      const set = await read();
+      expect(set.emotes.length === 0, 'HTTP 404 means the channel has no emotes');
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
 async function exercise(): Promise<void> {
+  await checkChannelResponses();
   let onMessage: WorkerMessageHandler | undefined;
   const extensionId = 'boo-chat-fixture';
   Object.assign(globalThis, {
