@@ -4,7 +4,7 @@ import {
   NATIVE_EMOTE,
   previewTwitchDraftEmote,
   ROW,
-  setTwitchDraftEmotesEnabled,
+  refreshTwitchDraftEmotes,
 } from '@/shared/lib/twitch';
 import { EMOTE_PICKER_BUTTON, EmoteMenu } from '@/features/emote-picker';
 import type { EmoteCatalogSource } from '@/entities/emote';
@@ -259,14 +259,21 @@ export class EmoteComposer {
   }
 
   refresh(): void {
-    if (this.editor) {
-      setTwitchDraftEmotesEnabled(this.editor, this.options.settings().emoteDraftPreview);
-    }
-    this.refreshMenu();
+    this.refreshCatalog();
     this.suggestions?.refresh();
   }
 
-  refreshMenu(): void {
+  refreshCatalog(): void {
+    if (this.editor) {
+      const { catalog, status } = this.options.emotes.current;
+      const loadingProviders = catalog.groups
+        .filter(({ provider, scope }) => status[provider][scope] === 'loading')
+        .map(({ provider }) => provider);
+      refreshTwitchDraftEmotes(this.editor, {
+        enabled: this.options.settings().emoteDraftPreview,
+        loadingProviders,
+      });
+    }
     this.menu.refresh();
   }
 

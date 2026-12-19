@@ -19,39 +19,36 @@ export interface SlateHistoryEditor {
   apply(operation: SlateOperation): void;
   undo(): void;
   redo(): void;
+  withoutNormalizing(action: () => void): void;
   writeHistory(stack: keyof SlateHistory, batch: HistoryBatch): void;
 }
 
 const HISTORY_LIMIT = 100;
 
+export interface DraftDisplay {
+  restorePreviews(available: (code: string) => boolean): void;
+  updateImages(action: () => void): void;
+  showText(codes: string[], action: () => void): void;
+}
+
 export function connectDraftHistory(
   editor: SlateHistoryEditor,
   signal: AbortSignal,
-  restoreText: () => void,
+  syncPreviews: (display: DraftDisplay) => void,
 ) {
   const { apply, undo, redo } = editor;
-  let enabled = true;
-  let displayChange: { history: SlateHistory; selection: unknown } | undefined;
+  let displayChange: { history: SlateHistory; selection: unknown; codes: string[] } | undefined;
+  let updatingDisplay = false;
 
   function withHistory(history: SlateHistory, action: () => void): void {
     const previous = editor.history;
     editor.history = history;
+    updatingDisplay = true;
     try {
       action();
     } finally {
+      updatingDisplay = false;
       editor.history = previous;
-    }
-  }
-
-  // Keep the settings change out of the user's undo stack until the next edit depends on it.
-  function showText(): void {
-    if (displayChange) {
-      return;
-    }
-    const history: SlateHistory = { undos: [], redos: [] };
-    withHistory(history, restoreText);
-    if (history.undos.length) {
-      displayChange = { history, selection: editor.selection };
     }
   }
 
@@ -70,7 +67,7 @@ export function connectDraftHistory(
 
   function applyEdit(operation: SlateOperation): void {
     const history = displayChange?.history;
-    if (!history || operation.type === 'set_selection') {
+    if (!history || updatingDisplay || operation.type === 'set_selection') {
       apply.call(editor, operation);
       return;
     }
@@ -91,15 +88,47 @@ export function connectDraftHistory(
     }
   }
 
+  function applyDisplayChange(history: SlateHistory, action: () => void): void {
+    // Include Slate's final normalization in the same temporary history as the changed nodes.
+    withHistory(history, () => editor.withoutNormalizing(action));
+  }
+
+  const display: DraftDisplay = {
+    restorePreviews(available) {
+      // Replaying the original nodes would also move the caret back to the old selection.
+      if (!displayChange || displayChange.selection !== editor.selection) {
+        return;
+      }
+      if (displayChange.codes.some(available)) {
+        undoDisplayChange();
+      }
+    },
+    updateImages(action) {
+      // Changing image metadata leaves all paths in the user's history valid.
+      applyDisplayChange({ undos: [], redos: [] }, action);
+    },
+    showText(codes, action) {
+      // Keep structural changes together until the next edit depends on the new text paths.
+      const history = displayChange?.history ?? { undos: [], redos: [] };
+      const canRestore = !displayChange || displayChange.selection === editor.selection;
+      applyDisplayChange(history, action);
+      if (history.undos.length) {
+        displayChange = {
+          history,
+          selection: canRestore ? editor.selection : undefined,
+          codes: [...(displayChange?.codes ?? []), ...codes],
+        };
+      }
+    },
+  };
+
   function replay(stack: keyof SlateHistory, action: () => void): void {
     if (!editor.history[stack].length) {
       return;
     }
     undoDisplayChange();
     action.call(editor);
-    if (!enabled) {
-      showText();
-    }
+    syncPreviews(display);
   }
 
   const undoEdit = () => replay('undos', undo);
@@ -127,23 +156,5 @@ export function connectDraftHistory(
     { once: true },
   );
 
-  return {
-    get enabled() {
-      return enabled;
-    },
-    setEnabled(value: boolean) {
-      if (enabled === value) {
-        return;
-      }
-      enabled = value;
-      if (!enabled) {
-        showText();
-        return;
-      }
-      // Reuse the existing previews if the user is still at the same place in the draft.
-      if (displayChange && displayChange.selection === editor.selection) {
-        undoDisplayChange();
-      }
-    },
-  };
+  return () => syncPreviews(display);
 }
