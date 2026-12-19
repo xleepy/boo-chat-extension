@@ -15,6 +15,7 @@ import type {
   RecentEmotes,
 } from '@/entities/emote';
 import { EmotePaletteView } from '../ui/emote-palette-view';
+import { PickerCatalog } from '../ui/picker-catalog';
 import { GROUP_PAGE_SIZE } from './palette-types';
 import type {
   PickerGroup,
@@ -103,11 +104,13 @@ export class EmotePalette {
   }
 
   private updateView(patch: Partial<PickerState>): void {
-    // Native input, opener focus and scrolling require these DOM updates in the same event.
+    this.store.setState(patch);
+    if (this.viewMounted) {
+      return;
+    }
+    // The menu focuses the search input immediately after the first refresh.
+    this.viewMounted = true;
     flushSync(() => {
-      this.store.setState(patch);
-      if (this.viewMounted) return;
-      this.viewMounted = true;
       this.root.render(
         <I18nProvider store={this.options.locale} languageRoot={this.element}>
           <EmotePaletteView
@@ -117,20 +120,24 @@ export class EmotePalette {
             onSelectProvider={this.selectProvider}
             onSelectScope={this.selectScope}
             onAvatarError={this.onAvatarError}
-            onInsert={this.options.insert}
-            onRetryTwitch={this.retryTwitch}
-            onRetrySets={this.retryFailedSets}
-            observePageEnds={this.observePageEnds}
             dismiss={this.options.dismiss}
-            openNativeTwitch={this.options.openNativeTwitch}
-          />
+          >
+            <PickerCatalog
+              store={this.store}
+              onInsert={this.options.insert}
+              onRetryTwitch={this.retryTwitch}
+              onRetrySets={this.retryFailedSets}
+              observePageEnds={this.observePageEnds}
+              openNativeTwitch={this.options.openNativeTwitch}
+            />
+          </EmotePaletteView>
         </I18nProvider>,
       );
     });
   }
 
   showChannelAvatar(url: string): void {
-    this.updateView({ avatar: url });
+    this.store.setState({ avatar: url });
   }
 
   focusSearch(): void {
@@ -176,13 +183,15 @@ export class EmotePalette {
   };
 
   private readonly selectScope = (scope: EmoteScope): void => {
-    if (this.store.getState().scope === scope) return;
-    this.updateView({ scope, query: '', limits: new Map() });
+    if (this.store.getState().scope === scope) {
+      return;
+    }
+    this.store.setState({ scope, query: '', limits: new Map() });
     this.scrollCatalogToStart();
   };
 
   private readonly setQuery = (query: string): void => {
-    this.updateView({ query, limits: new Map() });
+    this.store.setState({ query, limits: new Map() });
     this.scrollCatalogToStart();
   };
 
@@ -214,7 +223,9 @@ export class EmotePalette {
           limits ??= new Map(current);
           limits.set(group, limit + GROUP_PAGE_SIZE);
         }
-        if (limits) this.updateView({ limits });
+        if (limits) {
+          this.store.setState({ limits });
+        }
       },
       { root: catalog, rootMargin: '0px 0px 72px' },
     );
@@ -223,7 +234,9 @@ export class EmotePalette {
   };
 
   private readonly onAvatarError = (url: string): void => {
-    if (url === this.store.getState().avatar) this.updateView({ avatar: undefined });
+    if (url === this.store.getState().avatar) {
+      this.store.setState({ avatar: undefined });
+    }
   };
 
   private readonly onKey = (event: KeyboardEvent<HTMLDivElement>): void => {

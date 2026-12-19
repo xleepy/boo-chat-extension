@@ -1,9 +1,9 @@
-interface FilterRule {
-  pattern: string;
-  type: 'text' | 'exact' | 'user' | 'badge';
+import { parseFilterRules } from '@/entities/settings';
+import type { FilterRule } from '@/entities/settings';
+
+interface CompiledRule extends Omit<FilterRule, 'channels'> {
   word?: RegExp;
-  channels?: Set<string>;
-  color?: string;
+  channels?: ReadonlySet<string>;
 }
 
 export interface MessageText {
@@ -12,48 +12,42 @@ export interface MessageText {
   badges: string[];
 }
 
-export function readRules(input: string): FilterRule[] {
-  const rules: FilterRule[] = [];
-  for (const line of input.toLowerCase().split('\n')) {
-    let text = line.trim();
-    const scope = text.match(/^\[([a-z0-9_, ]+)\]\s*/);
-    if (scope) text = text.slice(scope[0].length);
-    const color = text.match(/^\{(#[0-9a-f]{6})\}\s*/);
-    if (color) text = text.slice(color[0].length);
-    const kind = text[0];
-    const type = kind === '@' ? 'user' : kind === '#' ? 'badge' : kind === '!' ? 'exact' : 'text';
-    const pattern = text.replace(/^[@#=!]/, '').trim();
-    if (!pattern) continue;
-    let word: RegExp | undefined;
-    if (type === 'text') {
-      const escaped = RegExp.escape(pattern);
-      word = new RegExp('(?<![\\p{L}\\p{N}_])' + escaped + '(?![\\p{L}\\p{N}_])', 'u');
+export function readRules(input: string): CompiledRule[] {
+  return parseFilterRules(input).map(({ channels, ...rule }) => {
+    const compiled: CompiledRule = rule;
+    if (channels) {
+      compiled.channels = new Set(channels);
     }
-
-    rules.push({
-      type,
-      pattern,
-      word,
-      channels: scope ? new Set(scope[1].split(',').map((name) => name.trim())) : undefined,
-      color: color?.[1],
-    });
-  }
-  return rules;
+    if (rule.type === 'text') {
+      const escaped = RegExp.escape(rule.pattern);
+      compiled.word = new RegExp('(?<![\\p{L}\\p{N}_])' + escaped + '(?![\\p{L}\\p{N}_])', 'u');
+    }
+    return compiled;
+  });
 }
 
 export function matchRule(
-  rules: FilterRule[],
+  rules: CompiledRule[],
   message: MessageText,
   login: string | undefined,
-): FilterRule | undefined {
-  if (!rules.length) return;
+): CompiledRule | undefined {
+  if (!rules.length) {
+    return;
+  }
   const text = message.text.toLowerCase();
   return rules.find((rule) => {
-    if (rule.channels && (!login || !rule.channels.has(login))) return false;
-    if (rule.type === 'user') return message.user.toLowerCase() === rule.pattern;
-    if (rule.type === 'badge')
+    if (rule.channels && (!login || !rule.channels.has(login))) {
+      return false;
+    }
+    if (rule.type === 'user') {
+      return message.user.toLowerCase() === rule.pattern;
+    }
+    if (rule.type === 'badge') {
       return message.badges.some((badge) => badge.toLowerCase().includes(rule.pattern));
-    if (rule.type === 'exact') return text.trim() === rule.pattern;
+    }
+    if (rule.type === 'exact') {
+      return text.trim() === rule.pattern;
+    }
     return rule.word?.test(text);
   });
 }

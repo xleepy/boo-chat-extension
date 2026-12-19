@@ -1,5 +1,5 @@
 import type { Emote, EmoteSet, SevenTVChannel } from '../model/emotes';
-import { isEmoteCode } from '../model/emote-identity';
+import { isEmoteCode } from '../model/emotes';
 import { isRecord } from '@/shared/lib/validation';
 import { fetchPublicJson } from './public-json';
 import { isSevenTVId, sevenTVImageUrl } from './seventv-format';

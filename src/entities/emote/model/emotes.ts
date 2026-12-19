@@ -15,6 +15,10 @@ export function isEmoteProvider(value: unknown): value is EmoteProvider {
   return emoteProviders.some((provider) => provider === value);
 }
 
+export function isEmoteCode(value: unknown): value is string {
+  return typeof value === 'string' && /^[^\s\p{Cc}\p{Cs}]{1,100}$/u.test(value);
+}
+
 export function mapEmoteProviders<T>(
   create: (provider: EmoteProvider) => T,
 ): Record<EmoteProvider, T> {
@@ -71,7 +75,10 @@ export function emoteImageDimension(value: unknown): number {
 }
 
 export function emoteSource(emote: Pick<Emote, 'image' | 'stillImage'>, animated: boolean): string {
-  return animated ? emote.image : (emote.stillImage ?? emote.image);
+  if (animated) {
+    return emote.image;
+  }
+  return emote.stillImage ?? emote.image;
 }
 
 export const SET_REFRESH_MS = 5 * 60_000;

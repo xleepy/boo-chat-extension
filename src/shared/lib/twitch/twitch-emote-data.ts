@@ -10,7 +10,7 @@ const RESPONSE = 'twitch-7tv-lite:twitch-emote-data';
 export const twitchEmoteSections = ['recent', 'channel', 'global'] as const;
 export type TwitchEmoteSection = (typeof twitchEmoteSections)[number];
 
-export interface TwitchEmote {
+interface TwitchEmote {
   id: string;
   code: string;
   locked: boolean;

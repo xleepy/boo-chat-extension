@@ -9,7 +9,14 @@ const storageKeys = {
 
 export type PreviewSitePurpose = keyof typeof storageKeys;
 export type PreviewSites = Record<PreviewSitePurpose, ReadonlySet<string>>;
-export type LinkPreviewMode = 'off' | 'ask' | 'auto';
+type PreviewPermissions = Readonly<Partial<Record<PreviewSitePurpose, boolean>>>;
+
+const linkModePermissions = {
+  off: { headers: false, link: false },
+  ask: { headers: true, link: false },
+  auto: { headers: false, link: true },
+} as const satisfies Record<string, Record<'headers' | 'link', boolean>>;
+type LinkPreviewMode = keyof typeof linkModePermissions;
 
 const purposes = Object.keys(storageKeys) as PreviewSitePurpose[];
 
@@ -17,6 +24,51 @@ export type PreviewSiteChange =
   | { action: 'allow'; purpose: Exclude<PreviewSitePurpose, 'background'>; site: string }
   | { action: 'forget'; purpose: PreviewSitePurpose | 'all'; site: string }
   | { action: 'set-link-mode'; mode: LinkPreviewMode; site: string };
+
+export function isLinkPreviewMode(value: unknown): value is LinkPreviewMode {
+  return typeof value === 'string' && Object.hasOwn(linkModePermissions, value);
+}
+
+export function linkPreviewMode(sites: PreviewSites, site: string): LinkPreviewMode {
+  // Previously saved sites can have both permissions. Downloads take precedence.
+  if (sites.link.has(site)) {
+    return 'auto';
+  }
+  if (sites.headers.has(site)) {
+    return 'ask';
+  }
+  return 'off';
+}
+
+export function previewSitePermissions(
+  message: Record<string, unknown>,
+): PreviewPermissions | undefined {
+  const { action, purpose = 'image', mode } = message;
+  if (action === 'set-link-mode') {
+    if (isLinkPreviewMode(mode)) {
+      return linkModePermissions[mode];
+    }
+    return;
+  }
+  if (action === 'forget') {
+    if (purpose === 'all') {
+      return { image: false, headers: false, link: false, background: false };
+    }
+    if (typeof purpose === 'string' && Object.hasOwn(storageKeys, purpose)) {
+      return { [purpose]: false };
+    }
+    return;
+  }
+  if (action !== 'allow') {
+    return;
+  }
+  if (purpose === 'link') {
+    return linkModePermissions.auto;
+  }
+  if (purpose === 'image' || purpose === 'headers') {
+    return { [purpose]: true };
+  }
+}
 
 export function previewSite(value: unknown): string | undefined {
   if (typeof value !== 'string' || /\s/u.test(value)) {
@@ -112,7 +164,7 @@ export async function writePreviewSites(
 // header check while the other permissions for the same site are being removed.
 export async function storePreviewSite(
   site: string,
-  permissions: Partial<Record<PreviewSitePurpose, boolean>>,
+  permissions: PreviewPermissions,
 ): Promise<void> {
   const affected = purposes.filter((purpose) => permissions[purpose] !== undefined);
   const stored = await chrome.storage.local.get(affected.map((purpose) => storageKeys[purpose]));

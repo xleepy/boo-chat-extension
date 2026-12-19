@@ -1,6 +1,5 @@
-import { emoteImageDimension } from '../model/emotes';
-import { isEmoteCode } from '../model/emote-identity';
-import type { Emote } from '../model/emotes';
+import { emoteImageDimension, isEmoteCode } from '../model/emotes';
+import type { Emote, EmoteSet } from '../model/emotes';
 import type { BetterTTVEmoteChange } from '../model/betterttv-channel-changes';
 import { betterTTVImageUrl, isBetterTTVId } from './betterttv-format';
 import { watchEmoteSocket } from './emote-socket';
@@ -14,8 +13,13 @@ function normalizeEmote(value: unknown): Emote | undefined {
   if (!isRecord(value)) return;
 
   const { id, code, imageType, animated, modifier, width, height } = value;
-  if (!isBetterTTVId(id) || !isEmoteCode(code)) return;
-  const hasAnimation = animated === true || imageType === 'gif';
+  if (!isBetterTTVId(id) || !isEmoteCode(code)) {
+    return;
+  }
+  let stillImage: string | undefined;
+  if (animated === true || imageType === 'gif') {
+    stillImage = betterTTVImageUrl(id, 'static');
+  }
 
   return {
     provider: 'betterTTV',
@@ -23,7 +27,7 @@ function normalizeEmote(value: unknown): Emote | undefined {
     code,
     page: 'https://betterttv.com/emotes/' + id,
     image: betterTTVImageUrl(id),
-    stillImage: hasAnimation ? betterTTVImageUrl(id, 'static') : undefined,
+    stillImage,
     width: emoteImageDimension(width),
     height: emoteImageDimension(height),
     listed: true,
@@ -31,15 +35,22 @@ function normalizeEmote(value: unknown): Emote | undefined {
   };
 }
 
-export async function fetchBetterTTVEmotes(channelId?: string): Promise<Emote[]> {
+function normalizeSet(values: unknown[]): EmoteSet {
+  const emotes = values.map(normalizeEmote).filter((emote) => emote !== undefined);
+  return { emotes };
+}
+
+export async function fetchBetterTTVEmotes(channelId?: string): Promise<EmoteSet> {
   if (!channelId) {
     const result = await fetchPublicJson(API + '/emotes/global');
-    if (!Array.isArray(result)) throw new Error('Invalid BetterTTV emote set');
-    return result.map(normalizeEmote).filter((emote): emote is Emote => emote !== undefined);
+    if (!Array.isArray(result)) {
+      throw new Error('Invalid BetterTTV emote set');
+    }
+    return normalizeSet(result);
   }
   const result = await fetchPublicJson(API + '/users/twitch/' + channelId, { cache: 'no-store' });
   if (result === undefined) {
-    return [];
+    return { emotes: [] };
   }
   if (
     !isRecord(result) ||
@@ -49,9 +60,7 @@ export async function fetchBetterTTVEmotes(channelId?: string): Promise<Emote[]>
     throw new Error('Invalid BetterTTV emote set');
   }
 
-  return [...result.channelEmotes, ...result.sharedEmotes]
-    .map(normalizeEmote)
-    .filter((emote): emote is Emote => emote !== undefined);
+  return normalizeSet([...result.channelEmotes, ...result.sharedEmotes]);
 }
 
 function readEmoteChange(

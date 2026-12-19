@@ -3,11 +3,11 @@ import { backgroundPreviewTarget, installBackgroundPreviewLoader } from '@/entit
 import type { BackgroundPreviewTarget } from '@/entities/preview-image';
 import {
   previewSite,
+  previewSitePermissions,
   readPreviewSites,
   storePreviewSite,
   writePreviewSites,
 } from '@/entities/preview-site';
-import type { PreviewSitePurpose } from '@/entities/preview-site';
 import {
   isEmoteProvider,
   loadEmotes,
@@ -137,34 +137,9 @@ async function revokePreviewAccess(site: string): Promise<void> {
   }
 }
 
-function previewPermissions(
-  message: Record<string, unknown>,
-): Partial<Record<PreviewSitePurpose, boolean>> | undefined {
-  const { action, purpose = 'image', mode } = message;
-  const isLinkMode = mode === 'off' || mode === 'ask' || mode === 'auto';
-  if (action === 'set-link-mode' && isLinkMode) {
-    return { headers: mode === 'ask', link: mode === 'auto' };
-  }
-  if (action === 'forget' && purpose === 'all') {
-    return { image: false, headers: false, link: false, background: false };
-  }
-  if (action === 'forget' && purpose === 'background') {
-    return { background: false };
-  }
-  if (action === 'allow' && purpose === 'link') {
-    return { headers: false, link: true };
-  }
-  if (action !== 'allow' && action !== 'forget') {
-    return;
-  }
-  if (purpose === 'image' || purpose === 'link' || purpose === 'headers') {
-    return { [purpose]: action === 'allow' };
-  }
-}
-
 function updatePreviewSite(message: Record<string, unknown>): Promise<void> | undefined {
   const site = previewSite(message.site);
-  const permissions = previewPermissions(message);
+  const permissions = previewSitePermissions(message);
   if (!site || !permissions) {
     return;
   }

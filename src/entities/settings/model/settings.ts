@@ -49,7 +49,7 @@ export const defaults = {
 
 export type Settings = typeof defaults;
 export type SettingKey = keyof Settings;
-export const settingKeys = Object.keys(defaults) as SettingKey[];
+const settingKeys = Object.keys(defaults) as SettingKey[];
 
 export const ranges = {
   emoteScale: [0.25, 3],

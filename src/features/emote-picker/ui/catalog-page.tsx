@@ -68,6 +68,7 @@ export function CatalogPage({
   const { message } = useI18n();
   const title = groupTitle(page, message);
   const hasEmotes = page.emotes.length > 0;
+  const hasNextPage = hasEmotes && page.nextOffset !== undefined;
   return (
     <section aria-label={title} data-group={page.id}>
       <h3>
@@ -81,7 +82,7 @@ export function CatalogPage({
           ))}
         </div>
       )}
-      {hasEmotes && page.nextOffset !== undefined && (
+      {hasNextPage && (
         <div
           className="page-end"
           data-next-group={page.id}

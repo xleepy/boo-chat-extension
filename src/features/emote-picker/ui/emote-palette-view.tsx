@@ -1,17 +1,26 @@
-import type { FormEvent, KeyboardEvent } from 'react';
+import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
 import { useStore } from 'zustand';
+import { useShallow } from 'zustand/react/shallow';
 import { CloseButton } from '@/shared/ui/close-button';
 import { useI18n } from '@/shared/ui/i18n';
 import { emoteScopes } from '@/entities/emote';
-import type { EmoteScope, EmoteSelection } from '@/entities/emote';
-import { pickerProviders } from '../model/palette-types';
-import type { PickerProvider, PickerStore, TwitchCatalog } from '../model/palette-types';
+import type { EmoteScope } from '@/entities/emote';
+import { pickerProviders, pickerScope } from '../model/palette-types';
+import type { PickerProvider, PickerState, PickerStore } from '../model/palette-types';
 import { ProviderButton } from './provider-button';
 import { PickerIcon } from './picker-icons';
-import { PickerCatalog } from './picker-catalog';
 import { groupTitleKeys } from './group-title-keys';
 
 const scopeLabels = { channel: 'emoteChannel', global: 'emoteGlobal' } as const;
+
+function selectControls(state: PickerState) {
+  const { provider, query, avatar } = state;
+  return { provider, query, avatar, scope: pickerScope(state) };
+}
+
+function selectEnabledProviders({ settings }: PickerState) {
+  return pickerProviders.filter((source) => source === 'twitch' || settings[source]);
+}
 
 interface EmotePaletteViewProps {
   store: PickerStore;
@@ -20,12 +29,8 @@ interface EmotePaletteViewProps {
   onSelectProvider: (provider: PickerProvider) => void;
   onSelectScope: (scope: EmoteScope) => void;
   onAvatarError: (url: string) => void;
-  onInsert: (emote: EmoteSelection) => void;
-  onRetryTwitch: (previous: TwitchCatalog) => void;
-  onRetrySets: () => void;
-  observePageEnds: () => (() => void) | undefined;
   dismiss: () => void;
-  openNativeTwitch: () => void;
+  children: ReactNode;
 }
 
 export function EmotePaletteView({
@@ -35,22 +40,15 @@ export function EmotePaletteView({
   onSelectProvider,
   onSelectScope,
   onAvatarError,
-  onInsert,
-  onRetryTwitch,
-  onRetrySets,
-  observePageEnds,
   dismiss,
-  openNativeTwitch,
+  children,
 }: EmotePaletteViewProps) {
-  const state = useStore(store);
-  const { settings, provider, query, avatar } = state;
+  const { provider, query, avatar, scope } = useStore(store, useShallow(selectControls));
+  const enabledProviders = useStore(store, useShallow(selectEnabledProviders));
   const { message } = useI18n();
   const twitch = provider === 'twitch';
-  let defaultScope: EmoteScope = 'channel';
-  if (provider === 'betterTTV') defaultScope = 'global';
-  const scope = state.scope ?? defaultScope;
-  const needle = query.trim().toLowerCase();
-  const searching = needle !== '';
+  const searching = query.trim() !== '';
+  const showScopes = !searching && !twitch;
   let searchLabel = message('emoteSearch');
   let twitchAttribute: '' | undefined;
   if (twitch) {
@@ -88,13 +86,14 @@ export function EmotePaletteView({
       <div className="body" data-twitch={twitchAttribute}>
         <div className="sources" role="group" aria-label={message('emoteSources')}>
           {pickerProviders.map((source) => {
-            const enabled = source === 'twitch' || settings[source];
+            const isSelected = (twitch || !searching) && source === provider;
+            const enabled = enabledProviders.includes(source);
             return (
               <ProviderButton
                 key={source}
                 provider={source}
                 enabled={enabled}
-                selected={(twitch || !searching) && source === provider}
+                selected={isSelected}
                 avatar={avatar}
                 onSelect={onSelectProvider}
                 onAvatarError={onAvatarError}
@@ -102,7 +101,7 @@ export function EmotePaletteView({
             );
           })}
         </div>
-        {!searching && !twitch && (
+        {showScopes && (
           <div className="scopes" role="group" aria-label={message('emoteSetType')}>
             {emoteScopes.map((option) => (
               <button
@@ -120,16 +119,7 @@ export function EmotePaletteView({
           </div>
         )}
         <div className="catalog" id="tcl-menu-catalog" aria-label={message('emoteSets')}>
-          <PickerCatalog
-            state={state}
-            scope={scope}
-            needle={needle}
-            onInsert={onInsert}
-            onRetryTwitch={onRetryTwitch}
-            onRetrySets={onRetrySets}
-            observePageEnds={observePageEnds}
-            openNativeTwitch={openNativeTwitch}
-          />
+          {children}
         </div>
       </div>
     </div>

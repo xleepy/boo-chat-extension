@@ -143,8 +143,17 @@ function checkSettingsValidation(): void {
   expect(Object.keys(invalid).length === 0, 'Reject invalid values and unknown keys');
 }
 
+function readRteSettings(source: Record<string, unknown>) {
+  localStorage.setItem('rte_settings', JSON.stringify(source));
+  try {
+    return readLegacySettings(localStorage);
+  } finally {
+    localStorage.removeItem('rte_settings');
+  }
+}
+
 function checkLegacyFilters(): void {
-  const rte = {
+  const settings = readRteSettings({
     blacklistKeywords: {
       global: { keyword: 'all' },
       empty: { keyword: 'everywhere', channels: [] },
@@ -153,20 +162,80 @@ function checkLegacyFilters(): void {
       invalid: { keyword: 'spam', channels: [' ', '#foo'] },
     },
     highlightKeywords: { invalid: { keyword: 'spam', channels: [null] } },
+  });
+  expect(settings.hideRules === '=all\n=everywhere\n[foo] =only', 'Never widen a scoped rule');
+  expect(settings.highlightRules === undefined, 'Skip a list with no usable rules');
+  const rules = readRules(settings.hideRules);
+  const message = { text: 'only', user: 'viewer', badges: [] };
+  expect(matchRule(rules, message, 'foo'), 'Apply a trimmed login to its own channel');
+  expect(!matchRule(rules, message, 'bar'), 'Keep the rule out of other chats');
+  expect(!matchRule(rules, { ...message, text: 'spam' }, 'bar'), 'Skip invalid scopes');
+}
+
+function checkFilterSyntax(): void {
+  const highlightKeywords = {
+    user: { type: '3', keyword: 'Alice', channels: ['Foo', 'bar'], color: '#AABBCC' },
+    badge: { type: 4, keyword: 'VIP', color: 'invalid' },
+    exact: { keyword: '<hello>' },
+    literal: { type: 2, keyword: '<a*b>' },
+    text: { keyword: '@literal' },
+    wildcard: { keyword: 'test*' },
+    regex: { keyword: '~/hello/i' },
+    unsupported: { type: 1, keyword: 'ignored' },
   };
-  localStorage.setItem('rte_settings', JSON.stringify(rte));
-  try {
-    const settings = readLegacySettings(localStorage);
-    expect(settings.hideRules === '=all\n=everywhere\n[foo] =only', 'Never widen a scoped rule');
-    expect(settings.highlightRules === undefined, 'Skip a list with no usable rules');
-    const rules = readRules(settings.hideRules);
-    const message = { text: 'only', user: 'viewer', badges: [] };
-    expect(matchRule(rules, message, 'foo'), 'Apply a trimmed login to its own channel');
-    expect(!matchRule(rules, message, 'bar'), 'Keep the rule out of other chats');
-    expect(!matchRule(rules, { ...message, text: 'spam' }, 'bar'), 'Skip invalid scopes');
-  } finally {
-    localStorage.removeItem('rte_settings');
+  const { highlightRules } = readRteSettings({ highlightKeywords });
+  expect(
+    highlightRules === '[Foo, bar] {#AABBCC} @Alice\n#VIP\n!hello\n!a*b\n=@literal',
+    'Preserve the editable filter syntax and omit unsupported RTE patterns',
+  );
+  const rules = readRules(highlightRules);
+  const message = { text: 'Hello', user: 'ALICE', badges: ['VIP member'] };
+  const scoped = matchRule(rules, message, 'bar');
+  expect(scoped?.color === '#aabbcc', 'The first matching rule supplies the highlight color');
+  expect(matchRule(rules, message, 'other')?.type === 'badge', 'Honor channel scope for users');
+  const plain = { ...message, badges: [] };
+  expect(matchRule(rules, plain, undefined)?.type === 'exact', 'Match exact text without a login');
+  expect(!matchRule(rules, { ...plain, text: 'hello world' }, 'other'), 'Require the entire text');
+  expect(
+    matchRule(rules, { ...plain, text: 'a*b' }, 'other'),
+    'Keep literal asterisks in exact rules',
+  );
+  expect(
+    matchRule(rules, { ...plain, text: '@literal' }, 'other')?.type === 'text',
+    'Escape a leading prefix',
+  );
+  const typed = readRules('  \n!\n[foo] {#123456} hello world\n');
+  expect(typed.length === 1 && typed[0].pattern === 'hello world', 'Accept unprefixed user input');
+}
+
+function checkLegacyModes(): void {
+  const cases = [
+    { source: { linkPreviewHideAll: true, linkPreview: false }, expected: 'hide' },
+    { source: { linkPreview: false, linkPreviewHideLink2: true }, expected: 'links' },
+    { source: { linkPreview: true, linkPreviewHideLink2: true }, expected: 'preview' },
+    { source: { linkPreview: true }, expected: 'both' },
+    { source: {}, expected: undefined },
+  ];
+  for (const { source, expected } of cases) {
+    const { mediaMode } = readRteSettings(source);
+    expect(mediaMode === expected, 'Preserve RTE link preview priority');
   }
+  const settings = readRteSettings({
+    emotes: [16],
+    emoteMenu: 0,
+    clickTwitchEmotes: true,
+    chatWidthResize: true,
+    chatWidth: 340,
+    chatLayout: 1,
+    pinnedMessages: 1,
+    vodChatHideTimestamps: false,
+    deletedMessagesNoDim: true,
+  });
+  expect(settings.sevenTV && !settings.animatedEmotes, 'Read flags from the first bit field');
+  expect(settings.emoteMenu === false, 'Prefer explicitly disabled menu over the fallback');
+  expect(settings.chatSide === 'left' && settings.chatWidth === undefined, 'Keep Twitch sizing');
+  expect(settings.showPinned === false, 'Import hidden pinned messages');
+  expect(settings.showVodTimestamps && settings.dimDeleted === false, 'Invert hide and dim flags');
 }
 
 async function checkLostImportReply(): Promise<void> {
@@ -195,6 +264,8 @@ async function checkLostImportReply(): Promise<void> {
 async function exerciseImport(): Promise<void> {
   checkSettingsValidation();
   checkLegacyFilters();
+  checkFilterSyntax();
+  checkLegacyModes();
   await checkLostImportReply();
   let receive: Listener | undefined;
   const resetReply = Promise.withResolvers<void>();

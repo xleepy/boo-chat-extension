@@ -1,7 +1,7 @@
+import { previewPathKind } from './preview-path';
+
 const dnsHost = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const localDomain = /(?:^|\.)(?:localhost|local|localdomain|internal|lan|home\.arpa)$/;
-const fileSuffix = /\.[^/]+\/*$/;
-const rasterPath = /\.(?:apng|bmp|gif|jfif|jpe?g|png|webp)$/i;
 
 export interface BackgroundPreviewTarget {
   url: URL;
@@ -21,7 +21,8 @@ export function isEligibleBackgroundPreviewUrl(url: URL): boolean {
   if (!isEligiblePreviewHost(url)) {
     return false;
   }
-  return !fileSuffix.test(url.pathname) || rasterPath.test(url.pathname);
+  const kind = previewPathKind(url.pathname);
+  return kind === 'image' || kind === 'extensionless';
 }
 
 export function backgroundPreviewTarget(value: unknown): BackgroundPreviewTarget | undefined {

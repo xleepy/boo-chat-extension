@@ -44,12 +44,14 @@ type PageEntry = Pick<IntersectionObserverEntry, 'target' | 'isIntersecting'>;
 
 class PageObserver {
   private readonly targets = new Set<Element>();
+  observations = 0;
 
   constructor(private readonly onIntersect: (entries: PageEntry[]) => void) {
     observers.push(this);
   }
 
   observe(target: Element): void {
+    this.observations++;
     this.targets.add(target);
   }
 
@@ -236,6 +238,9 @@ async function exercisePicker(): Promise<void> {
     dismiss: () => {},
     openNativeTwitch: () => {},
   });
+  // Keep the catalog scrollable even in a wide test viewport.
+  palette.element.style.width = '260px';
+  palette.element.style.height = '240px';
   document.body.append(palette.element);
 
   try {
@@ -243,8 +248,13 @@ async function exercisePicker(): Promise<void> {
     const root = palette.element.shadowRoot;
     expect(root, 'The picker must render into its shadow root');
     const search = find<HTMLInputElement>(root, 'input[type="search"]');
+    const scroller = find<HTMLDivElement>(root, '.catalog');
     const buttons = () => [...root.querySelectorAll('.emote')];
-    const status = () => find(root, '.catalog [role="status"]').textContent;
+    const status = () => root.querySelector('.catalog [role="status"]')?.textContent;
+    const waitForStatus = (expected: string, reason: string) =>
+      waitForCommit(() => status() === expected, reason);
+    const waitForButtons = (count: number, reason: string) =>
+      waitForCommit(() => buttons().length === count, reason);
     const type = (query: string) => {
       search.value = query;
       search.dispatchEvent(new Event('input', { bubbles: true }));
@@ -252,75 +262,96 @@ async function exercisePicker(): Promise<void> {
 
     equal(status(), english.emoteLoading.message, 'A pending 7TV set should show loading');
     type('Fixture29');
+    await waitForCommit(() => !root.querySelector('.scopes'), 'Hide scopes during search');
+    expect(!root.querySelector('.source[aria-pressed=true]'), 'Search includes all providers');
     equal(status(), english.emoteLoading.message, 'A search should wait for pending sets');
     current = snapshot(emptyCatalog, 'failed');
     palette.refresh();
-    equal(status(), english.emoteLoadFailed.message, 'A failed 7TV set should show an error');
+    await waitForStatus(english.emoteLoadFailed.message, 'A failed 7TV set should show an error');
     find<HTMLButtonElement>(root, '.catalog-actions button').click();
     equal(setRetries, 1, 'Retry should call the external catalog loader');
-    equal(status(), english.emoteLoading.message, 'Retrying a 7TV set should show loading again');
+    await waitForStatus(
+      english.emoteLoading.message,
+      'Retrying a 7TV set should show loading again',
+    );
     equal(root.activeElement, search, 'Retrying a 7TV set should focus the search input');
     equal(search.value, 'Fixture29', 'A retry should preserve the query');
     current = snapshot(emptyCatalog, 'ready');
     palette.refresh();
-    equal(
-      status(),
+    await waitForStatus(
       english.emoteNoMatches.message,
       'An empty successful search should show no matches',
     );
     type('');
-    equal(
-      find(root, '.catalog .empty').textContent,
-      english.emoteUnavailable.message,
+    await waitForCommit(
+      () => root.querySelector('.catalog .empty')?.textContent === english.emoteUnavailable.message,
       'An empty successful set should show its empty state',
     );
     current = snapshot(catalog, 'ready');
     palette.refresh();
 
-    equal(buttons().length, 24, 'The picker should render the first page');
+    await waitForButtons(24, 'The picker should render the first page');
     const firstButton = buttons()[0];
+    const pageEnd = find(root, '.page-end');
+    const observations = observers[0].observations;
     palette.showChannelAvatar(image);
-    equal(
-      find<HTMLImageElement>(root, '.source-avatar img').src,
-      image,
+    await waitForCommit(
+      () => root.querySelector<HTMLImageElement>('.source-avatar img')?.src === image,
       'The avatar should render in the existing picker',
     );
-    observers[0].reach(find(root, '.page-end'));
-    equal(buttons().length, 30, 'Reaching the page end should reveal the rest of the group');
+    equal(observers[0].observations, observations, 'The avatar should not restart pagination');
+    observers[0].reach(pageEnd);
+    await waitForButtons(30, 'Reaching the page end should reveal the rest of the group');
     equal(buttons()[0], firstButton, 'The first emote button should survive pagination');
+    palette.focusSearch();
+    scroller.scrollTop = scroller.scrollHeight;
+    expect(scroller.scrollTop > 0, 'Start at the end of the catalog');
+    type('f');
+    type('fix');
     type('fixture');
-    equal(buttons().length, 24, 'A search should stop at the current page');
+    await waitForButtons(24, 'A search should stop at the current page');
+    equal(search.value, 'fixture', 'Rapid input should keep the last query');
+    equal(root.activeElement, search, 'Searching keeps the input focused');
+    equal(scroller.scrollTop, 0, 'The new search starts at the top after rendering');
     observers[0].reach(find(root, '.page-end'));
-    equal(buttons().length, 30, 'A second page should include the extra search match');
+    await waitForButtons(30, 'A second page should include the extra search match');
     expect(!root.querySelector('.page-end'), 'Finish paging after the final match');
     type('Fixture29');
-    equal(buttons().length, 1, 'Searching should filter the catalog');
+    await waitForButtons(1, 'Searching should filter the catalog');
     type('');
-    equal(buttons().length, 24, 'Clearing the search should reset pagination');
+    await waitForButtons(24, 'Clearing the search should reset pagination');
     equal(requests.length, 0, '7TV catalog updates should leave the Twitch loader idle');
 
     type('damage');
-    equal(buttons().length, 1, 'Search FFZ from the 7TV tab');
+    await waitForButtons(1, 'Search FFZ from the 7TV tab');
     equal(buttons()[0].getAttribute('aria-label'), 'fallDamage', 'Match FFZ by substring');
     const ffzButton = find<HTMLButtonElement>(root, 'button[data-provider="ffz"]');
     equal(ffzButton.getAttribute('aria-label'), 'FrankerFaceZ', 'Label the FFZ button');
     ffzButton.click();
+    await waitForCommit(
+      () => ffzButton.getAttribute('aria-pressed') === 'true',
+      'Selecting a provider clears the search and marks its tab',
+    );
+    equal(search.value, '', 'Switching to FFZ clears the search');
+    equal(root.activeElement, search, 'Switching providers does not remount the search field');
     find(root, '[data-group="ffz-recent"] button[aria-label="CatBag"]');
     find(root, '[data-group="ffz-channel"] button[aria-label="fallDamage"]');
     find<HTMLButtonElement>(root, '.scope:last-child').click();
-    find(root, '[data-group="ffz-global"] button[aria-label="CatBag"]');
+    await waitForCommit(
+      () => root.querySelector('[data-group="ffz-global"] button[aria-label="CatBag"]'),
+      'Switch to global FFZ emotes',
+    );
     expect(
       !root.querySelector('[data-tcl-code="ZrehplaR"]'),
       'Keep hidden codes out of the picker',
     );
     settings = { ...settings, sevenTV: false, betterTTV: false, ffz: false };
     palette.refresh();
-    expect(ffzButton.disabled, 'Disable the FFZ button with the provider');
-    equal(
-      status(),
+    await waitForStatus(
       english.emoteTwitchLoading.message,
       'Falling back to Twitch should show loading immediately',
     );
+    expect(ffzButton.disabled, 'Disable the FFZ button with the provider');
     type('Target');
     palette.focusSearch();
     locale.getState().setLanguage('uk');
@@ -362,7 +393,10 @@ async function exercisePicker(): Promise<void> {
       'Only one retry request should start even if the old button fires again',
     );
     equal(root.activeElement, search, 'Retry should return focus to the search input');
-    equal(status(), ukrainian.emoteTwitchLoading.message, 'Retry should reenter the loading state');
+    await waitForStatus(
+      ukrainian.emoteTwitchLoading.message,
+      'Retry should reenter the loading state',
+    );
 
     requests[1].resolve({
       recent: [],
@@ -389,14 +423,18 @@ async function exercisePicker(): Promise<void> {
       'The matching Twitch emote should be rendered',
     );
     type('channel');
-    equal(buttons().length, 24, 'Show a full page of matching Twitch emotes');
+    await waitForButtons(24, 'Show a full page of matching Twitch emotes');
     expect(!root.querySelector('.page-end'), 'An exact page of results has no next page');
     type('');
+    await waitForCommit(
+      () => root.querySelector('[data-next-group="twitch-channel"]'),
+      'Clearing the search restores the full Twitch catalog',
+    );
     const lockedEmote = find<HTMLButtonElement>(root, 'button:has([data-tcl-code="OtherEmote"])');
     equal(lockedEmote.disabled, true, 'Locked Twitch emotes should be disabled');
     equal(buttons().length, 24, 'The Twitch catalog should start with one page');
     observers.at(-1)?.reach(find(root, '[data-next-group="twitch-channel"]'));
-    equal(buttons().length, 26, 'Twitch pagination should work after the list loads');
+    await waitForButtons(26, 'Twitch pagination should work after the list loads');
   } finally {
     palette.disconnect();
     palette.element.remove();

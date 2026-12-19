@@ -6,9 +6,10 @@ import { fetchSevenTVEmotes } from './seventv';
 
 const sources = {
   sevenTV: fetchSevenTVEmotes,
-  betterTTV: async (channelId?: string) => ({ emotes: await fetchBetterTTVEmotes(channelId) }),
-  ffz: async (channelId?: string) => ({ emotes: await fetchFrankerFaceZEmotes(channelId) }),
-};
+  betterTTV: fetchBetterTTVEmotes,
+  ffz: fetchFrankerFaceZEmotes,
+} satisfies Record<EmoteProvider, (channelId?: string) => Promise<EmoteSet>>;
+
 const cache = new Map<string, { startedAt: number; emoteSet: EmoteSet }>();
 const inFlight = new Map<
   string,
