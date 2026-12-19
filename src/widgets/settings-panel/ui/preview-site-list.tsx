@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react';
 import type { ChangeEvent, KeyboardEvent, MouseEvent } from 'react';
-import type { LinkPreviewMode, PreviewSiteChange, PreviewSites } from '@/entities/preview-site';
+import { isLinkPreviewMode, linkPreviewMode } from '@/entities/preview-site';
+import type { PreviewSiteChange, PreviewSites } from '@/entities/preview-site';
 import { FieldGroup } from '@/shared/ui/form-fields';
 import { useI18n } from '@/shared/ui/i18n';
 
@@ -72,17 +73,6 @@ function AddPreviewSite({ allowSite }: { allowSite: AllowSite }) {
   );
 }
 
-function linkMode(sites: PreviewSites, site: string): LinkPreviewMode {
-  // Previously saved sites can have both permissions. Downloads take precedence.
-  if (sites.link.has(site)) {
-    return 'auto';
-  }
-  if (sites.headers.has(site)) {
-    return 'ask';
-  }
-  return 'off';
-}
-
 function PreviewSiteRow({ site, sites, saveSite }: SiteControls & { site: string }) {
   const { message } = useI18n();
   const [expanded, setExpanded] = useState(false);
@@ -102,8 +92,11 @@ function PreviewSiteRow({ site, sites, saveSite }: SiteControls & { site: string
   }
 
   function changeLinks(event: ChangeEvent<HTMLSelectElement>): void {
+    if (!event.isTrusted) {
+      return;
+    }
     const mode = event.currentTarget.value;
-    if (event.isTrusted && (mode === 'off' || mode === 'ask' || mode === 'auto')) {
+    if (isLinkPreviewMode(mode)) {
       void saveSite({ action: 'set-link-mode', site, mode });
     }
   }
@@ -146,7 +139,7 @@ function PreviewSiteRow({ site, sites, saveSite }: SiteControls & { site: string
         </label>
         <label className="boo-field" data-layout="stacked">
           {message('settingsLinksWithoutExtension')}
-          <select value={linkMode(sites, site)} onChange={changeLinks}>
+          <select value={linkPreviewMode(sites, site)} onChange={changeLinks}>
             <option value="off">{message('settingsLinksOff')}</option>
             <option value="ask">{message('settingsLinksAsk')}</option>
             <option value="auto">{message('settingsLinksAuto')}</option>

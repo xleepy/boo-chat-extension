@@ -25,6 +25,8 @@ export function I18nProvider({
 
 export function useI18n(): Locale {
   const locale = useContext(I18nContext);
-  if (!locale) throw new Error('useI18n requires an I18nProvider');
+  if (!locale) {
+    throw new Error('useI18n requires an I18nProvider');
+  }
   return locale;
 }

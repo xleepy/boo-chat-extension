@@ -1,12 +1,39 @@
 import { useLayoutEffect } from 'react';
+import { useStore } from 'zustand';
+import { useShallow } from 'zustand/react/shallow';
 import { useI18n } from '@/shared/ui/i18n';
 import { availableRecentEmotes, emoteProviders } from '@/entities/emote';
 import type { EmoteGroup, EmoteScope, EmoteSelection } from '@/entities/emote';
-import { GROUP_PAGE_SIZE } from '../model/palette-types';
-import type { PickerGroup, PickerPage, PickerState, TwitchCatalog } from '../model/palette-types';
+import { GROUP_PAGE_SIZE, pickerScope } from '../model/palette-types';
+import type {
+  PickerGroup,
+  PickerPage,
+  PickerState,
+  PickerStore,
+  TwitchCatalog,
+} from '../model/palette-types';
 import { CatalogPage } from './catalog-page';
 
-function sourceGroups(state: PickerState, scope: EmoteScope, searching: boolean) {
+function selectCatalog(state: PickerState) {
+  const { provider, query, settings, limits } = state;
+  const page = { limits, needle: query.trim().toLowerCase(), animated: settings.animatedEmotes };
+  if (provider === 'twitch') {
+    return { ...page, provider, twitchCatalog: state.twitchCatalog } as const;
+  }
+  return {
+    ...page,
+    provider,
+    scope: pickerScope(state),
+    emotes: state.emotes,
+    recentEmotes: state.recentEmotes,
+  } as const;
+}
+
+function sourceGroups(
+  state: Pick<PickerState, 'provider' | 'emotes' | 'recentEmotes'>,
+  scope: EmoteScope,
+  searching: boolean,
+) {
   const {
     provider,
     emotes: { catalog, status },
@@ -26,14 +53,21 @@ function sourceGroups(state: PickerState, scope: EmoteScope, searching: boolean)
   const visible: PickerGroup[] = [];
   for (const group of groups) {
     const setStatus = status[group.provider][group.scope];
-    if (setStatus === 'loading') loading = true;
-    if (setStatus === 'failed') failed = true;
-    if (setStatus === 'ready' || group.emotes.length) visible.push(group);
+    if (setStatus === 'loading') {
+      loading = true;
+    }
+    if (setStatus === 'failed') {
+      failed = true;
+    }
+    if (setStatus === 'ready' || group.emotes.length) {
+      visible.push(group);
+    }
   }
   if (!searching && provider && provider !== 'twitch') {
     const recent = availableRecentEmotes(recentEmotes, provider, catalog);
-    if (recent.length)
+    if (recent.length) {
       visible.unshift({ id: `${provider}-recent`, scope: 'recent', emotes: recent });
+    }
   }
   return { groups: visible, loading, failed };
 }
@@ -88,18 +122,14 @@ function CatalogPages({
 }
 
 export function PickerCatalog({
-  state,
-  scope,
-  needle,
+  store,
   onInsert,
   onRetryTwitch,
   onRetrySets,
   observePageEnds,
   openNativeTwitch,
 }: {
-  state: PickerState;
-  scope: EmoteScope;
-  needle: string;
+  store: PickerStore;
   onInsert: (emote: EmoteSelection) => void;
   onRetryTwitch: (previous: TwitchCatalog) => void;
   onRetrySets: () => void;
@@ -107,6 +137,8 @@ export function PickerCatalog({
   openNativeTwitch: () => void;
 }) {
   const { message } = useI18n();
+  const state = useStore(store, useShallow(selectCatalog));
+  const { needle, animated, limits } = state;
   let groups: readonly PickerGroup[];
   let loading = false;
   let failed = false;
@@ -138,10 +170,10 @@ export function PickerCatalog({
     }
     groups = catalog.groups;
   } else {
-    ({ groups, loading, failed } = sourceGroups(state, scope, needle !== ''));
+    ({ groups, loading, failed } = sourceGroups(state, state.scope, needle !== ''));
   }
 
-  const pages = catalogPages(groups, needle, state.limits);
+  const pages = catalogPages(groups, needle, limits);
   if (!pages.length && !loading && !failed) {
     let label = message('emoteUnavailable');
     if (needle) label = message('emoteNoMatches');
@@ -172,7 +204,7 @@ export function PickerCatalog({
       )}
       <CatalogPages
         pages={pages}
-        animated={state.settings.animatedEmotes}
+        animated={animated}
         onInsert={onInsert}
         observePageEnds={observePageEnds}
       />

@@ -47,3 +47,13 @@ export interface PickerState {
 }
 
 export type PickerStore = StoreApi<PickerState>;
+
+export function pickerScope({ scope, provider }: PickerState): EmoteScope {
+  if (scope) {
+    return scope;
+  }
+  if (provider === 'betterTTV') {
+    return 'global';
+  }
+  return 'channel';
+}

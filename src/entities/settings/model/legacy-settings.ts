@@ -1,10 +1,23 @@
 import { isRecord } from '@/shared/lib/validation';
+import { formatFilterRule } from './filter-rules';
+import type { FilterRule } from './filter-rules';
 import { normalizeSettings } from './settings';
 import type { Settings } from './settings';
 
 function flag(value: unknown, bit: number): boolean | undefined {
-  const bits: unknown = Array.isArray(value) ? value[0] : value;
-  return typeof bits === 'number' ? Boolean(bits & (1 << bit)) : undefined;
+  let bits = value;
+  if (Array.isArray(value)) {
+    bits = value[0];
+  }
+  if (typeof bits === 'number') {
+    return Boolean(bits & (1 << bit));
+  }
+}
+
+function invertedFlag(value: unknown): boolean | undefined {
+  if (typeof value === 'boolean') {
+    return !value;
+  }
 }
 
 function legacyNumber(value: unknown): number {
@@ -41,36 +54,82 @@ function legacyChannels(value: unknown): string[] | undefined {
   return channels;
 }
 
+const legacyFilterTypes = new Map<number, FilterRule['type']>([
+  [0, 'text'],
+  [2, 'exact'],
+  [3, 'user'],
+  [4, 'badge'],
+]);
+
+function legacyFilter(row: unknown): FilterRule | undefined {
+  if (!isRecord(row) || typeof row.keyword !== 'string') {
+    return;
+  }
+  const keyword = row.keyword.replace(/[\r\n]+/g, ' ').trim();
+  if (!keyword) {
+    return;
+  }
+  const type = legacyFilterTypes.get(legacyNumber(row.type ?? 0));
+  if (!type) {
+    return;
+  }
+  const usesPatternSyntax = keyword.includes('*') || /^~\/.*\/[a-z]*$/i.test(keyword);
+  if (type !== 'exact' && usesPatternSyntax) {
+    return;
+  }
+  const channels = legacyChannels(row.channels);
+  if (!channels) {
+    return;
+  }
+  const rule: FilterRule = { type, pattern: keyword, channels };
+  if (typeof row.color === 'string' && /^#[\da-f]{6}$/i.test(row.color)) {
+    rule.color = row.color;
+  }
+  const isText = type === 'text' || type === 'exact';
+  const wrapped = keyword.startsWith('<') && keyword.endsWith('>');
+  if (isText && wrapped) {
+    rule.type = 'exact';
+    rule.pattern = keyword.slice(1, -1);
+  }
+  return rule;
+}
+
 function filterLines(value: unknown): string | undefined {
-  if (!isRecord(value)) return undefined;
+  if (!isRecord(value)) {
+    return;
+  }
   const lines: string[] = [];
   for (const row of Object.values(value)) {
-    if (!isRecord(row) || typeof row.keyword !== 'string') continue;
-    const keyword = row.keyword.replace(/[\r\n]+/g, ' ').trim();
-    if (!keyword) continue;
-    const type = legacyNumber(row.type ?? 0);
-    if (![0, 2, 3, 4].includes(type)) continue;
-    if (type !== 2 && (keyword.includes('*') || /^~\/.*\/[a-z]*$/i.test(keyword))) continue;
-    const channels = legacyChannels(row.channels);
-    if (!channels) {
-      continue;
+    const rule = legacyFilter(row);
+    if (rule) {
+      lines.push(formatFilterRule(rule));
     }
-    const color =
-      typeof row.color === 'string' && /^#[\da-f]{6}$/i.test(row.color) ? `{${row.color}} ` : '';
-    const exact = type === 2 || (type === 0 && keyword.startsWith('<') && keyword.endsWith('>'));
-    const prefix = type === 3 ? '@' : type === 4 ? '#' : exact ? '!' : '=';
-    const value =
-      exact && keyword.startsWith('<') && keyword.endsWith('>') ? keyword.slice(1, -1) : keyword;
-    lines.push(`${channels.length ? `[${channels.join(', ')}] ` : ''}${color}${prefix}${value}`);
   }
   if (lines.length) {
     return lines.join('\n');
   }
 }
 
+function legacyMediaMode(data: Record<string, unknown>): Settings['mediaMode'] | undefined {
+  if (data.linkPreviewHideAll === true) {
+    return 'hide';
+  }
+  if (data.linkPreview === false) {
+    return 'links';
+  }
+  if (data.linkPreviewHideLink2 === true) {
+    return 'preview';
+  }
+  if (data.linkPreview === true) {
+    return 'both';
+  }
+}
+
 function readJson(storage: Storage, key: string): unknown {
   const raw = storage.getItem(key);
-  if (raw === null) return undefined;
+  if (raw === null) {
+    return;
+  }
 
   try {
     return JSON.parse(raw);
@@ -86,27 +145,18 @@ export function readLegacySettings(storage: Storage): Partial<Settings> {
     data = rawSettings;
   }
 
-  return normalizeSettings({
+  const settings: Partial<Record<keyof Settings, unknown>> = {
     sevenTV: flag(data.emotes, 4),
     animatedEmotes: flag(data.emotes, 1),
     zeroWidth: data.seventvZeroWidth ?? flag(data.emotes, 5),
     unlistedEmotes: flag(data.emotes, 6),
     emoteScale: data.emoteScale,
     emoteMargin: data.emoteMargin,
-    emoteMenu: typeof data.emoteMenu === 'number' ? data.emoteMenu > 0 : data.clickTwitchEmotes,
+    emoteMenu: data.clickTwitchEmotes,
     autocomplete: data.emoteAutocomplete,
     preferEmotes: data.tabCompletionEmotePriority,
     insertOnRightClick: flag(data.chat, 13),
-    mediaMode:
-      data.linkPreviewHideAll === true
-        ? 'hide'
-        : data.linkPreview === false
-          ? 'links'
-          : data.linkPreviewHideLink2 === true
-            ? 'preview'
-            : data.linkPreview === true
-              ? 'both'
-              : undefined,
+    mediaMode: legacyMediaMode(data),
     blurPreviews: data.linkPreviewBlur,
     zoomPreviews: data.linkPreviewZoom2,
     imageWidth: data.linkPreviewMaxWidth,
@@ -114,8 +164,6 @@ export function readLegacySettings(storage: Storage): Partial<Settings> {
     hideNativeGifs: data.hideNativeGifs,
     fontFamily: readJson(storage, 'rte_chatFontFamily'),
     fontSize: legacyNumber(readJson(storage, 'rte_chatFontSize')),
-    chatWidth: data.chatWidthResize === true && data.chatWidth !== 340 ? data.chatWidth : undefined,
-    chatSide: data.chatLayout === 1 ? 'left' : data.chatLayout === 2 ? 'right' : undefined,
     reverseChat: data.reverseChatDirection,
     stripeChat: data.splitChat,
     stripeColor: data.splitChatColor,
@@ -124,16 +172,28 @@ export function readLegacySettings(storage: Storage): Partial<Settings> {
     showBadges: flag(data.usernames, 3),
     showReplies: flag(data.chat, 0),
     showCommunity: flag(data.chat, 5),
-    showPinned: data.pinnedMessages === 1 ? false : undefined,
-    showVodTimestamps:
-      typeof data.vodChatHideTimestamps === 'boolean' ? !data.vodChatHideTimestamps : undefined,
+    showVodTimestamps: invertedFlag(data.vodChatHideTimestamps),
     copyMessages: flag(data.chat, 8),
     deletedMode: ['twitch', 'show', 'hide', 'highlight'][legacyNumber(data.deletedMessages)],
-    dimDeleted:
-      typeof data.deletedMessagesNoDim === 'boolean' ? !data.deletedMessagesNoDim : undefined,
+    dimDeleted: invertedFlag(data.deletedMessagesNoDim),
     hideRules: filterLines(data.blacklistKeywords),
     highlightRules: filterLines(data.highlightKeywords),
     highlightColor: data.highlightDefaultColor,
     highlightOpacity: data.highlightOpacity,
-  });
+  };
+  if (typeof data.emoteMenu === 'number') {
+    settings.emoteMenu = data.emoteMenu > 0;
+  }
+  if (data.chatWidthResize === true && data.chatWidth !== 340) {
+    settings.chatWidth = data.chatWidth;
+  }
+  if (data.chatLayout === 1) {
+    settings.chatSide = 'left';
+  } else if (data.chatLayout === 2) {
+    settings.chatSide = 'right';
+  }
+  if (data.pinnedMessages === 1) {
+    settings.showPinned = false;
+  }
+  return normalizeSettings(settings);
 }

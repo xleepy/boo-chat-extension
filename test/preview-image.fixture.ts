@@ -1,4 +1,5 @@
 import {
+  backgroundPreviewTarget,
   fetchBackgroundPreview,
   fetchPreviewImage,
   hasPreviewHeaders,
@@ -67,15 +68,16 @@ async function checkPreviewDownloads(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
         headers.set('Content-Type', header);
       }
       window.fetch = async (_url, options) => {
-        const body = options?.method === 'HEAD' ? null : jpeg;
-        return new Response(body, { headers });
+        if (options?.method === 'HEAD') {
+          return new Response(null, { headers });
+        }
+        return new Response(jpeg, { headers });
       };
-      expect(
-        (await hasPreviewHeaders(url, signal)) === offersPreview,
-        'Only a named image type should offer a preview from HEAD',
-      );
+      const offered = await hasPreviewHeaders(url, signal);
+      expect(offered === offersPreview, 'Only a named image type should offer a preview from HEAD');
       const blob = await fetchPreviewImage(url, signal);
-      const downloaded = new Uint8Array(await blob.arrayBuffer());
+      const buffer = await blob.arrayBuffer();
+      const downloaded = new Uint8Array(buffer);
       expect(blob.type === type, 'Preserve the response MIME type in the preview Blob');
       expect(
         downloaded.length === jpeg.length &&
@@ -117,10 +119,12 @@ async function checkPreviewDownloads(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
 }
 
 function checkUnsupportedImageLink(extension: string): void {
+  const url = 'https://example.invalid/image.' + extension + '?size=4';
+  expect(!backgroundPreviewTarget(url), 'Do not offer background access for ' + extension);
   for (const mode of ['hide', 'both', 'preview', 'links'] as const) {
     const wrapper = document.createElement('span');
     const anchor = document.createElement('a');
-    anchor.href = 'https://example.invalid/image.' + extension + '?size=4';
+    anchor.href = url;
     wrapper.append(anchor);
     document.body.append(wrapper);
     const changes = new MessageChanges();
@@ -552,6 +556,15 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
   await checkUnsubscribeDuringSiteUpdate();
   const storedSettings = await installPreviewStorage(origin);
   storedSettings.linkCheckSites = [savedLinkOrigin];
+  for (const mode of ['unknown', 'constructor', ['auto']]) {
+    const reply: unknown = await chrome.runtime.sendMessage({
+      type: 'change-preview-site',
+      action: 'set-link-mode',
+      site: savedLinkOrigin,
+      mode,
+    });
+    expect(reply === undefined, 'Reject invalid link modes without changing saved rules');
+  }
   const knownImageUrl = origin + '/image.jpeg';
   const manualImageUrl = origin + '/manual';
   const imageUrl = origin + '/images?q=thumbnail&s=10';

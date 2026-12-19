@@ -1,10 +1,11 @@
 import type { Emote } from '@/entities/emote';
 import { emoteImage, isSevenTVId, largeEmoteImage, sevenTVImageUrl } from '@/entities/emote';
+import { previewPathKind } from '@/entities/preview-image';
 import type { Settings } from '@/entities/settings';
 import type { MessagePreviews } from '@/features/link-previews';
 import { externalLink } from '../lib/external-link';
 
-export function webUrl(text: string): URL | undefined {
+function webUrl(text: string): URL | undefined {
   let address = text;
   if (/^www\./i.test(text)) {
     address = 'https://' + text;
@@ -22,41 +23,42 @@ export function webUrl(text: string): URL | undefined {
   return url;
 }
 
-function imageLinkUrl(url: URL): string | undefined {
+function providerImageUrl(url: URL): URL | undefined {
   const { hostname, pathname } = url;
   const name = pathname.split('/').filter(Boolean).at(-1) ?? '';
 
   if (hostname === '7tv.app' || hostname === 'www.7tv.app') {
     if (/^\/emotes\/[^/]+\/?$/.test(pathname) && isSevenTVId(name)) {
-      return sevenTVImageUrl(name);
+      return new URL(sevenTVImageUrl(name));
     }
   }
 
-  if (
-    (hostname === 'imgur.com' || hostname === 'www.imgur.com') &&
-    /^\/[a-z0-9]+\/?$/i.test(pathname)
-  ) {
-    return 'https://i.imgur.com/' + name + '.jpg';
+  const imgurHost = hostname === 'imgur.com' || hostname === 'www.imgur.com';
+  if (imgurHost && /^\/[a-z0-9]+\/?$/i.test(pathname)) {
+    return new URL('https://i.imgur.com/' + name + '.jpg');
   }
 
   if (hostname === 'giphy.com' || hostname.endsWith('.giphy.com')) {
     // GIPHY can return 404 for the generated WebP URL of an available GIF.
     if (url.protocol === 'https:' && /\.gif$/i.test(pathname)) {
-      return url.href;
+      return url;
     }
 
-    const giphyId =
+    let giphyId =
       pathname.match(/\/media\/(?:v1\.[^/]+\/)?([a-z0-9]+)(?:\/|$)/i)?.[1] ??
-      pathname.match(/^\/embed\/([a-z0-9]+)\/?$/i)?.[1] ??
-      (pathname.startsWith('/gifs/') ? name.split('-').at(-1) : undefined);
-    if (giphyId && /^[a-z0-9]+$/i.test(giphyId)) return 'https://i.giphy.com/' + giphyId + '.webp';
+      pathname.match(/^\/embed\/([a-z0-9]+)\/?$/i)?.[1];
+    if (!giphyId && pathname.startsWith('/gifs/')) {
+      giphyId = name.split('-').at(-1);
+    }
+    if (giphyId && /^[a-z0-9]+$/i.test(giphyId)) {
+      return new URL('https://i.giphy.com/' + giphyId + '.webp');
+    }
   }
 
-  const imageFile = /\.(?:avif|apng|bmp|gif|jfif|jpe?g|png|tiff?|webp)$/i.test(pathname);
-  const kappa =
-    (hostname === 'kappa.lol' || hostname.endsWith('.kappa.lol')) &&
-    /^\/[a-z0-9_-]+\/?$/i.test(pathname);
-  if ((imageFile || kappa) && url.protocol === 'https:') return url.href;
+  const kappaHost = hostname === 'kappa.lol' || hostname.endsWith('.kappa.lol');
+  if (kappaHost && /^\/[a-z0-9_-]+\/?$/i.test(pathname)) {
+    return url;
+  }
 }
 
 export class MessageChanges {
@@ -360,25 +362,24 @@ export class MessageRenderer {
     if (mode === 'links') {
       return;
     }
-    const imageUrl = imageLinkUrl(target);
+    let image = providerImageUrl(target);
+    const requestUrl = image ?? target;
+    if (requestUrl.protocol !== 'https:') {
+      return;
+    }
+    const kind = previewPathKind(requestUrl.pathname);
+    if (kind === 'image') {
+      image = requestUrl;
+    }
     if (mode === 'hide') {
-      if (imageUrl) {
+      // Hide recognized image links even when their format is not supported for previews.
+      if (image || /\.(?:avif|tiff?)$/i.test(requestUrl.pathname)) {
         this.changes.setHidden(anchor, true);
       }
       return;
     }
-
-    let image: URL | undefined;
-    if (imageUrl) {
-      image = new URL(imageUrl);
-      if (/\.(?:avif|tiff?)$/i.test(image.pathname)) {
-        return;
-      }
-    } else {
-      const hasFileExtension = /\.[^/]+\/*$/.test(target.pathname);
-      if (target.protocol !== 'https:' || hasFileExtension) {
-        return;
-      }
+    if (kind === 'other-file') {
+      return;
     }
     this.previews.add({ target, image }, { anchor, mode, changes: this.changes });
   }

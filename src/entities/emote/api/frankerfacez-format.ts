@@ -1,5 +1,5 @@
 import { isRecord } from '@/shared/lib/validation';
-import { emoteImageDimension } from '../model/emotes';
+import { emoteImageDimension, isEmoteCode } from '../model/emotes';
 import type { Emote } from '../model/emotes';
 
 const CDN = 'https://cdn.frankerfacez.com/emote/';
@@ -41,7 +41,7 @@ export function normalizeFrankerFaceZEmote(value: unknown): Emote | undefined {
     return;
   }
   const code = value.name;
-  if (typeof code !== 'string' || !/^[^\s\p{Cc}\p{Cs}]{1,100}$/u.test(code)) {
+  if (!isEmoteCode(code)) {
     return;
   }
 
