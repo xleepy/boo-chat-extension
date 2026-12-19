@@ -66,8 +66,7 @@ function twitchImage(image: HTMLImageElement): string | undefined {
   }
 }
 
-export function readTwitchEmoteMatches(scope: HTMLElement, prefix: string): EmoteThumbnail[] {
-  const emotes: EmoteThumbnail[] = [];
+export function* readTwitchEmotes(scope: HTMLElement): Iterable<EmoteThumbnail> {
   for (const option of visibleNativeOptions(scope)) {
     const image = option.querySelector('img');
     if (!image) {
@@ -78,23 +77,21 @@ export function readTwitchEmoteMatches(scope: HTMLElement, prefix: string): Emot
     if (replacement && replacement === option.textContent?.trim()) {
       code = replacement;
     }
-    // Ignore suggestions left over from the previous query.
-    if (!EMOTE_CODE.test(code) || !code.toLowerCase().includes(prefix)) {
+    if (!EMOTE_CODE.test(code)) {
       continue;
     }
     const source = twitchImage(image);
     if (!source) {
       continue;
     }
-    emotes.push({
+    yield {
       code,
       image: source,
       stillImage: source.replace(/\/(?:animated|default)\//, '/static/'),
       width: 28,
       height: 28,
-    });
+    };
   }
-  return emotes;
 }
 
 export function nativeCompletionChanged(record: MutationRecord): boolean {

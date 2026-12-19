@@ -350,6 +350,27 @@ async function exerciseSuggestions(): Promise<void> {
         );
       }
     }
+    const hiddenMatch = { ...externalEmote('ffz', 'LimitHidden'), hidden: true };
+    catalog.byCode.set(hiddenMatch.code, hiddenMatch);
+    for (let index = 0; index < 9; index++) {
+      const emote = externalEmote('sevenTV', 'Limit' + index);
+      catalog.byCode.set(emote.code, emote);
+    }
+    native.replaceChildren(
+      twitchOption('OtherLimit', CDN + '1/default/dark/1.0'),
+      twitchOption('Limit0', CDN + '2/default/dark/1.0'),
+      twitchOption('LimitTwitch', CDN + '3/default/dark/1.0'),
+    );
+    type(':LiM');
+    expect(
+      codes() === 'Limit0 LimitTwitch Limit1 Limit2 Limit3 Limit4 Limit5 Limit6',
+      'Limit the merged list to eight visible unique codes in priority order',
+    );
+    native.replaceChildren();
+    type('before LiM');
+    expect(press('Tab').defaultPrevented && !reachedTwitch, 'Complete a plain word with Tab');
+    expect(String(editor.value) === 'before Limit0 ', 'Use the first visible external match');
+
     type(':fi');
     expect(historyWrites === 0, 'Script-driven completion must leave recent emotes unchanged');
   } finally {
