@@ -4,18 +4,11 @@ import { ChatRows, chatMutationTarget, OWNED } from '@/widgets/chat-messages';
 import { EmoteComposer } from '@/widgets/chat-composer';
 import { EmoteCatalogLoader } from './emote-catalog-loader';
 import { installChatSettingsEntry } from '@/widgets/settings-panel';
-import { defaults, emoteSettingKeys, readLegacySettings, watchSettings } from '@/entities/settings';
-import type { Settings, SettingKey } from '@/entities/settings';
+import { defaults, readLegacySettings, watchSettings } from '@/entities/settings';
+import type { Settings } from '@/entities/settings';
 import { watchPreviewSites } from '@/entities/preview-site';
 import { createLocaleStore } from '@/shared/i18n';
-import {
-  CHAT_ROOT,
-  EDITOR,
-  NATIVE_GIF,
-  ROW,
-  chatRoute,
-  watchTwitchChatRewards,
-} from '@/shared/lib/twitch';
+import { CHAT_ROOT, ROW, chatRoute, watchTwitchChatRewards } from '@/shared/lib/twitch';
 import type { ChatRoute } from '@/shared/lib/twitch';
 
 function containsChatRoot(node: Node): boolean {
@@ -30,13 +23,13 @@ class Chat {
   private route: ChatRoute = { key: '' };
   private settings = defaults;
   private readonly locale = createLocaleStore(defaults.language);
-  private readonly catalog = new EmoteCatalogLoader(({ catalogChanged, channelChanged }) => {
-    if (catalogChanged) {
-      this.composer.refresh();
-    } else {
+  private readonly catalog = new EmoteCatalogLoader((change) => {
+    if (change === 'status') {
       this.composer.refreshCatalog();
+      return;
     }
-    if (catalogChanged || channelChanged) {
+    this.composer.refresh();
+    if (change === 'messages') {
       this.rows.invalidate();
     }
   });
@@ -112,10 +105,6 @@ class Chat {
       return;
     }
     this.rowObserver.disconnect();
-    // Twitch may reuse the editor between channels. Dismiss the previous channel's picker.
-    if (next === this.root) {
-      this.composer.mount(undefined);
-    }
     this.root = next;
     this.route = route;
     this.rows.mount(this.root);
@@ -155,31 +144,23 @@ class Chat {
     }
 
     const catalogChanged = this.catalog.updateSettings(this.settings);
-    const keys = Object.keys(patch) as SettingKey[];
-    if (!catalogChanged && keys.some((key) => emoteSettingKeys.has(key))) {
-      this.composer.refresh();
+    if (!catalogChanged) {
+      this.composer.updateSettings(patch);
     }
   }
 
   private onChatChange(records: MutationRecord[]): void {
-    let editorChanged = false;
+    this.composer.syncEditor(records);
     for (const record of records) {
       const element = chatMutationTarget(record);
       if (!element) {
-        continue;
-      }
-      if (record.attributeName === 'srcset' && !element.matches(NATIVE_GIF)) {
         continue;
       }
       if (record.attributeName === 'data-a-target' && element instanceof HTMLElement) {
         this.rows.updateRowBoundary(element);
       }
       const row = element.closest<HTMLElement>(ROW);
-      const titleChanged = record.attributeName === 'title';
-      if (titleChanged && element.getAttribute('title') === '') {
-        continue;
-      }
-      if (titleChanged && row) {
+      if (record.attributeName === 'title' && row) {
         this.rows.updateReplyTooltip(row);
         continue;
       }
@@ -193,13 +174,7 @@ class Chat {
         }
         this.rows.enqueueWithin(node);
 
-        if (row) {
-          continue;
-        }
-        if (node.matches(EDITOR) || node.querySelector(EDITOR)) {
-          editorChanged = true;
-        }
-        if (this.settings.autoClaimBonus) {
+        if (!row && this.settings.autoClaimBonus) {
           this.points.discover(node);
         }
       }
@@ -208,12 +183,6 @@ class Chat {
           this.rows.releaseRemoved(node);
         }
       }
-      if (!row && record.removedNodes.length) {
-        editorChanged = true;
-      }
-    }
-    if (editorChanged || this.composer.needsRemount) {
-      this.composer.mount(this.root);
     }
   }
 }

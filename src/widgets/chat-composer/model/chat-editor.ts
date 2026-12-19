@@ -1,0 +1,240 @@
+const SLATE_TEXT = '[data-slate-string], [data-slate-zero-width]';
+
+type Caret = Range | { start: number; end: number };
+
+export class ChatEditor {
+  private savedSelection?: Caret;
+
+  constructor(
+    readonly element: HTMLElement,
+    signal: AbortSignal,
+  ) {
+    // Keyboard navigation can move focus to the picker without a pointer event.
+    element.addEventListener(
+      'focusout',
+      () => {
+        this.savedSelection = readCaret(element) ?? this.savedSelection;
+      },
+      { signal },
+    );
+  }
+
+  saveSelection(): void {
+    this.savedSelection = readCaret(this.element);
+  }
+
+  restoreSelection(): void {
+    const caret = this.savedSelection;
+    this.savedSelection = undefined;
+    if (caret && this.element.isConnected) {
+      restoreCaret(this.element, caret);
+    }
+  }
+
+  readonly readToken = (): string => {
+    const token = textBeforeCaret(this.element).match(/\S+$/u)?.[0] ?? '';
+    if (/^:[^@/\s\p{Cc}]{0,64}$/u.test(token) || /^[\p{L}\p{N}_-]{1,64}$/u.test(token)) {
+      return token;
+    }
+    return '';
+  };
+
+  insert(code: string, replaceLength = 0): boolean {
+    const editor = this.element;
+    if (!editor.isConnected || !canEdit(editor)) {
+      return false;
+    }
+    editor.focus({ preventScroll: true });
+    if (editor instanceof HTMLTextAreaElement) {
+      return insertIntoTextarea(editor, code, replaceLength);
+    }
+    return insertIntoContentEditable(editor, code, replaceLength);
+  }
+}
+
+function contentCaret(editor: HTMLElement, selection: Selection): Range | undefined {
+  if (!selection.rangeCount) {
+    return;
+  }
+  const range = selection.getRangeAt(0);
+  if (editor.contains(range.commonAncestorContainer)) {
+    return range;
+  }
+}
+
+function readCaret(editor: HTMLElement): Caret | undefined {
+  if (editor instanceof HTMLTextAreaElement) {
+    return { start: editor.selectionStart, end: editor.selectionEnd };
+  }
+  const selection = getSelection();
+  if (selection) {
+    return contentCaret(editor, selection)?.cloneRange();
+  }
+}
+
+function restoreCaret(editor: HTMLElement, caret: Caret): void {
+  editor.focus({ preventScroll: true });
+  if (caret instanceof Range) {
+    if (!editor.contains(caret.commonAncestorContainer)) {
+      return;
+    }
+    const selection = getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(caret);
+  } else if (editor instanceof HTMLTextAreaElement) {
+    editor.setSelectionRange(caret.start, caret.end);
+  }
+}
+
+function canEdit(editor: HTMLElement): boolean {
+  if (editor instanceof HTMLTextAreaElement) {
+    return !editor.disabled && !editor.readOnly;
+  }
+  return editor.isContentEditable;
+}
+
+function textBeforeCaret(editor: HTMLElement): string {
+  if (editor instanceof HTMLTextAreaElement) {
+    if (editor.selectionStart !== editor.selectionEnd) {
+      return '';
+    }
+    return editor.value.slice(0, editor.selectionStart);
+  }
+  const selection = getSelection();
+  if (!selection?.isCollapsed) {
+    return '';
+  }
+  const { focusNode } = selection;
+  if (!focusNode || !editor.contains(focusNode)) {
+    return '';
+  }
+  if (focusNode.nodeType !== Node.TEXT_NODE) {
+    return '';
+  }
+  return focusNode.textContent?.slice(0, selection.focusOffset) ?? '';
+}
+
+function needsCaretAtEnd(editor: HTMLElement, range: Range | undefined, slate: boolean): boolean {
+  if (!range) {
+    return true;
+  }
+  if (!slate || !range.collapsed) {
+    return false;
+  }
+  return range.startContainer === editor;
+}
+
+function placeCaretAtEnd(editor: HTMLElement, selection: Selection, slate: boolean): boolean {
+  if (slate) {
+    const leaves = editor.querySelectorAll<HTMLElement>(SLATE_TEXT);
+    for (let index = leaves.length - 1; index >= 0; index--) {
+      const leaf = leaves[index];
+      const text = leaf.firstChild;
+      if (leaf.isContentEditable && text instanceof Text) {
+        selection.collapse(text, text.length);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  selection.collapse(editor, editor.childNodes.length);
+  return true;
+}
+
+function insertSlateText(editor: HTMLElement, text: string, range: Range): boolean {
+  // Slate applies this edit to its value and history before rendering the DOM.
+  const targetRange = new StaticRange({
+    startContainer: range.startContainer,
+    startOffset: range.startOffset,
+    endContainer: range.endContainer,
+    endOffset: range.endOffset,
+  });
+  const input = new InputEvent('beforeinput', {
+    inputType: 'insertText',
+    data: text,
+    targetRanges: [targetRange],
+    bubbles: true,
+    cancelable: true,
+    composed: true,
+  });
+  return !editor.dispatchEvent(input);
+}
+
+function emoteText(code: string, prefix: string): string {
+  const separator = /\S$/u.test(prefix) ? ' ' : '';
+  return separator + code + ' ';
+}
+
+function lineBeforeSelection(editor: HTMLElement, range: Range): string {
+  const prefix = range.cloneRange();
+  prefix.collapse(true);
+  prefix.setStart(editor, 0);
+  // Range.toString() joins text across line breaks and paragraph boundaries.
+  for (const boundary of editor.querySelectorAll('br, div, p')) {
+    if (!prefix.intersectsNode(boundary)) {
+      continue;
+    }
+    if (boundary.contains(prefix.endContainer)) {
+      prefix.setStart(boundary, 0);
+    } else {
+      prefix.setStartAfter(boundary);
+    }
+  }
+  return prefix.toString();
+}
+
+function insertIntoTextarea(
+  editor: HTMLTextAreaElement,
+  code: string,
+  replaceLength: number,
+): boolean {
+  const start = editor.selectionStart - replaceLength;
+  if (start < 0) {
+    return false;
+  }
+  const text = emoteText(code, editor.value.slice(0, start));
+  editor.setSelectionRange(start, editor.selectionEnd);
+  if (document.execCommand('insertText', false, text)) {
+    return true;
+  }
+  editor.setRangeText(text, editor.selectionStart, editor.selectionEnd, 'end');
+  editor.dispatchEvent(
+    new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }),
+  );
+  return true;
+}
+
+function insertIntoContentEditable(
+  editor: HTMLElement,
+  code: string,
+  replaceLength: number,
+): boolean {
+  const selection = getSelection();
+  if (!selection) {
+    return false;
+  }
+  const slate = editor.hasAttribute('data-slate-editor');
+  const current = contentCaret(editor, selection);
+  if (replaceLength) {
+    const node = selection.focusNode;
+    const offset = selection.focusOffset;
+    if (!current?.collapsed || !(node instanceof Text)) {
+      return false;
+    }
+    if (offset < replaceLength) {
+      return false;
+    }
+    selection.setBaseAndExtent(node, offset - replaceLength, node, offset);
+  } else if (needsCaretAtEnd(editor, current, slate)) {
+    if (!placeCaretAtEnd(editor, selection, slate)) {
+      return false;
+    }
+  }
+  const range = selection.getRangeAt(0);
+  const text = emoteText(code, lineBeforeSelection(editor, range));
+  if (slate) {
+    return insertSlateText(editor, text, range);
+  }
+  return document.execCommand('insertText', false, text);
+}

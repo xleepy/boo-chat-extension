@@ -1,39 +1,25 @@
 import type { Emote } from '@/entities/emote';
 import type { PreviewSitePurpose, PreviewSites } from '@/entities/preview-site';
 import type { SettingKey, Settings } from '@/entities/settings';
+import { MessagePreviews } from '@/features/link-previews';
 import type { LocaleStore } from '@/shared/i18n';
-import {
-  BODY,
-  NATIVE_EMOTE,
-  NATIVE_GIF,
-  NOTICE,
-  PINNED_MESSAGE,
-  ROW,
-  TEXT,
-  isTwitchGiantEmoteReward,
-} from '@/shared/lib/twitch';
-import { USERNAME } from '../lib/chat-author';
+import { BODY, PINNED_MESSAGE, ROW, isTwitchGiantEmoteReward } from '@/shared/lib/twitch';
 import { matchRule, readRules } from '../lib/filters';
 import type { MessageText } from '../lib/filters';
-import { MessagePreviews } from '@/features/link-previews';
+import { readMessage, readNativeGifs } from '../lib/message-source';
+import type { MessageSource } from '../lib/message-source';
 import { ChatTooltips } from './chat-tooltips';
 import { CopyActions } from './copy-actions';
 import { GifToggles } from './message-actions';
 import { MessageChanges, MessageRenderer } from './message-content';
 
-export const OWNED = '.tcl-owned';
-const CHAT_LINK = 'a.link-fragment, a[data-a-target="chat-message-link"]';
-const PART = [TEXT, NATIVE_EMOTE, CHAT_LINK, ':is(' + BODY + ') a'].join(', ');
-const BADGE_IMAGE = 'img.chat-badge, [data-a-target="chat-badge"] img';
 const FRAME_BUDGET = 7;
 
-const behaviorKeys: ReadonlySet<SettingKey> = new Set([
+const contentKeys: ReadonlySet<SettingKey> = new Set([
   'animatedEmotes',
   'zeroWidth',
   'mediaMode',
   'hideNativeGifs',
-  'copyMessages',
-  'showReplies',
   'deletedMode',
   'hideRules',
   'highlightRules',
@@ -45,7 +31,7 @@ interface RowState {
   readonly previews: MessagePreviews;
   gifs?: GifToggles;
   gifMessage?: Pick<MessageText, 'text' | 'user'>;
-  previewMessage?: MessageText;
+  visibleMessage?: MessageText;
   snapshot?: MessageText;
 }
 
@@ -55,96 +41,12 @@ interface RowRenderContext {
   channelLogin?: string;
 }
 
-function messageParts(row: HTMLElement, body: HTMLElement | null): HTMLElement[] {
-  const parts = Array.from((body ?? row).querySelectorAll<HTMLElement>(PART)).filter((part) => {
-    if (part.closest(ROW) !== row) {
-      return false;
-    }
-    if (part.closest(OWNED) || part.closest(NOTICE)) {
-      return false;
-    }
-    const anchor = part.closest('a');
-    if (anchor && anchor !== part) {
-      return false;
-    }
-    // Mention and badge links are Twitch UI, even when rendered in the message.
-    if (part instanceof HTMLAnchorElement) {
-      return (
-        part.matches(CHAT_LINK) || /^(?:https?:\/\/|www\.)/i.test(part.textContent?.trim() ?? '')
-      );
-    }
-    return !part.querySelector(PART);
-  });
-  if (parts.length || body?.childElementCount !== 0) {
-    return parts;
-  }
-  if (body.textContent) {
-    parts.push(body);
-  }
-  return parts;
-}
-
-function originalBodyText(
-  body: HTMLElement,
-  omittedImages?: ReadonlySet<HTMLImageElement>,
-): string {
-  const walker = document.createTreeWalker(body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
-    acceptNode(node) {
-      if (!(node instanceof Element)) {
-        return NodeFilter.FILTER_ACCEPT;
-      }
-      if (node.matches(OWNED + ', ' + NOTICE + ', [role="tooltip"]')) {
-        return NodeFilter.FILTER_REJECT;
-      }
-      if (node instanceof HTMLImageElement || node instanceof HTMLBRElement) {
-        return NodeFilter.FILTER_ACCEPT;
-      }
-      return NodeFilter.FILTER_SKIP;
-    },
-  });
-  let text = '';
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (node instanceof HTMLImageElement) {
-      if (!omittedImages?.has(node)) {
-        text += node.alt;
-      }
-    } else if (node instanceof HTMLBRElement) {
-      text += '\n';
-    } else {
-      text += node.textContent ?? '';
-    }
-  }
-  return text;
-}
-
-function normalizeMessageText(text: string): string {
-  return text.trim().replace(/\u034f/g, '');
-}
-
-function messagePartText(part: HTMLElement): string {
-  if (part instanceof HTMLImageElement) {
-    return part.alt;
-  }
-  return part.textContent ?? '';
-}
-
-function messageInfo(
-  row: HTMLElement,
-  body: HTMLElement | null,
-  parts: HTMLElement[],
-): MessageText {
-  const author = row.querySelector<HTMLElement>(USERNAME);
-  let text: string;
-  if (body) {
-    text = originalBodyText(body);
-  } else {
-    text = parts.map(messagePartText).join('');
-  }
-  return {
-    text: normalizeMessageText(text),
-    user: row.dataset.aUser ?? author?.dataset.aUser ?? author?.textContent?.trim() ?? '',
-    badges: Array.from(row.querySelectorAll<HTMLImageElement>(BADGE_IMAGE), (badge) => badge.alt),
-  };
+interface VisibleMessage {
+  message: MessageText;
+  deleted: boolean;
+  restored: boolean;
+  highlighted: boolean;
+  color?: string;
 }
 
 function showLogin(row: HTMLElement, changes: MessageChanges): void {
@@ -163,24 +65,15 @@ function showLogin(row: HTMLElement, changes: MessageChanges): void {
   changes.insertAfter(name, replacement);
 }
 
-// Ignore changes inside Boo's controls and insertions or removals of just those controls.
-export function chatMutationTarget(record: MutationRecord): Element | null {
-  let target: Element | null;
-  if (record.target instanceof Element) {
-    target = record.target;
-  } else {
-    target = record.target.parentElement;
-  }
-  if (!target || target.closest(OWNED)) {
-    return null;
-  }
-  if (record.type === 'childList') {
-    const changed = [...record.addedNodes, ...record.removedNodes];
-    if (changed.length && changed.every((node) => node instanceof Element && node.matches(OWNED))) {
-      return null;
-    }
-  }
-  return target;
+function restoreDeletedMessage(notice: HTMLElement, message: string, changes: MessageChanges) {
+  const restored = document.createElement('span');
+  restored.className = 'tcl-deleted-copy';
+  const text = document.createElement('span');
+  text.textContent = message;
+  restored.append(text);
+  changes.setHidden(notice, true);
+  changes.insertAfter(notice, restored);
+  return text;
 }
 
 export class ChatRows {
@@ -188,7 +81,7 @@ export class ChatRows {
   private copyActions?: CopyActions;
   private tooltips?: ChatTooltips;
   private readonly rowStates = new Map<HTMLElement, RowState>();
-  private readonly queue = new Set<HTMLElement>();
+  private readonly queue = new Map<HTMLElement, 'message' | 'controls'>();
   private readonly previewSites: PreviewSites = {
     image: new Set(),
     link: new Set(),
@@ -254,13 +147,21 @@ export class ChatRows {
       this.highlightRules = readRules(patch.highlightRules);
     }
     const keys = Object.keys(patch) as SettingKey[];
-    if (keys.some((key) => behaviorKeys.has(key))) {
+    if (keys.some((key) => contentKeys.has(key))) {
       this.invalidate();
+      return;
+    }
+    if (patch.copyMessages !== undefined || patch.showReplies !== undefined) {
+      for (const row of this.rowStates.keys()) {
+        // A pending message render already updates both controls.
+        this.queue.getOrInsert(row, 'controls');
+      }
+      this.requestFrame();
     }
   }
 
   enqueue(row: HTMLElement): void {
-    this.queue.add(row);
+    this.queue.set(row, 'message');
     this.requestFrame();
   }
 
@@ -285,10 +186,10 @@ export class ChatRows {
 
   enqueueWithin(container: HTMLElement): void {
     if (container.matches(ROW)) {
-      this.queue.add(container);
+      this.queue.set(container, 'message');
     }
     for (const row of container.querySelectorAll<HTMLElement>(ROW)) {
-      this.queue.add(row);
+      this.queue.set(row, 'message');
     }
     this.requestFrame();
   }
@@ -300,9 +201,16 @@ export class ChatRows {
   }
 
   updateReplyTooltip(row: HTMLElement, showReplies = this.context().settings.showReplies): void {
-    if (this.rowStates.has(row)) {
-      this.tooltips?.updateReply(row, showReplies && !row.classList.contains('tcl-row-hidden'));
+    const state = this.rowStates.get(row);
+    if (state) {
+      this.tooltips?.updateReply(row, showReplies && state.visibleMessage !== undefined);
     }
+  }
+
+  private updateControls(row: HTMLElement, settings: Settings): void {
+    const message = this.rowStates.get(row)?.visibleMessage;
+    this.copyActions?.update(row, settings.copyMessages ? message?.text : undefined);
+    this.updateReplyTooltip(row, settings.showReplies);
   }
 
   private requestFrame(): void {
@@ -315,10 +223,14 @@ export class ChatRows {
     this.frame = 0;
     const deadline = performance.now() + FRAME_BUDGET;
     const context = this.context();
-    for (const row of this.queue) {
+    for (const [row, update] of this.queue) {
       this.queue.delete(row);
       if (this.root?.contains(row)) {
-        this.renderRow(row, context);
+        if (update === 'controls') {
+          this.updateControls(row, context.settings);
+        } else {
+          this.renderRow(row, context);
+        }
       }
       if (performance.now() >= deadline) {
         break;
@@ -360,9 +272,24 @@ export class ChatRows {
       previews: new MessagePreviews(this.isPreviewSiteAllowed, this.locale),
     }));
     try {
-      const textToCopy = this.renderMessage(row, body, state, context);
-      this.copyActions?.update(row, textToCopy);
-      this.updateReplyTooltip(row, context.settings.showReplies);
+      const source = readMessage(row, body);
+      if (!source.notice && source.message.text) {
+        state.snapshot = source.message;
+      }
+      const display = this.resolveMessage(source, state.snapshot, context);
+      const previous = state.visibleMessage;
+      state.visibleMessage = display?.message;
+      if (display) {
+        const { text, user } = display.message;
+        if (previous?.text !== text || previous.user !== user) {
+          state.previews.clear();
+        }
+        this.renderMessage(source, display, state, context);
+      } else {
+        state.gifs?.clear();
+        row.classList.add('tcl-row-hidden');
+      }
+      this.updateControls(row, context.settings);
     } finally {
       state.previews.finish();
     }
@@ -375,52 +302,50 @@ export class ChatRows {
     }
   }
 
-  private renderMessage(
-    row: HTMLElement,
-    body: HTMLElement | null,
-    state: RowState,
-    { settings, emotes, channelLogin }: RowRenderContext,
-  ): string | undefined {
-    const { changes, previews } = state;
-    const notice = row.querySelector<HTMLElement>(NOTICE);
-    const parts = messageParts(row, body);
-    const message = messageInfo(row, body, parts);
-    if (!notice && message.text) {
-      state.snapshot = message;
-    }
-    const showDeleted = settings.deletedMode === 'show' || settings.deletedMode === 'highlight';
-    const showDeletedRow = notice !== null && showDeleted;
-    let display = message;
-    if (showDeletedRow && !message.text) {
-      const saved = state.snapshot;
-      if (saved && saved.user === message.user) {
-        display = saved;
-      }
-    }
-    if (state.previewMessage?.text !== display.text || state.previewMessage.user !== display.user) {
-      previews.clear();
-      state.previewMessage = display;
-    }
-
-    const hideDeleted = notice !== null && settings.deletedMode === 'hide';
-    if (hideDeleted || matchRule(this.hideRules, display, channelLogin)) {
-      state.gifs?.clear();
-      row.classList.add('tcl-row-hidden');
+  private resolveMessage(
+    { message, notice }: MessageSource,
+    snapshot: MessageText | undefined,
+    { settings, channelLogin }: RowRenderContext,
+  ): VisibleMessage | undefined {
+    if (notice && settings.deletedMode === 'hide') {
       return;
     }
-
-    if (showDeletedRow) {
-      row.classList.add('tcl-row-deleted');
+    const showDeleted = settings.deletedMode === 'show' || settings.deletedMode === 'highlight';
+    const deleted = notice !== null && showDeleted;
+    const sameAuthor = snapshot !== undefined && snapshot.user === message.user;
+    const restored = deleted && !message.text && sameAuthor;
+    const display = restored ? snapshot : message;
+    if (matchRule(this.hideRules, display, channelLogin)) {
+      return;
     }
     const highlight = matchRule(this.highlightRules, display, channelLogin);
-    const highlightDeleted = notice !== null && settings.deletedMode === 'highlight';
-    if (highlight || highlightDeleted) {
+    const highlightDeleted = deleted && settings.deletedMode === 'highlight';
+    return {
+      message: display,
+      deleted,
+      restored,
+      highlighted: highlight !== undefined || highlightDeleted,
+      color: highlight?.color,
+    };
+  }
+
+  private renderMessage(
+    { row, body, notice, parts }: MessageSource,
+    display: VisibleMessage,
+    state: RowState,
+    { settings, emotes }: RowRenderContext,
+  ): void {
+    if (display.deleted) {
+      row.classList.add('tcl-row-deleted');
+    }
+    if (display.highlighted) {
       row.classList.add('tcl-row-highlighted');
-      if (highlight?.color) {
-        row.style.setProperty('--tcl-line-highlight', highlight.color);
+      if (display.color) {
+        row.style.setProperty('--tcl-line-highlight', display.color);
       }
     }
 
+    const { changes, previews } = state;
     let messageSettings = settings;
     if (row.closest(PINNED_MESSAGE)) {
       messageSettings = { ...settings, mediaMode: 'links' };
@@ -432,15 +357,9 @@ export class ChatRows {
       previews,
       this.tooltips?.bindEmote,
     );
-    if (notice && display !== message) {
-      const restored = document.createElement('span');
-      restored.className = 'tcl-deleted-copy';
-      const text = document.createElement('span');
-      text.textContent = display.text;
-      restored.append(text);
-      changes.setHidden(notice, true);
-      changes.insertAfter(notice, restored);
-      renderer.fragment(text, display.text);
+    if (notice && display.restored) {
+      const text = restoreDeletedMessage(notice, display.message.text, changes);
+      renderer.fragment(text, display.message.text);
     }
 
     for (const part of parts) {
@@ -456,31 +375,23 @@ export class ChatRows {
       renderer.showGiantEmote(body);
     }
     if (body && settings.hideNativeGifs) {
-      this.updateGifs(row, body, state, display.user);
+      this.updateGifs(row, body, state, display.message.user);
     } else {
       state.gifs?.clear();
     }
     if (!settings.showLocalizedNames) {
       showLogin(row, changes);
     }
-    if (settings.copyMessages) {
-      return display.text;
-    }
   }
 
   private updateGifs(row: HTMLElement, body: HTMLElement, state: RowState, user: string): void {
-    const images = new Set(
-      [...body.querySelectorAll<HTMLImageElement>(NATIVE_GIF)].filter(
-        (image) => image.closest(ROW) === row && !image.closest(OWNED),
-      ),
-    );
-    if (!images.size) {
+    const gifs = readNativeGifs(row, body);
+    if (!gifs) {
       state.gifs?.clear();
       return;
     }
 
-    // GIF descriptions can change independently of the message and its source images.
-    const text = normalizeMessageText(originalBodyText(body, images));
+    const { text, images } = gifs;
     const previous = state.gifMessage;
     if (previous?.text !== text || previous.user !== user) {
       state.gifs?.clear();

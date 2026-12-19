@@ -6,7 +6,6 @@ export {
   hasEmoteProvider,
   isEmoteProvider,
   mapEmoteProviders,
-  SET_REFRESH_MS,
 } from './model/emotes';
 export type {
   Emote,
@@ -18,7 +17,7 @@ export type {
   EmoteThumbnail,
 } from './model/emotes';
 export { ChatEmoteSets } from './model/chat-emote-sets';
-export { createEmoteCatalog, sameEmoteCatalog } from './model/emote-catalog';
+export { compareEmoteCatalog, createEmoteCatalog } from './model/emote-catalog';
 export type {
   EmoteCatalog,
   EmoteCatalogSettings,
@@ -39,4 +38,4 @@ export type { RecentEmotes } from './model/recent-emotes';
 export { emoteImage, largeEmoteImage, matchesEmoteImage } from './lib/image';
 export { isSevenTVId, sevenTVImageUrl, sevenTVLargeImageUrl } from './api/seventv-format';
 export { loadEmotes } from './api/emote-sets';
-export { readEmoteReply } from './api/emote-reply';
+export { requestEmoteSet } from './api/emote-reply';

@@ -1,7 +1,7 @@
 import { fetchBetterTTVEmotes } from './betterttv';
 import { fetchFrankerFaceZEmotes } from './frankerfacez';
 import { SET_REFRESH_MS } from '../model/emotes';
-import type { EmoteProvider, EmoteSet } from '../model/emotes';
+import type { CachedEmoteSet, EmoteProvider, EmoteSet } from '../model/emotes';
 import { fetchSevenTVEmotes } from './seventv';
 
 const sources = {
@@ -10,10 +10,10 @@ const sources = {
   ffz: fetchFrankerFaceZEmotes,
 } satisfies Record<EmoteProvider, (channelId?: string) => Promise<EmoteSet>>;
 
-const cache = new Map<string, { startedAt: number; emoteSet: EmoteSet }>();
+const cache = new Map<string, { startedAt: number; value: CachedEmoteSet }>();
 const inFlight = new Map<
   string,
-  { startedAt: number; result: Promise<EmoteSet>; followUp?: Promise<EmoteSet> }
+  { startedAt: number; result: Promise<CachedEmoteSet>; followUp?: Promise<CachedEmoteSet> }
 >();
 
 function coversRefresh(startedAt: number, refreshAfter: number | undefined): boolean {
@@ -23,7 +23,7 @@ function coversRefresh(startedAt: number, refreshAfter: number | undefined): boo
 export function loadEmotes(
   provider: EmoteProvider,
   { channelId, refreshAfter }: { channelId?: string; refreshAfter?: number },
-): Promise<EmoteSet> {
+): Promise<CachedEmoteSet> {
   const key = provider + ':' + (channelId ?? 'global');
   const pending = inFlight.get(key);
   if (pending) {
@@ -42,23 +42,25 @@ export function loadEmotes(
   const cached = cache.get(key);
   if (
     cached &&
-    cached.startedAt + SET_REFRESH_MS > startedAt &&
+    cached.value.expiresAt > startedAt &&
     coversRefresh(cached.startedAt, refreshAfter)
   ) {
-    return Promise.resolve(cached.emoteSet);
+    return Promise.resolve(cached.value);
   }
   cache.delete(key);
 
   const result = sources[provider](channelId)
     .then((emoteSet) => {
-      cache.set(key, { startedAt, emoteSet });
+      // All tabs share the original expiry, even when the worker serves a cache hit.
+      const value = { ...emoteSet, expiresAt: startedAt + SET_REFRESH_MS };
+      cache.set(key, { startedAt, value });
       if (cache.size > 24) {
         const oldest = cache.keys().next().value;
         if (oldest !== undefined) {
           cache.delete(oldest);
         }
       }
-      return emoteSet;
+      return value;
     })
     .finally(() => inFlight.delete(key));
   inFlight.set(key, { startedAt, result });

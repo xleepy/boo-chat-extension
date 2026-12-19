@@ -3,14 +3,13 @@ import { getChatChannel } from '@/shared/lib/twitch';
 import type { ChatChannel, ChatRoute } from '@/shared/lib/twitch';
 import {
   ChatEmoteSets,
+  compareEmoteCatalog,
   createEmoteCatalog,
   emoteProviders,
   emoteScopes,
   hasEmoteProvider,
   mapEmoteProviders,
-  readEmoteReply,
-  sameEmoteCatalog,
-  SET_REFRESH_MS,
+  requestEmoteSet,
 } from '@/entities/emote';
 import type {
   EmoteCatalogSettings,
@@ -18,7 +17,6 @@ import type {
   EmoteCatalogSource,
   EmoteProvider,
   EmoteScope,
-  EmoteSet,
   EmoteSets,
   EmoteSetStatus,
 } from '@/entities/emote';
@@ -28,19 +26,16 @@ const CHANNEL_CHECK_MS = 250;
 const CHANNEL_SETUP_MS = 8_000;
 const CHANNEL_CHANGE_BATCH_MS = 500;
 
+type CatalogUpdate = 'status' | 'selection' | 'messages';
+
 interface EmoteSlot {
+  readonly provider: EmoteProvider;
+  readonly scope: EmoteScope;
   status: EmoteSetStatus;
   due: number;
   pending: boolean;
   // The worker can share a read if it began after this notification.
   refreshAfter?: number;
-}
-
-interface RequestedSet {
-  provider: EmoteProvider;
-  scope: EmoteScope;
-  slot: EmoteSlot;
-  channelId?: string;
 }
 
 interface ChannelLookup {
@@ -49,24 +44,12 @@ interface ChannelLookup {
   due: number;
 }
 
-function emptySlot(): EmoteSlot {
-  return { status: 'loading', due: 0, pending: false };
+function emptySlot(provider: EmoteProvider, scope: EmoteScope): EmoteSlot {
+  return { provider, scope, status: 'loading', due: 0, pending: false };
 }
 
 function startChannelLookup(): ChannelLookup {
   return { status: 'loading', deadline: Date.now() + CHANNEL_SETUP_MS, due: 0 };
-}
-
-async function askEmotes(request: {
-  provider: EmoteProvider;
-  channelId?: string;
-  refreshAfter?: number;
-}): Promise<EmoteSet | undefined> {
-  const reply: unknown = await chrome.runtime.sendMessage({
-    type: 'load-emotes',
-    ...request,
-  });
-  return readEmoteReply(reply, request.provider);
 }
 
 export class EmoteCatalogLoader implements EmoteCatalogSource {
@@ -83,9 +66,9 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
       }
     },
   });
-  private readonly slots: EmoteSets<EmoteSlot> = mapEmoteProviders(() => ({
-    channel: emptySlot(),
-    global: emptySlot(),
+  private readonly slots = mapEmoteProviders((provider) => ({
+    channel: emptySlot(provider, 'channel'),
+    global: emptySlot(provider, 'global'),
   }));
   private snapshot: EmoteCatalogSnapshot = {
     catalog: createEmoteCatalog(undefined, this.emoteSets.current, defaults),
@@ -93,12 +76,7 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
   };
   private refreshTimer = 0;
 
-  constructor(
-    private readonly onUpdate: (update: {
-      catalogChanged: boolean;
-      channelChanged: boolean;
-    }) => void,
-  ) {}
+  constructor(private readonly onUpdate: (change: CatalogUpdate) => void) {}
 
   get current(): EmoteCatalogSnapshot {
     return this.snapshot;
@@ -112,7 +90,7 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
       this.channel = undefined;
       this.emoteSets.resetChannel();
       for (const provider of emoteProviders) {
-        this.slots[provider].channel = emptySlot();
+        this.slots[provider].channel = emptySlot(provider, 'channel');
       }
     }
     if (!this.channel) {
@@ -128,17 +106,17 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
     const previous = this.settings;
     const neededChannel = this.needsChannel;
     this.settings = settings;
-    const channelRequiredNow = this.needsChannel && !neededChannel;
-    if (channelRequiredNow && !this.channel) {
-      this.channelLookup = startChannelLookup();
-    }
     const providersChanged = emoteProviders.some(
       (provider) => previous[provider] !== settings[provider],
     );
-    let catalogChanged = false;
-    if (providersChanged || previous.unlistedEmotes !== settings.unlistedEmotes) {
-      catalogChanged = this.publishCatalog();
+    if (!providersChanged && previous.unlistedEmotes === settings.unlistedEmotes) {
+      return false;
     }
+    const startLookup = !neededChannel && this.needsChannel;
+    if (startLookup && !this.channel) {
+      this.channelLookup = startChannelLookup();
+    }
+    const catalogChanged = this.publishCatalog();
     if (providersChanged) {
       this.refresh();
     }
@@ -149,7 +127,7 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
     if (!this.channel && this.channelLookup.status === 'failed') {
       this.channelLookup = startChannelLookup();
     }
-    for (const { slot } of this.availableSets()) {
+    for (const slot of this.availableSets()) {
       if (slot.status === 'failed') {
         slot.due = 0;
       }
@@ -161,44 +139,42 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
     return Boolean(this.route.key && (hasEmoteProvider(this.settings) || this.route.videoId));
   }
 
-  private *availableSets(): Iterable<RequestedSet> {
+  private *availableSets(): Iterable<EmoteSlot> {
     for (const provider of emoteProviders) {
       if (!this.settings[provider]) {
         continue;
       }
-      yield { provider, scope: 'global', slot: this.slots[provider].global };
-      if (this.channel) {
-        yield {
-          provider,
-          scope: 'channel',
-          slot: this.slots[provider].channel,
-          channelId: this.channel.id,
-        };
+      const { global, channel } = this.slots[provider];
+      if (!global.pending) {
+        yield global;
+      }
+      if (this.channel && !channel.pending) {
+        yield channel;
       }
     }
   }
 
   private refresh = (): void => {
     const root = this.root;
-    if (root?.isConnected) {
-      const now = Date.now();
-      this.resolveChannel(root, now);
-      for (const set of this.availableSets()) {
-        if (!set.slot.pending && set.slot.due <= now) {
-          void this.loadSet(set);
-        }
-      }
-      if (this.channelLogin !== this.snapshot.channelLogin) {
-        this.publishCatalog();
-      } else {
-        this.publish();
+    if (!root?.isConnected) {
+      window.clearTimeout(this.refreshTimer);
+      this.emoteSets.watchChannel(undefined, this.settings);
+      return;
+    }
+
+    const now = Date.now();
+    this.resolveChannel(root, now);
+    for (const slot of this.availableSets()) {
+      if (slot.due <= now) {
+        void this.loadSet(slot);
       }
     }
-    let activeChannelId: string | undefined;
-    if (this.root?.isConnected) {
-      activeChannelId = this.channel?.id;
+    if (this.channelLogin !== this.snapshot.channelLogin) {
+      this.publishCatalog();
+    } else {
+      this.publishStatus();
     }
-    this.emoteSets.watchChannel(activeChannelId, this.settings);
+    this.emoteSets.watchChannel(this.channel?.id, this.settings);
     this.scheduleRefresh();
   };
 
@@ -217,48 +193,48 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
 
     if (now >= lookup.deadline) {
       lookup.status = 'failed';
-    }
-    if (lookup.status === 'failed') {
       lookup.due = now + RETRY_MS;
     } else {
       lookup.due = now + CHANNEL_CHECK_MS;
     }
   }
 
-  private async loadSet({ provider, scope, slot, channelId }: RequestedSet): Promise<void> {
+  private async loadSet(slot: EmoteSlot): Promise<void> {
+    const { provider, scope, refreshAfter } = slot;
+    const channelId = scope === 'channel' ? this.channel?.id : undefined;
     const hasChannelSnapshot = scope === 'channel' && slot.status === 'ready';
     if (!hasChannelSnapshot) {
       slot.status = 'loading';
     }
-    const { refreshAfter } = slot;
     slot.refreshAfter = undefined;
     slot.pending = true;
     slot.due = Infinity;
-    const result = await askEmotes({ provider, channelId, refreshAfter }).catch(() => undefined);
+    const result = await requestEmoteSet({ provider, channelId, refreshAfter }).catch(
+      () => undefined,
+    );
     // Channel slots are replaced on navigation. Global requests can finish across routes.
     if (this.slots[provider][scope] !== slot) {
       return;
     }
 
     slot.pending = false;
-    if (!result) {
-      if (!hasChannelSnapshot) {
-        slot.status = 'failed';
-      }
-      slot.due = Math.min(slot.due, Date.now() + RETRY_MS);
-      if (this.settings[provider]) {
-        this.publish();
-      }
-      this.scheduleRefresh();
-      return;
-    }
-    this.emoteSets.replace(provider, scope, result);
-    slot.status = 'ready';
-    slot.due = Math.min(slot.due, Date.now() + SET_REFRESH_MS);
-    if (this.settings[provider]) {
-      this.publishCatalog();
+    // A live notification received during the request can require an earlier follow-up.
+    slot.due = Math.min(slot.due, result?.expiresAt ?? Date.now() + RETRY_MS);
+    if (result) {
+      this.emoteSets.replace(provider, scope, result);
+      slot.status = 'ready';
+    } else if (!hasChannelSnapshot) {
+      slot.status = 'failed';
     }
     this.scheduleRefresh();
+    if (!this.settings[provider]) {
+      return;
+    }
+    if (result) {
+      this.publishCatalog();
+    } else {
+      this.publishStatus();
+    }
   }
 
   private queueChannelRefresh(provider: EmoteProvider): void {
@@ -279,14 +255,10 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
       return;
     }
 
-    let due = Infinity;
-    if (!this.channel && this.needsChannel) {
-      due = this.channelLookup.due;
-    }
-    for (const { slot } of this.availableSets()) {
-      if (!slot.pending) {
-        due = Math.min(due, slot.due);
-      }
+    const findingChannel = !this.channel && this.needsChannel;
+    let due = findingChannel ? this.channelLookup.due : Infinity;
+    for (const slot of this.availableSets()) {
+      due = Math.min(due, slot.due);
     }
     if (Number.isFinite(due)) {
       this.refreshTimer = window.setTimeout(this.refresh, Math.max(50, due - Date.now()));
@@ -311,32 +283,31 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
   }
 
   private publishCatalog(): boolean {
-    return this.publish(
-      createEmoteCatalog(this.channelLogin, this.emoteSets.current, this.settings),
-    );
-  }
-
-  private publish(catalog = this.snapshot.catalog): boolean {
-    const previous = this.snapshot;
     const channelLogin = this.channelLogin;
-    const channelChanged = channelLogin !== previous.channelLogin;
-    const catalogChanged =
-      catalog !== previous.catalog && !sameEmoteCatalog(previous.catalog, catalog);
-    const status = this.readStatus();
-    const statusChanged = emoteProviders.some((provider) =>
-      emoteScopes.some((scope) => status[provider][scope] !== previous.status[provider][scope]),
-    );
-    const dataChanged = catalogChanged || channelChanged;
-    if (!dataChanged && !statusChanged) {
+    const catalog = createEmoteCatalog(channelLogin, this.emoteSets.current, this.settings);
+    // Channel-specific filters also apply when all emote providers are disabled.
+    const channelChanged = channelLogin !== this.snapshot.channelLogin;
+    const change = channelChanged
+      ? 'messages'
+      : compareEmoteCatalog(this.snapshot.catalog, catalog);
+    if (change === 'unchanged') {
+      this.publishStatus();
       return false;
     }
+    this.snapshot = { catalog, status: this.readStatus(), channelLogin };
+    this.onUpdate(change);
+    return true;
+  }
 
-    let nextCatalog = previous.catalog;
-    if (catalogChanged) {
-      nextCatalog = catalog;
+  private publishStatus(): void {
+    const previous = this.snapshot.status;
+    const status = this.readStatus();
+    const statusChanged = emoteProviders.some((provider) =>
+      emoteScopes.some((scope) => status[provider][scope] !== previous[provider][scope]),
+    );
+    if (statusChanged) {
+      this.snapshot = { ...this.snapshot, status };
+      this.onUpdate('status');
     }
-    this.snapshot = { catalog: nextCatalog, status, channelLogin };
-    this.onUpdate({ catalogChanged, channelChanged });
-    return catalogChanged;
   }
 }

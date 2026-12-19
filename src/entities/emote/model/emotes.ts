@@ -62,6 +62,10 @@ export interface EmoteSet {
   sevenTVChannel?: SevenTVChannel;
 }
 
+export interface CachedEmoteSet extends EmoteSet {
+  expiresAt: number;
+}
+
 export type EmoteThumbnail = Pick<
   Emote,
   'code' | 'image' | 'stillImage' | 'largeImage' | 'largeStillImage' | 'width' | 'height'

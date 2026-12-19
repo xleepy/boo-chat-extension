@@ -1,5 +1,14 @@
 import chatStyles from '../extension/chat.css';
 
+type StorageListener = (changes: Record<string, chrome.storage.StorageChange>) => void;
+const storageListeners = new Set<StorageListener>();
+
+function changeSetting(key: string, value: boolean | string): void {
+  for (const listener of storageListeners) {
+    listener({ [key]: { newValue: value } });
+  }
+}
+
 const gif = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 const regularEmote =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAANSURBVBhXY2Bg+P8fAAMCAf/Jsq3uAAAAAElFTkSuQmCC';
@@ -89,6 +98,69 @@ async function exercisePreviewFocus(root: HTMLElement): Promise<void> {
     }
   }, 'Offer a new preview when a different message reuses the row');
   expect(document.activeElement !== next, 'Do not transfer focus to a different preview');
+}
+
+async function exerciseControlFocus(root: HTMLElement): Promise<void> {
+  const { row, body, text } = appendRow(root, 'https://example.com/first');
+  const quote = document.createElement('p');
+  quote.className = 'reply-line';
+  quote.textContent = '@author: Previous message';
+  quote.title = 'Previous message';
+  body.before(quote);
+  const readLink = () => row.querySelector<HTMLAnchorElement>('.tcl-chat-link');
+  const link = await waitFor(readLink, 'Render a link in the reply');
+  expect(quote.hasAttribute('data-tcl-reply-hint'), 'Attach the reply tooltip');
+  link.focus();
+  expect(document.activeElement === link, 'Focus the generated link');
+
+  changeSetting('copyMessages', true);
+  await waitFor(() => row.querySelector('.tcl-copy'), 'Enable copying the visible message');
+  expect(document.activeElement === link, 'Keep link focus when enabling copying');
+  changeSetting('showReplies', false);
+  await waitFor(() => quote.title === 'Previous message', 'Restore the original reply title');
+  expect(document.activeElement === link, 'Keep link focus when disabling replies');
+
+  // A control update must not replace a content change queued by the mutation observer.
+  text.data = 'https://example.com/second';
+  await Promise.resolve();
+  changeSetting('copyMessages', false);
+  await waitFor(() => readLink()?.href === text.data, 'Render the edited link in the same frame');
+  expect(!row.querySelector('.tcl-copy'), 'Remove the copy action from the edited message');
+
+  changeSetting('hideRules', '!' + text.data);
+  await waitFor(() => row.classList.contains('tcl-row-hidden'), 'Filter out the edited message');
+  changeSetting('copyMessages', true);
+  changeSetting('showReplies', true);
+  await nextFrame();
+  expect(!row.querySelector('.tcl-copy'), 'Keep copying unavailable on a hidden message');
+  expect(!quote.hasAttribute('data-tcl-reply-hint'), 'Keep the hidden reply tooltip disabled');
+  changeSetting('hideRules', '');
+  changeSetting('copyMessages', false);
+}
+
+async function exerciseEditorRole(root: HTMLElement): Promise<void> {
+  const input = root.appendChild(document.createElement('textarea'));
+  await nextFrame();
+  input.dataset.aTarget = 'chat-input';
+  const dock = await waitFor(
+    () => root.querySelector('.tcl-composer'),
+    'Connect to an existing element when it becomes the editor',
+  );
+  const { row } = appendRow(root, 'Temporary message');
+  await nextFrame();
+  row.remove();
+  await nextFrame();
+  expect(dock.isConnected, 'Keep the same editor when Twitch removes old messages');
+
+  dock.remove();
+  const replacement = await waitFor(
+    () => root.querySelector('.tcl-composer'),
+    'Reattach suggestions if Twitch replaces the controls around the editor',
+  );
+  delete input.dataset.aTarget;
+  await nextFrame();
+  expect(!replacement.isConnected, 'Disconnect when the element loses its editor role');
+  input.remove();
 }
 
 async function exercisePinnedUpdates(root: HTMLElement): Promise<void> {
@@ -211,7 +283,11 @@ async function exercise(): Promise<void> {
             }
             return {};
           },
-          onChanged: { addListener() {} },
+          onChanged: {
+            addListener(listener: StorageListener) {
+              storageListeners.add(listener);
+            },
+          },
         },
       },
     },
@@ -223,6 +299,8 @@ async function exercise(): Promise<void> {
   try {
     if (location.pathname === '/emote-srcset-focus') {
       await exercisePreviewFocus(root);
+      await exerciseControlFocus(root);
+      await exerciseEditorRole(root);
       await exercisePinnedUpdates(root);
     } else {
       await exerciseGifDescription(root);

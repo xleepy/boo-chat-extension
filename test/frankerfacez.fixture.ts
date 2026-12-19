@@ -50,7 +50,15 @@ async function checkGlobalSets(): Promise<void> {
       },
     },
   });
-  const { emotes } = await loadEmotes('ffz', {});
+  const { emotes, expiresAt } = await loadEmotes('ffz', {});
+  const now = Date.now;
+  try {
+    Date.now = () => expiresAt - 1000;
+    const cached = await loadEmotes('ffz', {});
+    expect(cached.expiresAt === expiresAt, 'A cache hit in another tab must not extend the expiry');
+  } finally {
+    Date.now = now;
+  }
   expect(emotes.length === 2, 'Only load ordinary, valid emotes from the default sets');
   const [visible, hidden] = emotes;
   expect(visible.provider === 'ffz' && visible.id === '25927', 'Normalize the numeric FFZ ID');
