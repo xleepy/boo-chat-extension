@@ -1,4 +1,5 @@
 import { emoteImageDimension } from '../model/emotes';
+import { isEmoteCode } from '../model/emote-identity';
 import type { Emote } from '../model/emotes';
 import type { BetterTTVEmoteChange } from '../model/betterttv-channel-changes';
 import { betterTTVImageUrl, isBetterTTVId } from './betterttv-format';
@@ -8,10 +9,6 @@ import { isRecord } from '@/shared/lib/validation';
 
 const API = 'https://api.betterttv.net/3/cached';
 const EVENT_API = 'wss://sockets.betterttv.net/ws';
-
-function isEmoteCode(value: unknown): value is string {
-  return typeof value === 'string' && /^[^\s]{1,100}$/u.test(value);
-}
 
 function normalizeEmote(value: unknown): Emote | undefined {
   if (!isRecord(value)) return;
@@ -41,7 +38,9 @@ export async function fetchBetterTTVEmotes(channelId?: string): Promise<Emote[]>
     return result.map(normalizeEmote).filter((emote): emote is Emote => emote !== undefined);
   }
   const result = await fetchPublicJson(API + '/users/twitch/' + channelId, { cache: 'no-store' });
-  if (result === null) return [];
+  if (result === undefined) {
+    return [];
+  }
   if (
     !isRecord(result) ||
     !Array.isArray(result.channelEmotes) ||

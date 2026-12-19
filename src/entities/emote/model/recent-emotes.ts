@@ -1,9 +1,7 @@
 import type { Emote, EmoteIdentity, EmoteProvider } from './emotes';
 import { isEmoteProvider, mapEmoteProviders } from './emotes';
 import { isRecord } from '@/shared/lib/validation';
-import { isSevenTVId } from '../api/seventv-format';
-import { isBetterTTVId } from '../api/betterttv-format';
-import { isFrankerFaceZId } from '../api/frankerfacez-format';
+import { hasEmoteCodeAndId } from './emote-identity';
 import type { EmoteCatalog } from './emote-catalog';
 
 const STORAGE_KEY = 'recentEmotes';
@@ -13,19 +11,11 @@ type RecentEmote = Pick<EmoteIdentity, 'id' | 'code'>;
 export type RecentEmotes = Record<EmoteProvider, readonly RecentEmote[]>;
 export const emptyRecentEmotes: RecentEmotes = mapEmoteProviders(() => []);
 
-const validId = { sevenTV: isSevenTVId, betterTTV: isBetterTTVId, ffz: isFrankerFaceZId };
-
 function parseEntry(provider: EmoteProvider, raw: unknown): RecentEmote | undefined {
-  if (!isRecord(raw)) {
+  if (!isRecord(raw) || !hasEmoteCodeAndId(raw, provider)) {
     return;
   }
-  const { id, code } = raw;
-  if (!validId[provider](id)) {
-    return;
-  }
-  // eslint-disable-next-line no-control-regex -- Reject control characters in stored emote codes.
-  if (typeof code !== 'string' || !/^[^\s\u0000-\u001f\u007f]{1,100}$/u.test(code)) return;
-  return { id, code };
+  return { id: raw.id, code: raw.code };
 }
 
 export function parseRecentSelection(raw: unknown): EmoteIdentity | undefined {

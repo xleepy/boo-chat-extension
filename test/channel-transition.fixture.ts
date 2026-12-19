@@ -1,4 +1,4 @@
-import type { Emote, EmoteProvider, EmoteSet } from '@/entities/emote';
+import type { Emote, EmoteProvider } from '@/entities/emote';
 import { defaults } from '@/entities/settings';
 import { EmoteCatalogLoader } from '@/pages/twitch-chat/model/emote-catalog-loader';
 import {
@@ -8,15 +8,10 @@ import {
   loadChannelAvatar,
 } from '@/shared/lib/twitch';
 
-interface Reply {
-  ok: boolean;
-  value?: EmoteSet;
-}
-
 interface SetRequest {
   provider: EmoteProvider;
   channelId?: string;
-  resolve: (reply: Reply) => void;
+  resolve: (reply: unknown) => void;
 }
 
 const cdn = 'https://static-cdn.jtvnw.net/jtv_user_pictures/';
@@ -34,12 +29,13 @@ async function waitFor(check: () => unknown, message: string): Promise<void> {
 }
 
 function emote(code: string): Emote {
+  const id = '100000000000000000000001';
   return {
     provider: 'sevenTV',
-    id: code,
+    id,
     code,
-    page: '',
-    image: '',
+    page: 'https://7tv.app/emotes/' + id,
+    image: 'https://cdn.7tv.app/emote/' + id + '/2x.webp',
     width: 28,
     height: 28,
     listed: true,
@@ -52,7 +48,7 @@ async function exerciseCatalog(): Promise<void> {
   Object.assign(globalThis, {
     chrome: {
       runtime: {
-        sendMessage({ provider, channelId }: Omit<SetRequest, 'resolve'>): Promise<Reply> {
+        sendMessage({ provider, channelId }: Omit<SetRequest, 'resolve'>): Promise<unknown> {
           return new Promise((resolve) => requests.push({ provider, channelId, resolve }));
         },
       },
@@ -102,7 +98,18 @@ async function exerciseCatalog(): Promise<void> {
     expect(channelStatus() === 'loading', 'Retry should publish loading');
     expect(forChannel('2').length === 2, 'Retry should start only one channel request');
     expect(forChannel().length === 1, 'Retry should keep the pending global request');
-    forChannel('2')[1].resolve({ ok: true, value: { emotes: [] } });
+    for (const value of [
+      { emotes: [null] },
+      { emotes: [{ ...emote('WrongProvider'), provider: 'ffz' }] },
+      { emotes: [emote('InvalidChannel')], sevenTVChannel: { setId: 123 } },
+    ]) {
+      forChannel('2').at(-1)?.resolve({ ok: true, value });
+      await waitFor(() => channelStatus() === 'failed', 'Reject a malformed worker response');
+      loader.retryFailed();
+    }
+    forChannel('2')
+      .at(-1)
+      ?.resolve({ ok: true, value: { emotes: [] } });
     await waitFor(
       () => channelStatus() === 'ready',
       'An empty response should be a successful load',

@@ -28,7 +28,7 @@ export async function fetchFrankerFaceZEmotes(channelId?: string): Promise<Emote
   }
 
   const result = await fetchPublicJson(API + '/room/id/' + channelId, { cache: 'no-store' });
-  if (result === null) {
+  if (result === undefined) {
     return [];
   }
   if (!isRecord(result) || !isRecord(result.room)) {

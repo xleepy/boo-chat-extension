@@ -527,6 +527,47 @@ async function checkRecentEmoteHistory({ send, evaluate }) {
     draft: 'fallDamage ',
     history: [{ provider: 'ffz', id: '739826', code: 'fallDamage' }],
   });
+
+  for (const [id, draft, history] of [
+    [
+      'giant-emote',
+      'MegaWave ',
+      [{ provider: 'sevenTV', id: '100000000000000000000004', code: 'MegaWave' }],
+    ],
+    ['foreign-emote', 'MegaWave ', []],
+    ['hidden-emote', 'ZrehplaR ', []],
+  ]) {
+    await evaluate('recentEmotesFixture.reset()');
+    await clickRecentEmoteTarget({ send, evaluate }, `document.getElementById('${id}')`, 'right');
+    const result = await evaluate('recentEmotesFixture.read()');
+    assert.deepEqual(result, { draft, history }, `Right-clicking ${id}`);
+  }
+}
+
+async function checkEmoteReplacement(input) {
+  const { evaluate } = input;
+  await waitForRecentEmotes(evaluate);
+  for (const text of ['helloWorld', 'hello World']) {
+    await evaluate(`recentEmotesFixture.reset('${text}', ${text.indexOf('World')})`);
+    await clickRecentEmoteTarget(
+      input,
+      'document.querySelector("[data-a-target=emote-picker-button]")',
+    );
+    await clickRecentEmoteTarget(
+      input,
+      `document.getElementById('tcl-emote-menu').shadowRoot.querySelector('[data-group=sevenTV-recent] button.emote')`,
+    );
+    const result = await evaluate('recentEmotesFixture.read()');
+    assert.equal(
+      result.draft,
+      'hello ChannelAlias ',
+      'Keep one separator before the selected emote',
+    );
+  }
+  const editable = await evaluate('recentEmotesFixture.replaceEditableSelection(false)');
+  assert.equal(editable, 'hello FixtureWave ', 'Separate the code in a contenteditable field');
+  const slate = await evaluate('recentEmotesFixture.replaceEditableSelection(true)');
+  assert.deepEqual(slate, { text: ' FixtureWave ', start: 5, end: 10 });
 }
 
 testInBrowser(
@@ -683,6 +724,11 @@ testInBrowser(
   'recent emotes are recorded only for trusted keyboard and mouse selections',
   'recent-emotes.fixture.ts',
   (launch) => withChromeInput(launch, checkRecentEmoteHistory),
+);
+testInBrowser(
+  'replacing a selection keeps emote word boundaries in textarea, contenteditable and Slate',
+  'recent-emotes.fixture.ts',
+  (launch) => withChromeInput(launch, checkEmoteReplacement),
 );
 testInBrowser(
   'draft emotes use the active catalog and replace only the completed word',

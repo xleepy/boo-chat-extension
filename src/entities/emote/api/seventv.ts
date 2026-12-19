@@ -1,4 +1,5 @@
 import type { Emote, EmoteSet, SevenTVChannel } from '../model/emotes';
+import { isEmoteCode } from '../model/emote-identity';
 import { isRecord } from '@/shared/lib/validation';
 import { fetchPublicJson } from './public-json';
 import { isSevenTVId, sevenTVImageUrl } from './seventv-format';
@@ -30,7 +31,9 @@ function normalizeEmote(value: unknown): Emote | undefined {
   if (!isRecord(value) || !isRecord(value.data) || !isRecord(value.data.host)) return;
   const { id, name, flags, data } = value;
   const host = value.data.host;
-  if (!isSevenTVId(id) || typeof name !== 'string' || !/^[^\s]{1,100}$/u.test(name)) return;
+  if (!isSevenTVId(id) || !isEmoteCode(name)) {
+    return;
+  }
   const hostMatch =
     typeof host.url === 'string' &&
     /^(?:https:)?\/\/cdn\.7tv\.app\/emote\/([^/]+)\/?$/.exec(host.url);
@@ -52,15 +55,14 @@ function normalizeEmote(value: unknown): Emote | undefined {
   };
 }
 
-function normalizeEmotes(emotes: unknown[]): Emote[] {
-  return emotes.map(normalizeEmote).filter((emote): emote is Emote => emote !== undefined);
-}
-
-function parseEmoteSet(set: unknown): Emote[] {
+function parseEmoteSet(set: unknown, expectedId?: string): Emote[] {
   if (!isRecord(set) || !Array.isArray(set.emotes)) {
     throw new Error('Invalid 7TV emote set');
   }
-  return normalizeEmotes(set.emotes);
+  if (expectedId && set.id !== undefined && set.id !== expectedId) {
+    throw new Error('Unexpected 7TV emote set');
+  }
+  return set.emotes.map(normalizeEmote).filter((emote) => emote !== undefined);
 }
 
 export async function fetchSevenTVEmotes(channelId?: string): Promise<EmoteSet> {
@@ -72,7 +74,9 @@ export async function fetchSevenTVEmotes(channelId?: string): Promise<EmoteSet> 
   const connection = await fetchPublicJson(API + `/users/twitch/${channelId}`, {
     cache: 'no-store',
   });
-  if (connection === null) return { emotes: [] };
+  if (connection === undefined) {
+    return { emotes: [] };
+  }
   if (!isRecord(connection)) throw new Error('Invalid 7TV connection');
 
   const channel: SevenTVChannel = {};
@@ -88,14 +92,14 @@ export async function fetchSevenTVEmotes(channelId?: string): Promise<EmoteSet> 
   const sevenTVChannel = channel.userId || channel.setId ? channel : undefined;
 
   if (isRecord(embeddedSet) && Array.isArray(embeddedSet.emotes)) {
-    return { emotes: normalizeEmotes(embeddedSet.emotes), sevenTVChannel };
+    return { emotes: parseEmoteSet(embeddedSet, channel.setId), sevenTVChannel };
   }
   if (!channel.setId) {
     return { emotes: [], sevenTVChannel };
   }
   const set = await fetchPublicJson(API + `/emote-sets/${channel.setId}`, { cache: 'no-store' });
-  if (set === null) {
+  if (set === undefined) {
     return { emotes: [], sevenTVChannel };
   }
-  return { emotes: parseEmoteSet(set), sevenTVChannel };
+  return { emotes: parseEmoteSet(set, channel.setId), sevenTVChannel };
 }

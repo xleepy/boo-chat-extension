@@ -102,13 +102,14 @@ async function checkErrors(): Promise<void> {
   const path = '/room/id/123';
   const request = () => loadEmotes('ffz', { channelId: '123' });
   for (const body of [
+    null,
     { room: { twitch_id: 124, set: 3 }, sets: { 3: { id: 3, emoticons: [cat] } } },
     { room: { twitch_id: 123, set: 3 }, sets: { 3: { id: 4, emoticons: [cat] } } },
     { room: { twitch_id: 123, set: 3 }, sets: {} },
   ]) {
     respond(path, body);
     const error = await request().catch((cause: unknown) => cause);
-    expect(error instanceof Error, 'Reject a missing or mismatched room set');
+    expect(error instanceof Error, 'Reject invalid room data even on HTTP 200');
   }
   respond(path, {}, 429);
   const limit = await request().catch((cause: unknown) => cause);

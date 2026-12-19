@@ -7,10 +7,9 @@ import {
   refreshTwitchDraftEmotes,
 } from '@/shared/lib/twitch';
 import { EMOTE_PICKER_BUTTON, EmoteMenu } from '@/features/emote-picker';
-import type { EmoteCatalogSource } from '@/entities/emote';
+import type { EmoteCatalogSource, EmoteSelection } from '@/entities/emote';
 import { EmoteSuggestions } from '@/features/emote-autocomplete';
-import type { EmoteSelection } from '@/entities/emote';
-import { emoteSource, recordRecentEmote } from '@/entities/emote';
+import { emoteSource, matchesEmoteImage, recordRecentEmote } from '@/entities/emote';
 import type { Settings } from '@/entities/settings';
 import type { LocaleStore } from '@/shared/i18n';
 
@@ -106,9 +105,11 @@ function insertSlateText(editor: HTMLElement, text: string, range: Range): boole
   return !editor.dispatchEvent(input);
 }
 
-function emoteText(editor: HTMLElement, code: string, replaceLength: number): string {
-  const separator = !replaceLength && /\S$/u.test(textBeforeCaret(editor)) ? ' ' : '';
-  return separator + code + ' ';
+function emoteText(code: string, prefix: string): string {
+  if (/\S$/u.test(prefix)) {
+    return ' ' + code + ' ';
+  }
+  return code + ' ';
 }
 
 function insertEmoteCode(editor: HTMLElement, code: string, replaceLength: number): boolean {
@@ -118,7 +119,7 @@ function insertEmoteCode(editor: HTMLElement, code: string, replaceLength: numbe
   if (editor instanceof HTMLTextAreaElement) {
     const start = editor.selectionStart - replaceLength;
     if (start < 0) return false;
-    const text = emoteText(editor, code, replaceLength);
+    const text = emoteText(code, editor.value.slice(0, start));
     editor.setSelectionRange(start, editor.selectionEnd);
     if (document.execCommand('insertText', false, text)) return true;
     editor.setRangeText(text, editor.selectionStart, editor.selectionEnd, 'end');
@@ -140,8 +141,14 @@ function insertEmoteCode(editor: HTMLElement, code: string, replaceLength: numbe
   } else if (!current || (slate && current.collapsed && current.startContainer === editor)) {
     if (!placeCaretAtEnd(editor, selection, slate)) return false;
   }
-  const text = emoteText(editor, code, replaceLength);
-  if (slate) return insertSlateText(editor, text, selection.getRangeAt(0));
+  const range = selection.getRangeAt(0);
+  const prefix = range.cloneRange();
+  prefix.collapse(true);
+  prefix.setStart(editor, 0);
+  const text = emoteText(code, prefix.toString());
+  if (slate) {
+    return insertSlateText(editor, text, range);
+  }
   return document.execCommand('insertText', false, text);
 }
 
@@ -285,14 +292,16 @@ export class EmoteComposer {
     if (caret) restoreCaret(this.editor, caret);
     if (!insertEmoteCode(this.editor, emote.code, replaceLength)) return false;
     this.suggestions?.dismiss();
-    if (emote.provider) {
-      const current = this.options.emotes.current.catalog.byCode.get(emote.code);
-      if (current?.provider === emote.provider && current.id === emote.id) {
-        previewTwitchDraftEmote(this.editor, emote.code);
-      }
-      if (recordHistory) {
-        void recordRecentEmote(emote).catch(() => {});
-      }
+    if (!emote.provider) {
+      return true;
+    }
+    const current = this.options.emotes.current.catalog.byCode.get(emote.code);
+    if (current?.provider !== emote.provider || current.id !== emote.id) {
+      return true;
+    }
+    previewTwitchDraftEmote(this.editor, emote.code);
+    if (recordHistory && !current.hidden) {
+      void recordRecentEmote(current).catch(() => {});
     }
     return true;
   }
@@ -308,11 +317,13 @@ export class EmoteComposer {
     const code =
       external?.dataset.tclCode ?? event.target.closest<HTMLImageElement>(NATIVE_EMOTE)?.alt;
     if (!code) return;
-    const emote = external && this.options.emotes.current.catalog.byCode.get(code);
-    const selection =
-      emote && (external.src === emote.image || external.src === emote.stillImage)
-        ? emote
-        : { code };
+    let selection: EmoteSelection = { code };
+    if (external) {
+      const emote = this.options.emotes.current.catalog.byCode.get(code);
+      if (emote && matchesEmoteImage(emote, external.src)) {
+        selection = emote;
+      }
+    }
     if (this.insert(selection, { recordHistory: event.isTrusted })) {
       event.preventDefault();
     }
