@@ -5,6 +5,7 @@ import {
   approveLegacyImport,
   normalizeSettings,
   readLegacySettings,
+  saveSettings,
 } from '@/entities/settings';
 
 const extensionId = 'fixture-extension';
@@ -170,6 +171,15 @@ function checkLegacyFilters(): void {
   expect(matchRule(rules, message, 'foo'), 'Apply a trimmed login to its own channel');
   expect(!matchRule(rules, message, 'bar'), 'Keep the rule out of other chats');
   expect(!matchRule(rules, { ...message, text: 'spam' }, 'bar'), 'Skip invalid scopes');
+
+  const mixed = readRteSettings({
+    highlightKeywords: {
+      empty: { keyword: '<>' },
+      valid: { keyword: '<hello>', channels: ['foo'], color: '#AABBCC' },
+      spaces: { type: 2, keyword: '<   >' },
+    },
+  });
+  expect(mixed.highlightRules === '[foo] {#AABBCC} !hello', 'Skip only empty wrapped filters');
 }
 
 function checkFilterSyntax(): void {
@@ -261,12 +271,64 @@ async function checkLostImportReply(): Promise<void> {
   expect(unknown === 'unconfirmed', 'A failed readback does not mean the write was rejected');
 }
 
+async function checkLostSettingsReply(): Promise<void> {
+  const patch = { copyMessages: false, fontSize: 0, stripeColor: '' };
+  const local = storage(() => {}, { ...patch, language: 'ru' });
+  let writes = 0;
+  const runtime = {
+    async sendMessage() {
+      writes++;
+      throw new Error('Simulated lost reply');
+    },
+  };
+  Object.assign(globalThis, { chrome: { storage: { local }, runtime } });
+  const saved = await saveSettings(patch);
+  expect(saved === 'saved' && writes === 1, 'Confirm all stored values without a second write');
+  await local.remove('fontSize');
+  const missing = await saveSettings(patch);
+  expect(missing === 'unconfirmed', 'A default value cannot substitute for a missing key');
+  await local.set({ fontSize: 12 });
+  const replaced = await saveSettings(patch);
+  expect(replaced === 'unconfirmed', 'A different stored value cannot confirm the write');
+  local.get = async () => {
+    throw new Error('Simulated unavailable storage');
+  };
+  const unknown = await saveSettings(patch);
+  expect(unknown === 'unconfirmed', 'A failed readback is not a rejection');
+}
+
+async function checkStorageAcknowledgement(local: ReturnType<typeof storage>): Promise<void> {
+  const { get, set } = local;
+  local.set = async (patch) => {
+    await set(patch);
+    throw new Error('Lost storage acknowledgement');
+  };
+  try {
+    const saved = await saveSettings({ blurPreviews: false });
+    expect(saved === 'saved', 'Confirm committed settings after a storage error');
+    local.set = async () => {
+      throw new Error('Storage unavailable');
+    };
+    const rejected = await saveSettings({ blurPreviews: true }).catch(() => 'rejected');
+    expect(rejected === 'rejected', 'Report a storage error confirmed by a mismatched value');
+    local.get = async () => {
+      throw new Error('Storage unavailable');
+    };
+    const unknown = await saveSettings({ blurPreviews: true });
+    expect(unknown === 'unconfirmed', 'Do not roll back an unverified storage error');
+  } finally {
+    Object.assign(local, { get, set });
+    await local.set({ blurPreviews: true });
+  }
+}
+
 async function exerciseImport(): Promise<void> {
   checkSettingsValidation();
   checkLegacyFilters();
   checkFilterSyntax();
   checkLegacyModes();
   await checkLostImportReply();
+  await checkLostSettingsReply();
   let receive: Listener | undefined;
   const resetReply = Promise.withResolvers<void>();
   const onChanged = event<[Changes, string]>();
@@ -301,10 +363,33 @@ async function exerciseImport(): Promise<void> {
             receive = listener;
           },
         },
-        async sendMessage(message: { settings?: { stripeColor?: string } }) {
+        async sendMessage(message: { type: string; settings?: { stripeColor?: string } }) {
+          const action = result.dataset.confirmImport;
+          if (action === 'rejected') {
+            return { ok: false };
+          }
+          if (action === 'unknown' || action === 'delayedStripe') {
+            return undefined;
+          }
+          if (action === 'retryStripe') {
+            // Re-saving the stored value does not emit a storage change.
+            return { ok: message.settings?.stripeColor === local.data.stripeColor };
+          }
           const reply = await send(message, options);
           if (message.settings?.stripeColor === '') {
             await resetReply.promise;
+          }
+          if (action === 'saveSetting') {
+            // The form already received onChanged before both acknowledgements were lost.
+            const { get } = local;
+            local.get = async () => {
+              local.get = get;
+              throw new Error('Storage unavailable during readback');
+            };
+            throw new Error('Lost reply after commit');
+          }
+          if (message.type === 'change-preview-site') {
+            throw new Error('Lost reply after commit');
           }
           return reply;
         },
@@ -312,6 +397,7 @@ async function exerciseImport(): Promise<void> {
     },
   });
   await import('../src/app/entrypoints/worker');
+  await checkStorageAcknowledgement(local);
   const { mountSettingsPanel } = await import('@/widgets/settings-panel');
   const container = document.createElement('div');
   document.body.append(container);
@@ -353,6 +439,17 @@ async function exerciseImport(): Promise<void> {
       'Options should load before Twitch stages a proposal',
     );
     expect(!reviewToggle(), 'There should be no import UI without a proposal');
+
+    const emptyFilters = readRteSettings({
+      blacklistKeywords: { empty: { keyword: '<>' } },
+      highlightKeywords: {
+        spaces: { type: 2, keyword: '< \t >', channels: ['foo'], color: '#AABBCC' },
+      },
+    });
+    expect(Object.keys(emptyFilters).length === 0, 'Empty filters should yield no proposal');
+    const emptyImport = await approveLegacyImport(emptyFilters);
+    expect(emptyImport === 'empty', 'Empty filters should leave the one-time import available');
+    expect(!Object.hasOwn(local.data, 'rteSettingsImported'), 'Leave the import marker unset');
 
     const fontSizeProposal = { fontSize: 0 };
     await send({ type: 'stage-legacy-settings', settings: fontSizeProposal }, twitch);
@@ -480,6 +577,68 @@ async function exerciseImport(): Promise<void> {
     resetReply.resolve();
     await new Promise((resolve) => setTimeout(resolve, 16));
     expect(invalid(), 'An older write must not overwrite the latest validation status');
+
+    const status = () => container.querySelector('#status')?.textContent;
+    site.value = 'news.example.test';
+    site.focus();
+    result.dataset.confirmImport = 'saveSite';
+    await waitFor(
+      () => status() === russian.settingsSaved.message && site.value === '',
+      'Clear the site input after confirming the change from storage',
+    );
+    expect(
+      Array.isArray(local.data.previewHeaderSites) &&
+        local.data.previewHeaderSites.includes('https://news.example.test'),
+      'Save the canonical origin',
+    );
+
+    container.querySelector<HTMLButtonElement>('#tab-chat')?.click();
+    const checkbox = container.querySelector<HTMLInputElement>(
+      'input[type="checkbox"][name="stripeColor"]',
+    );
+    expect(checkbox && !checkbox.checked, 'Start with the default stripe color');
+    checkbox.focus();
+    result.dataset.confirmImport = 'rejected';
+    await waitFor(() => status() === russian.settingsSaveFailed.message, 'Report a rejection');
+    expect(!checkbox.checked, 'Restore the control after an explicit rejection');
+    result.dataset.confirmImport = 'saveSetting';
+    await waitFor(
+      () => status() === russian.settingsSaved.message && local.data.stripeColor === '#352b44',
+      'An earlier storage event can confirm a write even when the reply and readback fail',
+    );
+    result.dataset.confirmImport = 'unknown';
+    const unconfirmed = () => status()?.includes(russian.settingsSaveUnconfirmed.message);
+    await waitFor(unconfirmed, 'Distinguish a missing acknowledgement from rejection');
+    expect(!checkbox.checked, 'Keep the input while the outcome is unknown');
+    expect(!container.querySelector(picker), 'The color picker must follow the unconfirmed switch');
+    expect(local.data.stripeColor === '#352b44', 'Keep the last confirmed color in storage');
+
+    const other = container.querySelector<HTMLInputElement>('input[name="showNameColors"]');
+    expect(other?.checked, 'Start with colored names');
+    other.focus();
+    result.dataset.confirmImport = 'saveOther';
+    await waitFor(() => local.data.showNameColors === false, 'Save an unrelated setting');
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    expect(
+      unconfirmed() && status()?.includes(russian.settingsStripeColor.message),
+      'Saving another preference must not hide the unconfirmed color',
+    );
+    expect(!checkbox.checked && !container.querySelector(picker), 'Keep the edited fields in sync');
+
+    checkbox.focus();
+    result.dataset.confirmImport = 'retryStripe';
+    await waitFor(
+      () => status() === russian.settingsSaved.message && container.querySelector(picker),
+      'Clear the warning when the same preference is confirmed',
+    );
+    result.dataset.confirmImport = 'delayedStripe';
+    await waitFor(unconfirmed, 'Keep the warning while a late storage event is pending');
+    await local.set({ stripeColor: '' });
+    await waitFor(() => !unconfirmed(), 'A late storage update resolves the pending field');
+    expect(
+      !checkbox.checked && !container.querySelector(picker),
+      'Keep the confirmed stripe state',
+    );
   } finally {
     lifetime.abort();
     container.remove();

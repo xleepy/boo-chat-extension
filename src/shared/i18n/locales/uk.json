@@ -320,6 +320,9 @@
   "settingsInvalidValue": {
     "message": "Перевірте значення"
   },
+  "settingsSaveUnconfirmed": {
+    "message": "Не вдалося підтвердити збереження"
+  },
   "settingsSaveFailed": {
     "message": "Не вдалося зберегти"
   },

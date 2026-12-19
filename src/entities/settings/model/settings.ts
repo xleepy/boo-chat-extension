@@ -1,6 +1,8 @@
 import { languageNames } from '@/shared/i18n';
 import type { LanguagePreference } from '@/shared/i18n';
 import { isRecord } from '@/shared/lib/validation';
+import { sendWorkerWrite } from '@/shared/lib/worker-write';
+import type { WriteResult } from '@/shared/lib/worker-write';
 
 export const defaults = {
   language: 'auto' as LanguagePreference,
@@ -178,9 +180,14 @@ export function watchSettings(onChange: (settings: Partial<Settings>) => void): 
   return { initial, stop };
 }
 
-export async function saveSettings(settings: Partial<Settings>): Promise<void> {
-  const reply: unknown = await chrome.runtime.sendMessage({ type: 'save-settings', settings });
-  if (!isRecord(reply) || reply.ok !== true) {
-    throw new Error('Save failed');
-  }
+export function saveSettings(settings: Partial<Settings>): Promise<WriteResult> {
+  return sendWorkerWrite({ type: 'save-settings', settings }, async () => {
+    const changes = normalizeSettings(settings);
+    const keys = Object.keys(changes) as SettingKey[];
+    if (!keys.length) {
+      return false;
+    }
+    const stored = await chrome.storage.local.get(keys);
+    return keys.every((key) => Object.hasOwn(stored, key) && stored[key] === changes[key]);
+  });
 }

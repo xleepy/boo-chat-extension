@@ -1,4 +1,6 @@
 import { isRecord } from '@/shared/lib/validation';
+import { sendWorkerWrite, writeLocalChanges } from '@/shared/lib/worker-write';
+import type { WriteResult } from '@/shared/lib/worker-write';
 
 const storageKeys = {
   image: 'previewSites',
@@ -99,57 +101,110 @@ export async function readPreviewSites(purpose: PreviewSitePurpose): Promise<Set
   return readSites(stored[key]);
 }
 
-// Publish one initial snapshot, then a patch for each storage event. A change that
-// races the initial read supersedes only its own list, including when a key is removed.
+const refreshers = new Set<() => Promise<void>>();
+
+// An already saved site produces no storage event if the initial read missed it.
+export async function refreshPreviewSites(): Promise<void> {
+  await Promise.all(Array.from(refreshers, (refresh) => refresh()));
+}
+
 export function watchPreviewSites(onChange: (patch: Partial<PreviewSites>) => void): () => void {
-  let initial: Partial<PreviewSites> | undefined = {};
+  let pending: Partial<PreviewSites> | undefined;
+  let reading: Promise<void> | undefined;
+  let initialized = false;
   let stopped = false;
   const listener = (changes: Record<string, chrome.storage.StorageChange>) => {
     // Chrome can still call a listener removed during the same dispatch.
     if (stopped) {
       return;
     }
-    const patch = initial ?? {};
+    const patch: Partial<PreviewSites> = {};
     for (const purpose of purposes) {
       const change = changes[storageKeys[purpose]];
       if (change) {
         patch[purpose] = readSites(change.newValue);
       }
     }
-    if (!initial && Object.keys(patch).length) {
+    // Events during a read supersede the corresponding lists, including revocations.
+    if (pending) {
+      Object.assign(pending, patch);
+    }
+    if (initialized && Object.keys(patch).length) {
       onChange(patch);
     }
   };
 
-  function initialize(stored: Record<string, unknown>): void {
-    if (!initial) {
+  function publish(stored?: Record<string, unknown>): void {
+    reading = undefined;
+    if (!pending) {
+      return;
+    }
+    const snapshot = pending;
+    pending = undefined;
+    // Start without permissions on the first failure. Keep observed lists on later failures.
+    if (!stored && initialized) {
       return;
     }
     for (const purpose of purposes) {
-      initial[purpose] ??= readSites(stored[storageKeys[purpose]]);
+      snapshot[purpose] ??= readSites(stored?.[storageKeys[purpose]]);
     }
-    const snapshot = initial;
-    initial = undefined;
+    initialized = true;
     onChange(snapshot);
   }
 
+  function refresh(): Promise<void> {
+    if (reading) {
+      return reading;
+    }
+    pending = {};
+    reading = chrome.storage.local.get(Object.values(storageKeys)).then(publish, () => publish());
+    return reading;
+  }
+
   chrome.storage.local.onChanged.addListener(listener);
-  void chrome.storage.local.get(Object.values(storageKeys)).then(initialize, () => initialize({}));
+  refreshers.add(refresh);
+  void refresh();
   return () => {
     stopped = true;
-    initial = undefined;
+    pending = undefined;
+    refreshers.delete(refresh);
     chrome.storage.local.onChanged.removeListener(listener);
   };
 }
 
-export async function changePreviewSite(change: PreviewSiteChange): Promise<void> {
-  const reply: unknown = await chrome.runtime.sendMessage({
-    ...change,
-    type: 'change-preview-site',
-  });
-  if (!isRecord(reply) || reply.ok !== true) {
-    throw new Error('Preview site update unavailable');
+async function readAffectedLists(permissions: PreviewPermissions) {
+  const affected = purposes.filter((purpose) => permissions[purpose] !== undefined);
+  const stored = await chrome.storage.local.get(affected.map((purpose) => storageKeys[purpose]));
+  return { affected, stored };
+}
+
+async function isSiteChangeSaved(change: PreviewSiteChange): Promise<boolean> {
+  const site = previewSite(change.site);
+  const permissions = previewSitePermissions(change);
+  if (!site || !permissions) {
+    return false;
   }
+  if (permissions.background === false) {
+    // Twitch content scripts cannot inspect Chrome's optional host permissions.
+    const reply: unknown = await chrome.runtime.sendMessage({ type: 'has-preview-grant', site });
+    if (!isRecord(reply) || reply.ok !== true || reply.value !== false) {
+      return false;
+    }
+  }
+  const { affected, stored } = await readAffectedLists(permissions);
+  return affected.every((purpose) => {
+    const list = stored[storageKeys[purpose]];
+    if (list !== undefined && !Array.isArray(list)) {
+      return false;
+    }
+    return readSites(list).has(site) === permissions[purpose];
+  });
+}
+
+export function changePreviewSite(change: PreviewSiteChange): Promise<WriteResult> {
+  return sendWorkerWrite({ ...change, type: 'change-preview-site' }, () =>
+    isSiteChangeSaved(change),
+  );
 }
 
 // The worker serializes these updates across tabs.
@@ -166,8 +221,7 @@ export async function storePreviewSite(
   site: string,
   permissions: PreviewPermissions,
 ): Promise<void> {
-  const affected = purposes.filter((purpose) => permissions[purpose] !== undefined);
-  const stored = await chrome.storage.local.get(affected.map((purpose) => storageKeys[purpose]));
+  const { affected, stored } = await readAffectedLists(permissions);
   const changes: Record<string, string[]> = {};
   for (const purpose of affected) {
     const key = storageKeys[purpose];
@@ -183,6 +237,6 @@ export async function storePreviewSite(
     changes[key] = [...sites];
   }
   if (Object.keys(changes).length) {
-    await chrome.storage.local.set(changes);
+    await writeLocalChanges(changes);
   }
 }

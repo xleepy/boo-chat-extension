@@ -2,13 +2,14 @@ import { Suspense } from 'react';
 import type { FormEvent } from 'react';
 import { useStore } from 'zustand';
 import type { PreviewSiteChange } from '@/entities/preview-site';
-import type { Settings } from '@/entities/settings';
+import type { SettingKey, Settings } from '@/entities/settings';
 import { CloseButton } from '@/shared/ui/close-button';
 import { useI18n } from '@/shared/ui/i18n';
 import { TabList, TabPanels } from '@/shared/ui/tabs';
 import { settingsNotices, settingsTabs } from '../model/form';
 import type { SettingsTab } from '../model/form';
 import type { SettingsPanelStore } from '../model/settings-panel-store';
+import { settingLabel } from '../model/setting-labels';
 import { AboutProject } from './about-project';
 import { LegacyImportReview } from './legacy-import-review';
 import { PreviewSiteList } from './preview-site-list';
@@ -40,11 +41,20 @@ export function SettingsForm({
   dismiss,
   showLegacyImport,
 }: SettingsFormProps) {
-  const { settings, tab, notice, previewSites } = useStore(store);
+  const { settings, unconfirmed, tab, notice, previewSites } = useStore(store);
   const { message } = useI18n();
   const loading = <p role="status">{message('settingsLoading')}</p>;
+  const unconfirmedKeys = Object.keys(unconfirmed) as SettingKey[];
+  let fields = settings;
+  if (settings && unconfirmedKeys.length) {
+    fields = { ...settings, ...unconfirmed };
+  }
   let status = '';
-  if (notice) {
+  const showUnconfirmed = unconfirmedKeys.length > 0 && (!notice || notice === 'saved');
+  if (showUnconfirmed) {
+    const labels = unconfirmedKeys.map((key) => settingLabel(key, message));
+    status = message('settingsSaveUnconfirmed') + ' — ' + labels.join(', ');
+  } else if (notice) {
     status = message(settingsNotices[notice]);
   }
   let legacyImportReview;
@@ -64,7 +74,7 @@ export function SettingsForm({
       content: (
         <>
           <Suspense fallback={loading}>
-            <SettingsTabFields tab={id} initialSettings={initialSettings} settings={settings} />
+            <SettingsTabFields tab={id} initialSettings={initialSettings} settings={fields} />
           </Suspense>
           {showPreviewSites && (
             <PreviewSiteList

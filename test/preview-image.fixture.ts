@@ -6,7 +6,12 @@ import {
   requestBackgroundPreviewAccess,
   runPreviewTask,
 } from '@/entities/preview-image';
-import { changePreviewSite, readPreviewSites, watchPreviewSites } from '@/entities/preview-site';
+import {
+  changePreviewSite,
+  readPreviewSites,
+  refreshPreviewSites,
+  watchPreviewSites,
+} from '@/entities/preview-site';
 import type { PreviewSites } from '@/entities/preview-site';
 import { defaults } from '@/entities/settings';
 import type { Settings } from '@/entities/settings';
@@ -368,13 +373,27 @@ async function checkSiteUpdates(): Promise<void> {
     'Merge additions and deletions racing the initial read without losing untouched lists',
   );
   onChanged.emit({ language: { newValue: 'en' } });
+  const readsBeforeRefresh = reads.length;
+  const refresh = refreshPreviewSites();
+  const concurrent = refreshPreviewSites();
+  expect(reads.length === readsBeforeRefresh + 1, 'Concurrent saves share a single refresh');
   onChanged.emit({ linkCheckSites: {}, backgroundPreviewSites: { newValue: [origin] } });
-  stop();
-  onChanged.emit({ previewSites: { newValue: [origin] } });
   expect(
     updates.length === 2 && updates[1].link?.size === 0 && updates[1].background?.has(origin),
-    'Publish one patch per relevant event until unsubscribed',
+    'Apply revocations immediately during a refresh',
   );
+  await Promise.all([refresh, concurrent]);
+  const latest = updates.at(-1);
+  expect(
+    latest?.link?.size === 0 && latest.background?.has(origin),
+    'A stale snapshot cannot restore a revoked permission',
+  );
+  const count = updates.length;
+  const cancelled = refreshPreviewSites();
+  stop();
+  onChanged.emit({ previewSites: { newValue: [origin] } });
+  await cancelled;
+  expect(updates.length === count, 'Stop both refreshes and storage events on unsubscribe');
 }
 
 async function checkUnsubscribeDuringSiteUpdate(): Promise<void> {
@@ -986,6 +1005,56 @@ async function checkBlockedLink(): Promise<void> {
   });
 }
 
+async function checkLostSiteReply(): Promise<void> {
+  const site = 'https://lost-reply.example.test';
+  const pattern = site + '/*';
+  const { sendMessage } = chrome.runtime;
+  const { remove } = chrome.permissions;
+  const forget = () => changePreviewSite({ action: 'forget', purpose: 'all', site });
+  let writes = 0;
+  let deliver = true;
+  Object.assign(chrome.runtime, {
+    async sendMessage(message: { type: string }) {
+      if (message.type !== 'change-preview-site') {
+        return sendMessage(message);
+      }
+      writes++;
+      if (deliver) {
+        await sendMessage(message);
+      }
+      return { invalid: true };
+    },
+  });
+  try {
+    const saved = await changePreviewSite({ action: 'allow', purpose: 'link', site: site + '/' });
+    expect(saved === 'saved' && writes === 1, 'Confirm the canonical origin without retrying');
+    await changePreviewSite({ action: 'allow', purpose: 'headers', site });
+    deliver = false;
+    const partial = await changePreviewSite({ action: 'set-link-mode', mode: 'auto', site });
+    expect(partial === 'unconfirmed', 'Auto also requires the header permission to be cleared');
+    deliver = true;
+    await forget();
+    chromePreviewGrants.add(pattern);
+    deliver = false;
+    const missed = await forget();
+    expect(missed === 'unconfirmed', 'Empty lists cannot confirm removal of a Chrome grant');
+    deliver = true;
+    await changePreviewSite({ action: 'allow', purpose: 'image', site });
+    chrome.permissions.remove = async (permission) => {
+      await remove(permission);
+      throw new Error('Lost permission removal reply');
+    };
+    const removed = await forget();
+    expect(removed === 'saved', 'Finish clearing the lists once Chrome confirms revocation');
+    const images = await readPreviewSites('image');
+    expect(!images.has(site) && !chromePreviewGrants.has(pattern), 'Clear both forms of access');
+  } finally {
+    chrome.runtime.sendMessage = sendMessage;
+    chrome.permissions.remove = remove;
+    await forget();
+  }
+}
+
 async function checkAccessRecovery(): Promise<void> {
   const site = 'https://recovery.example.test';
   const pattern = site + '/*';
@@ -1020,6 +1089,8 @@ async function checkAccessRecovery(): Promise<void> {
     const confirmed = await request();
     expect(confirmed === true, 'Confirm a successful write after a lost reply');
     expect(chromePreviewGrants.has(pattern), 'Keep the confirmed grant');
+    const saved = await changePreviewSite({ action: 'allow', purpose: 'link', site });
+    expect(saved === 'saved', 'Confirm committed site changes after a storage error');
     local.set = set;
     await forget();
 
@@ -1441,6 +1512,15 @@ async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> 
   await withChat({ fetch: servePreview }, async ({ root, rows }) => {
     root.append(scroll, saved.row, ordinary.row);
     window.scrollTo(0, 0);
+    const savedSite = new URL(savedUrl).origin;
+    await changePreviewSite({ action: 'allow', purpose: 'image', site: savedSite });
+    const { local } = chrome.storage;
+    const { get } = local;
+    const { sendMessage } = chrome.runtime;
+    local.get = async () => {
+      local.get = get;
+      throw new Error('Lost initial preview site snapshot');
+    };
     let savedSites: ReadonlySet<string> = new Set();
     const unwatch = watchPreviewSites((patch) => {
       savedSites = patch.image ?? savedSites;
@@ -1503,15 +1583,29 @@ async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> 
         remember?.textContent === 'Always show images from i.giphy.com',
         'Disclose the real image host',
       );
+      // The site is already saved. The worker has no change to publish through onChanged.
+      let updates = 0;
+      Object.assign(chrome.runtime, {
+        async sendMessage(message: { type: string }) {
+          if (message.type !== 'change-preview-site') {
+            return sendMessage(message);
+          }
+          updates++;
+          await sendMessage(message);
+          throw new Error('Lost reply after remembering an existing site');
+        },
+      });
       remember.focus({ preventScroll: true });
       result.dataset.previewConsent = 'banner-remember';
       await waitFor(
         () => image(saved.row)?.naturalWidth === 4,
-        'Load the selected preview after saving',
+        'Load the selected preview after confirming a saved site without a storage event',
       );
+      chrome.runtime.sendMessage = sendMessage;
+      expect(updates === 1, 'Recover the saved site without repeating the write');
       expect(
-        savedSites.has('https://i.giphy.com') && !savedSites.has('https://giphy.com'),
-        'Save the resolved image origin',
+        savedSites.has(savedSite) && !savedSites.has('https://giphy.com'),
+        'Restore the resolved image origin for later messages',
       );
       root.append(nextSaved.row);
       rows.enqueue(nextSaved.row);
@@ -1544,6 +1638,8 @@ async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> 
         'Leave only previews after authorization',
       );
     } finally {
+      local.get = get;
+      chrome.runtime.sendMessage = sendMessage;
       unwatch();
     }
   });
@@ -1855,6 +1951,7 @@ async function exercisePreviews(): Promise<void> {
   await checkBlockedLink();
   await checkExtensionlessLinks(jpeg);
   await checkAccessRecovery();
+  await checkLostSiteReply();
   await checkBackgroundAccess(jpeg);
   await checkPreviewMenu();
   await checkInlineActions(webp);

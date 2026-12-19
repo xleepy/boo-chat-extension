@@ -13,6 +13,11 @@ import { I18nProvider } from '@/shared/ui/i18n';
 
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
+interface PendingWrite {
+  value: Settings[SettingKey];
+  confirmed: boolean;
+}
+
 interface PanelOptions {
   locale?: LocaleStore;
   signal?: AbortSignal;
@@ -85,7 +90,7 @@ export function mountSettingsPanel(
   }
   let noticeTimeout = 0;
   let writeId = 0;
-  const controlWrites = new WeakMap<Control, number>();
+  const pendingWrites = new Map<SettingKey, PendingWrite>();
 
   function selectTab(selected: SettingsTab): void {
     flushSync(() => store.setState({ tab: selected }));
@@ -95,7 +100,7 @@ export function mountSettingsPanel(
     }
   }
 
-  function showStatus(operation: number, next: SettingsNotice): void {
+  function showStatus(operation: number, next?: SettingsNotice): void {
     if (signal?.aborted || operation !== writeId) {
       return;
     }
@@ -109,7 +114,7 @@ export function mountSettingsPanel(
   }
 
   async function onChange(event: Event): Promise<void> {
-    const { settings } = store.getState();
+    const { settings, unconfirmed } = store.getState();
     if (!event.isTrusted || !settings || signal?.aborted) {
       return;
     }
@@ -127,12 +132,12 @@ export function mountSettingsPanel(
 
     const key = control.name as SettingKey;
     const operation = ++writeId;
-    controlWrites.set(control, operation);
     const input = readControl(control);
     const patch = normalizeSettings({ [key]: input });
     const value = patch[key];
     if (value === undefined) {
-      writeControl(control, settings[key]);
+      pendingWrites.delete(key);
+      writeControl(control, unconfirmed[key] ?? settings[key]);
       showStatus(operation, 'invalid');
       return;
     }
@@ -140,35 +145,46 @@ export function mountSettingsPanel(
       writeControl(control, value);
     }
 
-    try {
-      await saveSettings(patch);
-      showStatus(operation, 'saved');
-    } catch {
-      if (signal?.aborted) {
-        return;
-      }
-      const currentWrite = controlWrites.get(control) === operation;
-      if (currentWrite && readControl(control) === value) {
-        writeControl(control, store.getState().settings?.[key] ?? settings[key]);
+    const write = { value, confirmed: false };
+    pendingWrites.set(key, write);
+    const result = await saveSettings(patch).catch(() => 'saveFailed' as const);
+    if (signal?.aborted || pendingWrites.get(key) !== write) {
+      return;
+    }
+    pendingWrites.delete(key);
+    const current = store.getState();
+    if (result === 'saveFailed') {
+      if (readControl(control) === value) {
+        writeControl(control, current.unconfirmed[key] ?? current.settings?.[key] ?? settings[key]);
       }
       showStatus(operation, 'saveFailed');
+      return;
     }
+    if (write.confirmed) {
+      showStatus(operation, 'saved');
+      return;
+    }
+    if (result === 'unconfirmed' && readControl(control) === value) {
+      store.setState({ unconfirmed: { ...current.unconfirmed, ...patch } });
+      showStatus(operation);
+      return;
+    }
+    // Saving the previous value again can succeed without a storage event.
+    if (result === 'saved' && Object.hasOwn(current.unconfirmed, key)) {
+      current.applySavedSettings(patch);
+    }
+    showStatus(operation, result);
   }
 
   async function saveSite(change: PreviewSiteChange): Promise<boolean> {
     const operation = ++writeId;
-    try {
-      await changePreviewSite(change);
-      showStatus(operation, 'saved');
-      return true;
-    } catch {
-      if (change.action === 'forget') {
-        showStatus(operation, 'forgetFailed');
-      } else {
-        showStatus(operation, 'saveFailed');
-      }
+    const result = await changePreviewSite(change).catch(() => 'saveFailed' as const);
+    if (result !== 'saved' && change.action === 'forget') {
+      showStatus(operation, 'forgetFailed');
       return false;
     }
+    showStatus(operation, result);
+    return result === 'saved';
   }
 
   async function allowHeaderSite(input: string): Promise<boolean> {
@@ -217,10 +233,17 @@ export function mountSettingsPanel(
     nextFocusTarget?.focus();
   }
 
+  const { applySavedSettings, loadSettings } = store.getState();
   const { initial, stop } = watchSettings((patch) => {
-    store.setState(({ settings }) => ({ settings: { ...(settings ?? defaults), ...patch } }));
+    // A storage event can arrive before the worker reply or its readback.
+    for (const [key, write] of pendingWrites) {
+      if (Object.hasOwn(patch, key)) {
+        write.confirmed = patch[key] === write.value;
+      }
+    }
+    applySavedSettings(patch);
   });
-  const initialSettings = store.getState().loadSettings(initial);
+  const initialSettings = loadSettings(initial);
   const unwatchSites = watchPreviewSites(updatePreviewSites);
   container.addEventListener('change', onChange, { signal });
   signal?.addEventListener(

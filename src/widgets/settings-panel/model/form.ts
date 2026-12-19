@@ -15,6 +15,7 @@ export const settingsNotices = {
   saved: 'settingsSaved',
   invalid: 'settingsInvalidValue',
   saveFailed: 'settingsSaveFailed',
+  unconfirmed: 'settingsSaveUnconfirmed',
   forgetFailed: 'settingsForgetFailed',
   unavailable: 'settingsUnavailable',
 } as const;

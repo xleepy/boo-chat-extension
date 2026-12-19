@@ -317,6 +317,9 @@
   "settingsInvalidValue": {
     "message": "Праверце значэнне"
   },
+  "settingsSaveUnconfirmed": {
+    "message": "Не ўдалося пацвердзіць захаванне"
+  },
   "settingsSaveFailed": {
     "message": "Не ўдалося захаваць"
   },

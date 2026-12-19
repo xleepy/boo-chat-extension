@@ -8,7 +8,7 @@ import {
   requestBackgroundPreviewAccess,
   runPreviewTask,
 } from '@/entities/preview-image';
-import { changePreviewSite } from '@/entities/preview-site';
+import { changePreviewSite, refreshPreviewSites } from '@/entities/preview-site';
 import type { PreviewSitePurpose } from '@/entities/preview-site';
 import { LinkPreviewView } from '../ui/link-preview-view';
 import type { PreviewAction, PreviewPhase } from '../ui/link-preview-view';
@@ -386,16 +386,16 @@ class LinkPreview {
   private async remember(): Promise<void> {
     this.saving = 'pending';
     this.sync();
-    try {
-      await changePreviewSite({
-        action: 'allow',
-        purpose: this.purpose,
-        site: this.requestUrl.origin,
-      });
-    } catch {
-      if (this.saving === 'pending') {
-        this.saving = 'unconfirmed';
-      }
+    const result = await changePreviewSite({
+      action: 'allow',
+      purpose: this.purpose,
+      site: this.requestUrl.origin,
+    }).catch(() => 'unconfirmed');
+    if (result === 'saved' && this.saving === 'pending') {
+      await refreshPreviewSites();
+    }
+    if (this.saving === 'pending') {
+      this.saving = 'unconfirmed';
     }
     this.sync();
   }

@@ -320,6 +320,9 @@
   "settingsInvalidValue": {
     "message": "Проверь значение"
   },
+  "settingsSaveUnconfirmed": {
+    "message": "Не удалось подтвердить сохранение"
+  },
   "settingsSaveFailed": {
     "message": "Не удалось сохранить"
   },
