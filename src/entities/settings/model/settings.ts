@@ -151,11 +151,16 @@ export function watchSettings(onChange: (settings: Partial<Settings>) => void): 
         .filter((key) => key in changes)
         .map((key) => [key, changes[key].newValue ?? defaults[key]]),
     );
-    if (!Object.keys(patch).length) return;
+    if (!Object.keys(patch).length) {
+      return;
+    }
 
     const settings = normalizeSettings(patch);
-    if (initialChanges) Object.assign(initialChanges, settings);
-    else onChange(settings);
+    if (initialChanges) {
+      Object.assign(initialChanges, settings);
+    } else {
+      onChange(settings);
+    }
   };
   chrome.storage.local.onChanged.addListener(listener);
   const stop = () => chrome.storage.local.onChanged.removeListener(listener);
@@ -175,5 +180,7 @@ export function watchSettings(onChange: (settings: Partial<Settings>) => void): 
 
 export async function saveSettings(settings: Partial<Settings>): Promise<void> {
   const reply: unknown = await chrome.runtime.sendMessage({ type: 'save-settings', settings });
-  if (!isRecord(reply) || reply.ok !== true) throw new Error('Save failed');
+  if (!isRecord(reply) || reply.ok !== true) {
+    throw new Error('Save failed');
+  }
 }

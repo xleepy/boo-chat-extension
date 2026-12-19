@@ -18,22 +18,31 @@ const SLATE_TEXT = '[data-slate-string], [data-slate-zero-width]';
 type Caret = Range | { start: number; end: number };
 
 function contentCaret(editor: HTMLElement, selection: Selection): Range | undefined {
-  if (!selection.rangeCount) return;
+  if (!selection.rangeCount) {
+    return;
+  }
   const range = selection.getRangeAt(0);
-  if (editor.contains(range.commonAncestorContainer)) return range;
+  if (editor.contains(range.commonAncestorContainer)) {
+    return range;
+  }
 }
 
 function readCaret(editor: HTMLElement): Caret | undefined {
-  if (editor instanceof HTMLTextAreaElement)
+  if (editor instanceof HTMLTextAreaElement) {
     return { start: editor.selectionStart, end: editor.selectionEnd };
+  }
   const selection = getSelection();
-  if (selection) return contentCaret(editor, selection)?.cloneRange();
+  if (selection) {
+    return contentCaret(editor, selection)?.cloneRange();
+  }
 }
 
 function restoreCaret(editor: HTMLElement, caret: Caret): void {
   editor.focus({ preventScroll: true });
   if (caret instanceof Range) {
-    if (!editor.contains(caret.commonAncestorContainer)) return;
+    if (!editor.contains(caret.commonAncestorContainer)) {
+      return;
+    }
     const selection = getSelection();
     selection?.removeAllRanges();
     selection?.addRange(caret);
@@ -43,13 +52,17 @@ function restoreCaret(editor: HTMLElement, caret: Caret): void {
 }
 
 function canEdit(editor: HTMLElement): boolean {
-  if (editor instanceof HTMLTextAreaElement) return !editor.disabled && !editor.readOnly;
+  if (editor instanceof HTMLTextAreaElement) {
+    return !editor.disabled && !editor.readOnly;
+  }
   return editor.isContentEditable;
 }
 
 function textBeforeCaret(editor: HTMLElement): string {
   if (editor instanceof HTMLTextAreaElement) {
-    if (editor.selectionStart !== editor.selectionEnd) return '';
+    if (editor.selectionStart !== editor.selectionEnd) {
+      return '';
+    }
     return editor.value.slice(0, editor.selectionStart);
   }
   const selection = getSelection();
@@ -129,15 +142,21 @@ function emoteText(code: string, prefix: string): string {
 }
 
 function insertEmoteCode(editor: HTMLElement, code: string, replaceLength: number): boolean {
-  if (!canEdit(editor)) return false;
+  if (!canEdit(editor)) {
+    return false;
+  }
 
   editor.focus({ preventScroll: true });
   if (editor instanceof HTMLTextAreaElement) {
     const start = editor.selectionStart - replaceLength;
-    if (start < 0) return false;
+    if (start < 0) {
+      return false;
+    }
     const text = emoteText(code, editor.value.slice(0, start));
     editor.setSelectionRange(start, editor.selectionEnd);
-    if (document.execCommand('insertText', false, text)) return true;
+    if (document.execCommand('insertText', false, text)) {
+      return true;
+    }
     editor.setRangeText(text, editor.selectionStart, editor.selectionEnd, 'end');
     editor.dispatchEvent(
       new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }),
@@ -146,7 +165,9 @@ function insertEmoteCode(editor: HTMLElement, code: string, replaceLength: numbe
   }
 
   const selection = getSelection();
-  if (!selection) return false;
+  if (!selection) {
+    return false;
+  }
   const slate = editor.hasAttribute('data-slate-editor');
   const current = contentCaret(editor, selection);
   if (replaceLength) {
@@ -268,7 +289,9 @@ export class EmoteComposer {
   private connectRoot(root: HTMLElement | undefined): void {
     this.rootEvents?.abort();
     this.root = root;
-    if (!root) return;
+    if (!root) {
+      return;
+    }
 
     this.rootEvents = new AbortController();
     const { signal } = this.rootEvents;
@@ -315,9 +338,15 @@ export class EmoteComposer {
     emote: EmoteSelection,
     { replaceLength = 0, caret, recordHistory }: InsertionOptions,
   ): boolean {
-    if (!this.editor?.isConnected) return false;
-    if (caret) restoreCaret(this.editor, caret);
-    if (!insertEmoteCode(this.editor, emote.code, replaceLength)) return false;
+    if (!this.editor?.isConnected) {
+      return false;
+    }
+    if (caret) {
+      restoreCaret(this.editor, caret);
+    }
+    if (!insertEmoteCode(this.editor, emote.code, replaceLength)) {
+      return false;
+    }
     this.suggestions?.dismiss();
     if (!emote.provider) {
       return true;
@@ -343,7 +372,9 @@ export class EmoteComposer {
     const external = event.target.closest<HTMLImageElement>('img.tcl-emote-image[data-tcl-code]');
     const code =
       external?.dataset.tclCode ?? event.target.closest<HTMLImageElement>(NATIVE_EMOTE)?.alt;
-    if (!code) return;
+    if (!code) {
+      return;
+    }
     let selection: EmoteSelection = { code };
     if (external) {
       const emote = this.options.emotes.current.catalog.byCode.get(code);

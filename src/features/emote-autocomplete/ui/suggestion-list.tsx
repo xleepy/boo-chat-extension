@@ -19,7 +19,9 @@ export function SuggestionListView({
 }) {
   const shown = useStore(store, (state) => state.shown);
   const { message } = useI18n();
-  if (!shown) return null;
+  if (!shown) {
+    return null;
+  }
   const { items, selected, animated } = shown;
 
   return (

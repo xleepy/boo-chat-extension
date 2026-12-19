@@ -34,21 +34,29 @@ const snapshotFields = {
 function emoteList(values: unknown[], fields: EmoteFields): TwitchEmote[] {
   const emotes = new Map<string, TwitchEmote>();
   for (const value of values) {
-    if (!value || typeof value !== 'object') continue;
+    if (!value || typeof value !== 'object') {
+      continue;
+    }
     const item = value as Record<string, unknown>;
     const { id } = item;
     const code = item[fields.code];
     const lock = item[fields.lock];
-    if (typeof id !== 'string' || !/^(?:\d{1,20}|emotesv2_[a-z0-9_]{1,80})$/i.test(id)) continue;
+    if (typeof id !== 'string' || !/^(?:\d{1,20}|emotesv2_[a-z0-9_]{1,80})$/i.test(id)) {
+      continue;
+    }
     // eslint-disable-next-line no-control-regex -- Reject control characters in Twitch emote codes.
-    if (typeof code !== 'string' || !/^[^\s\u0000-\u001f\u007f]{1,64}$/u.test(code)) continue;
+    if (typeof code !== 'string' || !/^[^\s\u0000-\u001f\u007f]{1,64}$/u.test(code)) {
+      continue;
+    }
     let locked: boolean;
     if (typeof lock === 'boolean') {
       locked = lock;
     } else {
       locked = fields.lockedByDefault ?? false;
     }
-    if (!emotes.has(code)) emotes.set(code, { id, code, locked });
+    if (!emotes.has(code)) {
+      emotes.set(code, { id, code, locked });
+    }
   }
   return [...emotes.values()];
 }
@@ -60,8 +68,12 @@ function readPickerSets(picker: Element): TwitchEmoteSets | undefined {
     if (sets) {
       // The parent may still be filling the account's emote sets.
       const data = props.emoteSetsData as { loading?: unknown } | undefined;
-      if (data?.loading === true) return;
-      if (data) break;
+      if (data?.loading === true) {
+        return;
+      }
+      if (data) {
+        break;
+      }
       continue;
     }
 
@@ -70,8 +82,9 @@ function readPickerSets(picker: Element): TwitchEmoteSets | undefined {
       !Array.isArray(frequentlyUsedEmotes) ||
       !Array.isArray(globalEmotes) ||
       !Array.isArray(sortedChannelEmotes)
-    )
+    ) {
       continue;
+    }
     if (login) {
       if (typeof channelLogin !== 'string' || channelLogin.toLowerCase() !== login) {
         return;
@@ -85,7 +98,9 @@ function readPickerSets(picker: Element): TwitchEmoteSets | undefined {
     }
     sets = { recent: frequentlyUsedEmotes, global: globals, channel: sortedChannelEmotes };
   }
-  if (!sets) return;
+  if (!sets) {
+    return;
+  }
   return {
     recent: emoteList(sets.recent, pickerFields),
     global: emoteList(sets.global, pickerFields),
@@ -96,17 +111,25 @@ function readPickerSets(picker: Element): TwitchEmoteSets | undefined {
 export function installTwitchEmoteReader(): void {
   document.addEventListener(REQUEST, (event) => {
     const picker = event.target;
-    if (!(picker instanceof Element) || !picker.matches(TWITCH_PICKER)) return;
+    if (!(picker instanceof Element) || !picker.matches(TWITCH_PICKER)) {
+      return;
+    }
     const sets = readPickerSets(picker);
-    if (sets) picker.dispatchEvent(new CustomEvent(RESPONSE, { detail: sets }));
+    if (sets) {
+      picker.dispatchEvent(new CustomEvent(RESPONSE, { detail: sets }));
+    }
   });
 }
 
 export function requestTwitchEmoteSets(picker: Element): TwitchEmoteSets | undefined {
   return requestPageData(picker, { request: REQUEST, response: RESPONSE }, (value) => {
-    if (!isRecord(value)) return;
+    if (!isRecord(value)) {
+      return;
+    }
     const { recent, global, channel } = value;
-    if (!Array.isArray(recent) || !Array.isArray(global) || !Array.isArray(channel)) return;
+    if (!Array.isArray(recent) || !Array.isArray(global) || !Array.isArray(channel)) {
+      return;
+    }
     return {
       recent: emoteList(recent, snapshotFields),
       global: emoteList(global, snapshotFields),

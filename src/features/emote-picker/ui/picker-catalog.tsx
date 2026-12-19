@@ -113,7 +113,9 @@ function CatalogPages({
   observePageEnds: () => (() => void) | undefined;
 }) {
   useLayoutEffect(() => {
-    if (pages.some((page) => page.nextOffset !== undefined)) return observePageEnds();
+    if (pages.some((page) => page.nextOffset !== undefined)) {
+      return observePageEnds();
+    }
   }, [pages, observePageEnds]);
 
   return pages.map((page) => (
@@ -176,7 +178,9 @@ export function PickerCatalog({
   const pages = catalogPages(groups, needle, limits);
   if (!pages.length && !loading && !failed) {
     let label = message('emoteUnavailable');
-    if (needle) label = message('emoteNoMatches');
+    if (needle) {
+      label = message('emoteNoMatches');
+    }
     return (
       <p className="empty" role="status">
         {label}

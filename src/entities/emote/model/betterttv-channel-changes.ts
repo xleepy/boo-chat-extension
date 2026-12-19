@@ -18,13 +18,19 @@ function applyChange(emotes: Map<string, Emote>, change: BetterTTVEmoteChange): 
     emotes.delete(change.id);
   } else {
     const previous = emotes.get(change.id);
-    if (previous) emotes.set(change.id, { ...previous, code: change.code });
+    if (previous) {
+      emotes.set(change.id, { ...previous, code: change.code });
+    }
   }
 }
 
 function includesChange(emote: Emote | undefined, change: BetterTTVEmoteChange): boolean {
-  if (change.kind === 'remove') return emote === undefined;
-  if (change.kind === 'add') return emote?.code === change.emote.code;
+  if (change.kind === 'remove') {
+    return emote === undefined;
+  }
+  if (change.kind === 'add') {
+    return emote?.code === change.emote.code;
+  }
   return emote?.code === change.code;
 }
 
@@ -45,7 +51,9 @@ export class BetterTTVChannelChanges {
   }
 
   reconcile(emotes: Emote[]): Emote[] {
-    if (!this.pending.size) return emotes;
+    if (!this.pending.size) {
+      return emotes;
+    }
 
     const next = indexEmotes(emotes);
     const now = Date.now();

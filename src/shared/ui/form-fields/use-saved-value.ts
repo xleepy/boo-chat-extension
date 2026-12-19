@@ -8,7 +8,9 @@ export function useSavedValue<T extends HTMLInputElement | HTMLSelectElement | H
   const ref = useRef<T>(null);
   useLayoutEffect(() => {
     const control = ref.current;
-    if (control && control.value !== value) control.value = value;
+    if (control && control.value !== value) {
+      control.value = value;
+    }
   }, [value]);
   return ref;
 }

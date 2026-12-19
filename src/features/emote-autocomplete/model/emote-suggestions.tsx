@@ -118,7 +118,9 @@ export class EmoteSuggestions {
     document.addEventListener(
       'selectionchange',
       () => {
-        if (editor === document.activeElement) this.scheduleRefresh();
+        if (editor === document.activeElement) {
+          this.scheduleRefresh();
+        }
       },
       { signal },
     );
@@ -231,7 +233,9 @@ export class EmoteSuggestions {
   }
 
   private scheduleRefresh(): void {
-    if (this.frame) return;
+    if (this.frame) {
+      return;
+    }
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
       this.refresh();
@@ -304,7 +308,9 @@ export class EmoteSuggestions {
     // Twitch's editor must reference an option that already exists.
     flushSync(() => {
       this.store.setState({ shown });
-      if (this.listRoot) return;
+      if (this.listRoot) {
+        return;
+      }
       this.listRoot = createRoot(this.dock);
       this.listRoot.render(
         <I18nProvider store={this.options.locale} languageRoot={this.dock}>
@@ -324,9 +330,13 @@ export class EmoteSuggestions {
       this.previousAria.controls = controls;
       editor.setAttribute('aria-controls', LIST_ID);
     }
-    if (!active?.startsWith(OPTION_ID_PREFIX)) this.previousAria.active = active;
+    if (!active?.startsWith(OPTION_ID_PREFIX)) {
+      this.previousAria.active = active;
+    }
     const expected = OPTION_ID_PREFIX + selected;
-    if (active !== expected) editor.setAttribute('aria-activedescendant', expected);
+    if (active !== expected) {
+      editor.setAttribute('aria-activedescendant', expected);
+    }
   }
 
   private hideList(): void {

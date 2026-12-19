@@ -89,7 +89,9 @@ function refreshSevenTV(refreshAfter: number): Promise<{ ok: boolean; value?: Em
 }
 
 function expect(condition: unknown, message: string): asserts condition {
-  if (!condition) throw new Error(message);
+  if (!condition) {
+    throw new Error(message);
+  }
 }
 
 async function waitFor<Value>(read: () => Value | undefined, message: string): Promise<Value> {
@@ -152,7 +154,9 @@ async function exercise(): Promise<void> {
         });
       }
       if (pathname.endsWith('/global')) {
-        if (hostname === 'api.7tv.app') return response({ emotes: [] });
+        if (hostname === 'api.7tv.app') {
+          return response({ emotes: [] });
+        }
         return response([]);
       }
       expect(pathname.endsWith(`/users/twitch/${channelId}`), 'Unexpected emote API request');
@@ -181,8 +185,9 @@ async function exercise(): Promise<void> {
         sendMessage(request: unknown): Promise<unknown> {
           return new Promise((resolve, reject) => {
             const sender = { id: extensionId, origin: 'https://www.twitch.tv' };
-            if (!onMessage?.(request, sender, resolve))
+            if (!onMessage?.(request, sender, resolve)) {
               reject(new Error('Worker rejected request'));
+            }
           });
         },
       },
@@ -337,7 +342,9 @@ async function exercise(): Promise<void> {
     const switched = await waitFor(() => sevenTVRequests[3], '7TV should read the new active set');
     switched.respond(sevenTVSet(secondSet, 'SwitchedSeven'));
     const newSubscription = await waitFor(() => {
-      if (sevenTV.closed) return latestSocket('events.7tv.io');
+      if (sevenTV.closed) {
+        return latestSocket('events.7tv.io');
+      }
     }, '7TV should replace the old subscription');
     newSubscription.receive({ op: 1, d: {} });
     expect(

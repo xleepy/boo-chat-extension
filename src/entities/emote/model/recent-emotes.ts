@@ -23,7 +23,9 @@ export function parseRecentSelection(raw: unknown): EmoteIdentity | undefined {
     return;
   }
   const entry = parseEntry(raw.provider, raw);
-  if (entry) return { provider: raw.provider, ...entry };
+  if (entry) {
+    return { provider: raw.provider, ...entry };
+  }
 }
 
 function sameEntry(first: RecentEmote, second: RecentEmote): boolean {
@@ -32,17 +34,25 @@ function sameEntry(first: RecentEmote, second: RecentEmote): boolean {
 
 function parseList(provider: EmoteProvider, raw: unknown): RecentEmote[] {
   const list: RecentEmote[] = [];
-  if (!Array.isArray(raw)) return list;
+  if (!Array.isArray(raw)) {
+    return list;
+  }
   for (const value of raw) {
     const entry = parseEntry(provider, value);
-    if (entry && !list.some((previous) => sameEntry(previous, entry))) list.push(entry);
-    if (list.length === LIMIT) break;
+    if (entry && !list.some((previous) => sameEntry(previous, entry))) {
+      list.push(entry);
+    }
+    if (list.length === LIMIT) {
+      break;
+    }
   }
   return list;
 }
 
 function parseHistory(raw: unknown): RecentEmotes {
-  if (!isRecord(raw)) return emptyRecentEmotes;
+  if (!isRecord(raw)) {
+    return emptyRecentEmotes;
+  }
   return mapEmoteProviders((provider) => parseList(provider, raw[provider]));
 }
 
@@ -89,7 +99,9 @@ export async function saveRecentEmote({ provider, id, code }: EmoteIdentity): Pr
   const history = parseHistory(stored[STORAGE_KEY]);
   const entry = { id, code };
   const list = history[provider];
-  if (list[0] && sameEntry(list[0], entry)) return;
+  if (list[0] && sameEntry(list[0], entry)) {
+    return;
+  }
   const next = [entry, ...list.filter((previous) => !sameEntry(previous, entry))].slice(0, LIMIT);
   await chrome.storage.local.set({ [STORAGE_KEY]: { ...history, [provider]: next } });
 }
@@ -101,13 +113,17 @@ export async function recordRecentEmote({ provider, id, code }: EmoteIdentity): 
 export function watchRecentEmotes(onChange: (history: RecentEmotes) => void): void {
   let changed = false;
   chrome.storage.local.onChanged.addListener((changes) => {
-    if (!(STORAGE_KEY in changes)) return;
+    if (!(STORAGE_KEY in changes)) {
+      return;
+    }
     changed = true;
     onChange(parseHistory(changes[STORAGE_KEY].newValue));
   });
   void chrome.storage.local.get(STORAGE_KEY).then(
     (stored) => {
-      if (!changed) onChange(parseHistory(stored[STORAGE_KEY]));
+      if (!changed) {
+        onChange(parseHistory(stored[STORAGE_KEY]));
+      }
     },
     () => {},
   );

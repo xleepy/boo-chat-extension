@@ -35,7 +35,9 @@ const catalogs: Record<InterfaceLanguage, Record<MessageKey, CatalogMessage>> = 
 
 function getBrowserLanguage(): InterfaceLanguage {
   // Chrome offers Belarusian as a preferred language for sites.
-  if (/^be(?:-|$)/i.test(navigator.language)) return 'be';
+  if (/^be(?:-|$)/i.test(navigator.language)) {
+    return 'be';
+  }
 
   const chromeLanguage = chrome.i18n.getMessage('interfaceLanguage');
   if (!Object.hasOwn(catalogs, chromeLanguage)) {
@@ -48,7 +50,9 @@ function format(
   { message: text, placeholders }: CatalogMessage,
   substitutions?: string | string[],
 ): string {
-  if (!placeholders) return text;
+  if (!placeholders) {
+    return text;
+  }
 
   let values = substitutions;
   if (typeof values === 'string') {
@@ -78,7 +82,9 @@ export function createLocaleStore(preference: LanguagePreference = 'auto') {
     setLanguage(preference) {
       const locale = getLocale(preference);
       set((state) => {
-        if (locale.language === state.locale.language) return state;
+        if (locale.language === state.locale.language) {
+          return state;
+        }
         return { locale };
       });
     },

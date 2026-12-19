@@ -7,7 +7,9 @@ const compiler = {
   name: 'react-compiler',
   setup(build) {
     build.onLoad({ filter: /\.tsx?$/ }, async ({ path }) => {
-      if (path.split(sep).includes('node_modules')) return;
+      if (path.split(sep).includes('node_modules')) {
+        return;
+      }
 
       const tsx = path.endsWith('.tsx');
       const source = await readFile(path, 'utf8');

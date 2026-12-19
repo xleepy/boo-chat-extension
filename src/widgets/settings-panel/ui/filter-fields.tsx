@@ -19,7 +19,9 @@ function FilterHelp() {
         .split(/(\{\w+\})/g)
         .map((part, index) => {
           const example = examples.get(part);
-          if (example === undefined) return part;
+          if (example === undefined) {
+            return part;
+          }
           return <code key={index}>{example}</code>;
         })}
     </p>

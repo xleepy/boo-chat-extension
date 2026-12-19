@@ -19,7 +19,9 @@ export class ChannelPointCollector {
   }
 
   discover(node: HTMLElement): void {
-    if (this.summary?.isConnected) return;
+    if (this.summary?.isConnected) {
+      return;
+    }
 
     if (node.matches(POINTS_SUMMARY)) {
       this.observe(node);
@@ -32,10 +34,14 @@ export class ChannelPointCollector {
   }
 
   private observe(summary: HTMLElement | undefined): void {
-    if (this.summary === summary) return;
+    if (this.summary === summary) {
+      return;
+    }
     this.observer.disconnect();
     this.summary = summary;
-    if (!summary) return;
+    if (!summary) {
+      return;
+    }
 
     this.observer.observe(summary, {
       childList: true,
@@ -47,7 +53,9 @@ export class ChannelPointCollector {
   }
 
   private claim(): void {
-    if (!this.summary?.isConnected) return;
+    if (!this.summary?.isConnected) {
+      return;
+    }
 
     for (const button of this.summary.querySelectorAll<HTMLButtonElement>(BONUS_BUTTON)) {
       if (this.clicked.has(button)) {

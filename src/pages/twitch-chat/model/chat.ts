@@ -31,15 +31,22 @@ class Chat {
   private settings = defaults;
   private readonly locale = createLocaleStore(defaults.language);
   private readonly catalog = new EmoteCatalogLoader(({ catalogChanged, channelChanged }) => {
-    if (catalogChanged) this.composer.refresh();
-    else this.composer.refreshCatalog();
-    if (catalogChanged || channelChanged) this.rows.invalidate();
+    if (catalogChanged) {
+      this.composer.refresh();
+    } else {
+      this.composer.refreshCatalog();
+    }
+    if (catalogChanged || channelChanged) {
+      this.rows.invalidate();
+    }
   });
   private readonly composer: EmoteComposer;
   private readonly points = new ChannelPointCollector();
   private readonly rows: ChatRows;
   private readonly hostObserver = new MutationObserver((records) => {
-    if (this.root?.isConnected) return;
+    if (this.root?.isConnected) {
+      return;
+    }
     if (this.root) {
       this.syncRoot();
       return;
@@ -76,7 +83,9 @@ class Chat {
     window.navigation?.addEventListener('currententrychange', () => this.syncRoot());
     window.addEventListener('popstate', () => this.syncRoot());
     window.addEventListener('languagechange', () => {
-      if (this.settings.language === 'auto') this.locale.getState().setLanguage('auto');
+      if (this.settings.language === 'auto') {
+        this.locale.getState().setLanguage('auto');
+      }
     });
 
     if (window === window.top) {
@@ -136,14 +145,20 @@ class Chat {
 
   private updateSettings(patch: Partial<Settings>): void {
     this.settings = { ...this.settings, ...patch };
-    if (patch.language !== undefined) this.locale.getState().setLanguage(patch.language);
+    if (patch.language !== undefined) {
+      this.locale.getState().setLanguage(patch.language);
+    }
     applyAppearance(this.settings);
     this.rows.updateSettings(patch);
-    if ('autoClaimBonus' in patch) this.points.mount(this.root, this.settings.autoClaimBonus);
+    if ('autoClaimBonus' in patch) {
+      this.points.mount(this.root, this.settings.autoClaimBonus);
+    }
 
     const catalogChanged = this.catalog.updateSettings(this.settings);
     const keys = Object.keys(patch) as SettingKey[];
-    if (!catalogChanged && keys.some((key) => emoteSettingKeys.has(key))) this.composer.refresh();
+    if (!catalogChanged && keys.some((key) => emoteSettingKeys.has(key))) {
+      this.composer.refresh();
+    }
   }
 
   private onChatChange(records: MutationRecord[]): void {

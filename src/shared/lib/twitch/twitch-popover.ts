@@ -21,7 +21,9 @@ export function onTwitchPopover(
     const element = [...document.querySelectorAll<HTMLElement>(popup)].find(
       (candidate) => candidate.getClientRects().length,
     );
-    if (!element) return false;
+    if (!element) {
+      return false;
+    }
     onOpen(element, opener);
     return true;
   }
@@ -44,11 +46,15 @@ export function onTwitchPopover(
         return;
       }
       const opener = clicked.closest<HTMLElement>(trigger);
-      if (!opener) return;
+      if (!opener) {
+        return;
+      }
 
       cancel();
       frame = requestAnimationFrame(() => {
-        if (findPopup(opener)) return;
+        if (findPopup(opener)) {
+          return;
+        }
 
         const observer = new MutationObserver((records) => {
           const mightContainPopup = records.some((record) =>

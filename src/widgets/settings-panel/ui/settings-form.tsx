@@ -44,7 +44,9 @@ export function SettingsForm({
   const { message } = useI18n();
   const loading = <p role="status">{message('settingsLoading')}</p>;
   let status = '';
-  if (notice) status = message(settingsNotices[notice]);
+  if (notice) {
+    status = message(settingsNotices[notice]);
+  }
   let legacyImportReview;
   if (showLegacyImport) {
     legacyImportReview = <LegacyImportReview />;

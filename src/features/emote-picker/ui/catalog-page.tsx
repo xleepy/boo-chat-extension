@@ -8,10 +8,15 @@ import { groupTitleKeys } from './group-title-keys';
 import { PickerIcon } from './picker-icons';
 
 function groupTitle(group: PickerGroup, message: Translate): string {
-  if (!group.provider) return message(groupTitleKeys[group.scope]);
+  if (!group.provider) {
+    return message(groupTitleKeys[group.scope]);
+  }
   let scope: string;
-  if (group.scope === 'channel') scope = group.channelLogin ?? message('emoteChannel');
-  else scope = message('emoteGlobal');
+  if (group.scope === 'channel') {
+    scope = group.channelLogin ?? message('emoteChannel');
+  } else {
+    scope = message('emoteGlobal');
+  }
   return `${emoteProviderNames[group.provider]} · ${scope}`;
 }
 
@@ -26,10 +31,14 @@ function EmoteTile({
 }) {
   const { message } = useI18n();
   let label = emote.code;
-  if (emote.locked) label = message('emoteLocked', emote.code);
+  if (emote.locked) {
+    label = message('emoteLocked', emote.code);
+  }
 
   function insert(event: MouseEvent<HTMLButtonElement>): void {
-    if (event.isTrusted) onInsert(emote);
+    if (event.isTrusted) {
+      onInsert(emote);
+    }
   }
 
   return (

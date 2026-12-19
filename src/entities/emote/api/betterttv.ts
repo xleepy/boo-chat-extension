@@ -10,7 +10,9 @@ const API = 'https://api.betterttv.net/3/cached';
 const EVENT_API = 'wss://sockets.betterttv.net/ws';
 
 function normalizeEmote(value: unknown): Emote | undefined {
-  if (!isRecord(value)) return;
+  if (!isRecord(value)) {
+    return;
+  }
 
   const { id, code, imageType, animated, modifier, width, height } = value;
   if (!isBetterTTVId(id) || !isEmoteCode(code)) {
@@ -114,7 +116,9 @@ export function watchBetterTTVChannel(
     },
     onMessage(message) {
       const change = readEmoteChange(message, channel);
-      if (change) onChange(change);
+      if (change) {
+        onChange(change);
+      }
     },
   });
 }

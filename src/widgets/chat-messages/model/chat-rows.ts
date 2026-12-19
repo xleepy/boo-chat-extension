@@ -64,7 +64,9 @@ function messageParts(row: HTMLElement, body: HTMLElement | null): HTMLElement[]
       return false;
     }
     const anchor = part.closest('a');
-    if (anchor && anchor !== part) return false;
+    if (anchor && anchor !== part) {
+      return false;
+    }
     // Mention and badge links are Twitch UI, even when rendered in the message.
     if (part instanceof HTMLAnchorElement) {
       return (
@@ -88,9 +90,12 @@ function originalBodyText(
 ): string {
   const walker = document.createTreeWalker(body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
-      if (!(node instanceof Element)) return NodeFilter.FILTER_ACCEPT;
-      if (node.matches(OWNED + ', ' + NOTICE + ', [role="tooltip"]'))
+      if (!(node instanceof Element)) {
+        return NodeFilter.FILTER_ACCEPT;
+      }
+      if (node.matches(OWNED + ', ' + NOTICE + ', [role="tooltip"]')) {
         return NodeFilter.FILTER_REJECT;
+      }
       if (node instanceof HTMLImageElement || node instanceof HTMLBRElement) {
         return NodeFilter.FILTER_ACCEPT;
       }
@@ -145,7 +150,9 @@ function messageInfo(
 function showLogin(row: HTMLElement, changes: MessageChanges): void {
   const name = row.querySelector<HTMLElement>('.chat-author__display-name');
   const login = row.querySelector<HTMLElement>('.chat-author__intl-login');
-  if (!name || !login?.textContent) return;
+  if (!name || !login?.textContent) {
+    return;
+  }
 
   const replacement = document.createElement('span');
   replacement.className = 'tcl-login';
@@ -240,10 +247,16 @@ export class ChatRows {
     if (patch.showNameColors !== undefined) {
       this.tooltips?.refreshAuthorColor();
     }
-    if (patch.hideRules !== undefined) this.hideRules = readRules(patch.hideRules);
-    if (patch.highlightRules !== undefined) this.highlightRules = readRules(patch.highlightRules);
+    if (patch.hideRules !== undefined) {
+      this.hideRules = readRules(patch.hideRules);
+    }
+    if (patch.highlightRules !== undefined) {
+      this.highlightRules = readRules(patch.highlightRules);
+    }
     const keys = Object.keys(patch) as SettingKey[];
-    if (keys.some((key) => behaviorKeys.has(key))) this.invalidate();
+    if (keys.some((key) => behaviorKeys.has(key))) {
+      this.invalidate();
+    }
   }
 
   enqueue(row: HTMLElement): void {
@@ -274,7 +287,9 @@ export class ChatRows {
   }
 
   invalidate(): void {
-    if (this.root) this.enqueueWithin(this.root);
+    if (this.root) {
+      this.enqueueWithin(this.root);
+    }
   }
 
   updateReplyTooltip(row: HTMLElement, showReplies = this.context().settings.showReplies): void {
@@ -284,7 +299,9 @@ export class ChatRows {
   }
 
   private requestFrame(): void {
-    if (!this.frame && this.queue.size) this.frame = requestAnimationFrame(() => this.flushRows());
+    if (!this.frame && this.queue.size) {
+      this.frame = requestAnimationFrame(() => this.flushRows());
+    }
   }
 
   private flushRows(): void {
@@ -293,8 +310,12 @@ export class ChatRows {
     const context = this.context();
     for (const row of this.queue) {
       this.queue.delete(row);
-      if (this.root?.contains(row)) this.renderRow(row, context);
-      if (performance.now() >= deadline) break;
+      if (this.root?.contains(row)) {
+        this.renderRow(row, context);
+      }
+      if (performance.now() >= deadline) {
+        break;
+      }
     }
     this.requestFrame();
   }
@@ -388,7 +409,9 @@ export class ChatRows {
     const highlightDeleted = notice !== null && settings.deletedMode === 'highlight';
     if (highlight || highlightDeleted) {
       row.classList.add('tcl-row-highlighted');
-      if (highlight?.color) row.style.setProperty('--tcl-line-highlight', highlight.color);
+      if (highlight?.color) {
+        row.style.setProperty('--tcl-line-highlight', highlight.color);
+      }
     }
 
     let messageSettings = settings;
@@ -414,9 +437,13 @@ export class ChatRows {
     }
 
     for (const part of parts) {
-      if (part instanceof HTMLAnchorElement) renderer.existingLink(part);
-      else if (part instanceof HTMLImageElement) renderer.nativeEmote(part);
-      else if (part.textContent) renderer.fragment(part, part.textContent);
+      if (part instanceof HTMLAnchorElement) {
+        renderer.existingLink(part);
+      } else if (part instanceof HTMLImageElement) {
+        renderer.nativeEmote(part);
+      } else if (part.textContent) {
+        renderer.fragment(part, part.textContent);
+      }
     }
     if (body && isTwitchGiantEmoteReward(row)) {
       renderer.showGiantEmote(body);
@@ -426,8 +453,12 @@ export class ChatRows {
     } else {
       state.gifs?.clear();
     }
-    if (!settings.showLocalizedNames) showLogin(row, changes);
-    if (settings.copyMessages) return display.text;
+    if (!settings.showLocalizedNames) {
+      showLogin(row, changes);
+    }
+    if (settings.copyMessages) {
+      return display.text;
+    }
   }
 
   private updateGifs(row: HTMLElement, body: HTMLElement, state: RowState, user: string): void {

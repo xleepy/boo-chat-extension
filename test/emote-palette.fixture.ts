@@ -15,7 +15,9 @@ import type { TwitchEmoteSets } from '@/shared/lib/twitch';
 const image = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
 function expect(condition: unknown, message: string): asserts condition {
-  if (!condition) throw new Error(message);
+  if (!condition) {
+    throw new Error(message);
+  }
 }
 
 function equal(actual: unknown, expected: unknown, message: string): void {

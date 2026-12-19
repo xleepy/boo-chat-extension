@@ -19,7 +19,9 @@ export function applyAppearance(settings: Settings): void {
     'tcl-custom-font': Boolean(settings.fontFamily),
     'tcl-custom-font-size': settings.fontSize > 0,
   };
-  for (const [name, enabled] of Object.entries(flags)) classList.toggle(name, enabled);
+  for (const [name, enabled] of Object.entries(flags)) {
+    classList.toggle(name, enabled);
+  }
 
   style.setProperty('--tcl-emote-scale', String(settings.emoteScale));
   style.setProperty('--tcl-emote-margin', settings.emoteMargin + 'rem');
@@ -39,6 +41,9 @@ export function applyAppearance(settings: Settings): void {
   } else {
     style.removeProperty('--tcl-font');
   }
-  if (settings.stripeColor) style.setProperty('--tcl-stripe', settings.stripeColor);
-  else style.removeProperty('--tcl-stripe');
+  if (settings.stripeColor) {
+    style.setProperty('--tcl-stripe', settings.stripeColor);
+  } else {
+    style.removeProperty('--tcl-stripe');
+  }
 }

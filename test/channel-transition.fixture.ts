@@ -17,7 +17,9 @@ interface SetRequest {
 const cdn = 'https://static-cdn.jtvnw.net/jtv_user_pictures/';
 
 function expect(condition: unknown, message: string): asserts condition {
-  if (!condition) throw new Error(message);
+  if (!condition) {
+    throw new Error(message);
+  }
 }
 
 async function waitFor(check: () => unknown, message: string): Promise<void> {

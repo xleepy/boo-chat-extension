@@ -5,7 +5,9 @@ import type { TabsOptions } from './tab-model';
 export function TabPanels<Id extends string>({ items, active }: TabsOptions<Id>) {
   return items.map(({ id, content, focusable }) => {
     let tabIndex: number | undefined;
-    if (focusable) tabIndex = 0;
+    if (focusable) {
+      tabIndex = 0;
+    }
     return (
       <section
         key={id}

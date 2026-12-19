@@ -7,7 +7,9 @@ import { isSevenTVId, sevenTVImageUrl } from './seventv-format';
 const API = 'https://api.7tv.app/v3';
 
 function dimensions(files: unknown): [number, number] {
-  if (!Array.isArray(files)) return [28, 28];
+  if (!Array.isArray(files)) {
+    return [28, 28];
+  }
 
   for (const file of files) {
     if (!isRecord(file)) {
@@ -25,7 +27,9 @@ function dimensions(files: unknown): [number, number] {
 }
 
 function normalizeEmote(value: unknown): Emote | undefined {
-  if (!isRecord(value) || !isRecord(value.data) || !isRecord(value.data.host)) return;
+  if (!isRecord(value) || !isRecord(value.data) || !isRecord(value.data.host)) {
+    return;
+  }
   const { id, name, flags, data } = value;
   const host = value.data.host;
   if (!isSevenTVId(id) || !isEmoteCode(name)) {
@@ -35,7 +39,9 @@ function normalizeEmote(value: unknown): Emote | undefined {
     return;
   }
   const hostMatch = /^(?:https:)?\/\/cdn\.7tv\.app\/emote\/([^/]+)\/?$/.exec(host.url);
-  if (!hostMatch || !isSevenTVId(hostMatch[1])) return;
+  if (!hostMatch || !isSevenTVId(hostMatch[1])) {
+    return;
+  }
   const assetId = hostMatch[1];
   const [width, height] = dimensions(host.files);
   const image = sevenTVImageUrl(assetId);
@@ -101,7 +107,9 @@ export async function fetchSevenTVEmotes(channelId?: string): Promise<EmoteSet> 
   if (connection === undefined) {
     return { emotes: [] };
   }
-  if (!isRecord(connection)) throw new Error('Invalid 7TV connection');
+  if (!isRecord(connection)) {
+    throw new Error('Invalid 7TV connection');
+  }
 
   const embeddedSet = connection.emote_set;
   const sevenTVChannel = readChannel(connection);

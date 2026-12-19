@@ -3,7 +3,9 @@ import { createLocaleStore } from '@/shared/i18n';
 async function waitFor(check: () => boolean, message: string): Promise<void> {
   const deadline = performance.now() + 600;
   while (!check()) {
-    if (performance.now() >= deadline) throw new Error(message);
+    if (performance.now() >= deadline) {
+      throw new Error(message);
+    }
     await new Promise((resolve) => setTimeout(resolve, 16));
   }
 }

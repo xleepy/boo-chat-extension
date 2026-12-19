@@ -164,7 +164,9 @@ installBackgroundPreviewLoader(async (site) => {
 });
 
 chrome.runtime.onMessage.addListener((raw: unknown, sender, respond) => {
-  if (sender.id !== chrome.runtime.id || !isRecord(raw)) return false;
+  if (sender.id !== chrome.runtime.id || !isRecord(raw)) {
+    return false;
+  }
 
   const isTwitch = sender.origin === 'https://www.twitch.tv';
   const isOptions = sender.url === chrome.runtime.getURL('options.html');
@@ -195,7 +197,9 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, respond) => {
     result = loadEmotes(provider, { channelId, refreshAfter });
   } else if (type === 'record-recent-emote' && isTwitch) {
     const emote = parseRecentSelection(raw.emote);
-    if (!emote) return false;
+    if (!emote) {
+      return false;
+    }
     result = queueWrite(() => saveRecentEmote(emote));
   } else if (type === 'save-settings' && (isOptions || isTwitch)) {
     result = writeSettings(raw.settings);

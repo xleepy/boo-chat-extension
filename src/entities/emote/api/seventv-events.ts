@@ -10,8 +10,12 @@ export function watchSevenTVChannel(
   onChange: () => void,
 ): () => void {
   const subscriptions = new Map<string, string>();
-  if (setId) subscriptions.set('emote_set.*', setId);
-  if (userId) subscriptions.set('user.update', userId);
+  if (setId) {
+    subscriptions.set('emote_set.*', setId);
+  }
+  if (userId) {
+    subscriptions.set('user.update', userId);
+  }
 
   return watchEmoteSocket(EVENT_API, {
     onMessage({ op, d }, socket) {

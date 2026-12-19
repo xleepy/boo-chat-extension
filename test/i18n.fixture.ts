@@ -6,7 +6,9 @@ import russian from '@/shared/i18n/locales/ru.json';
 import ukrainian from '@/shared/i18n/locales/uk.json';
 
 function expect(condition: unknown, message: string): asserts condition {
-  if (!condition) throw new Error(message);
+  if (!condition) {
+    throw new Error(message);
+  }
 }
 
 async function waitFor(check: () => unknown, message: string): Promise<void> {
@@ -123,7 +125,9 @@ async function exerciseLocale(): Promise<void> {
     locale.getState().setLanguage('uk');
     expect(locale.getState().locale === current, 'The same language should keep its snapshot');
 
-    for (const read of reads) read({ language: 'ru', mediaMode: 'hide' });
+    for (const read of reads) {
+      read({ language: 'ru', mediaMode: 'hide' });
+    }
     await waitFor(
       () =>
         tabName(options) === russian.settingsTabGeneral.message &&
@@ -148,7 +152,9 @@ async function exerciseLocale(): Promise<void> {
       'Sync a disabled FrankerFaceZ setting across both panels',
     );
 
-    for (const listener of listeners) listener({ language: { newValue: 'auto' } });
+    for (const listener of listeners) {
+      listener({ language: { newValue: 'auto' } });
+    }
     await waitFor(() => document.documentElement.lang === 'en', 'Expected the auto locale');
     browserLanguage = 'be-BY';
     window.dispatchEvent(new Event('languagechange'));

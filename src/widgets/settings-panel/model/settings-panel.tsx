@@ -58,7 +58,9 @@ export function mountSettingsPanel(
     showLegacyImport,
   }: PanelOptions = {},
 ): void {
-  if (signal?.aborted) return;
+  if (signal?.aborted) {
+    return;
+  }
 
   const root = createRoot(container);
   const store = createSettingsPanelStore(signal);
@@ -88,7 +90,9 @@ export function mountSettingsPanel(
   function selectTab(selected: SettingsTab): void {
     flushSync(() => store.setState({ tab: selected }));
     const form = container.querySelector('form');
-    if (form) form.scrollTop = 0;
+    if (form) {
+      form.scrollTop = 0;
+    }
   }
 
   function showStatus(operation: number, next: SettingsNotice): void {
@@ -106,15 +110,20 @@ export function mountSettingsPanel(
 
   async function onChange(event: Event): Promise<void> {
     const { settings } = store.getState();
-    if (!event.isTrusted || !settings || signal?.aborted) return;
+    if (!event.isTrusted || !settings || signal?.aborted) {
+      return;
+    }
     const control = event.target;
     if (!(
       control instanceof HTMLInputElement ||
       control instanceof HTMLSelectElement ||
       control instanceof HTMLTextAreaElement
-    ))
+    )) {
       return;
-    if (!Object.hasOwn(defaults, control.name)) return;
+    }
+    if (!Object.hasOwn(defaults, control.name)) {
+      return;
+    }
 
     const key = control.name as SettingKey;
     const operation = ++writeId;

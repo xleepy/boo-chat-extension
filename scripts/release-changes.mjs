@@ -21,7 +21,9 @@ function readManifest(revision) {
   try {
     return JSON.parse(source);
   } catch (error) {
-    if (error instanceof SyntaxError) return null;
+    if (error instanceof SyntaxError) {
+      return null;
+    }
     throw error;
   }
 }
@@ -38,11 +40,15 @@ function onlyChangesManifestVersion(commit) {
     '--',
     ...extensionPaths,
   ).trimEnd();
-  if (paths !== `M\t${manifestPath}`) return false;
+  if (paths !== `M\t${manifestPath}`) {
+    return false;
+  }
 
   const before = readManifest(`${commit}^`);
   const after = readManifest(commit);
-  if (typeof before?.version !== 'string' || typeof after?.version !== 'string') return false;
+  if (typeof before?.version !== 'string' || typeof after?.version !== 'string') {
+    return false;
+  }
 
   const { version: beforeVersion, ...beforeFields } = before;
   const { version: afterVersion, ...afterFields } = after;
@@ -67,7 +73,9 @@ const entries = gitOutput(
 ).split(/\r?\n/);
 
 for (const entry of entries) {
-  if (!entry) continue;
+  if (!entry) {
+    continue;
+  }
 
   const [commit, line] = entry.split('\0', 2);
   if (!onlyChangesManifestVersion(commit)) {

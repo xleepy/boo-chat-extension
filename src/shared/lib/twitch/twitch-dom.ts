@@ -67,8 +67,9 @@ function isChannelLogin(login: unknown): login is string {
 
 export function chatRoute(pathname: string): ChatRoute {
   const [first, second, third] = pathname.toLowerCase().split('/').filter(Boolean);
-  if (first === 'videos' && /^\d+$/.test(second ?? ''))
+  if (first === 'videos' && /^\d+$/.test(second ?? '')) {
     return { key: `video:${second}`, videoId: second };
+  }
 
   let login = first;
   if (first === 'popout' || first === 'embed') {
@@ -84,7 +85,9 @@ export function chatRoute(pathname: string): ChatRoute {
 }
 
 export function getChatChannel(root: Element, route: ChatRoute): ChatChannel | undefined {
-  if (!route.key) return;
+  if (!route.key) {
+    return;
+  }
 
   return requestPageData(
     root,
@@ -99,7 +102,9 @@ export function getChatChannel(root: Element, route: ChatRoute): ChatChannel | u
       if (!isChannelLogin(value.login)) {
         return;
       }
-      if (route.login && route.login !== value.login) return;
+      if (route.login && route.login !== value.login) {
+        return;
+      }
       return { id: value.id, login: value.login };
     },
   );

@@ -9,7 +9,9 @@ interface VideoProps {
 }
 
 function numericId(value: unknown): string | undefined {
-  if (typeof value !== 'number' && typeof value !== 'string') return;
+  if (typeof value !== 'number' && typeof value !== 'string') {
+    return;
+  }
   const id = String(value);
   if (/^\d{1,20}$/.test(id)) {
     return id;
@@ -46,10 +48,14 @@ function findChannel(root: Element, route: ChatRoute): ChatChannel | undefined {
 
 document.addEventListener(CHANNEL_REQUEST, (event) => {
   const root = event.target;
-  if (!(root instanceof Element) || !root.matches(CHAT_ROOT)) return;
+  if (!(root instanceof Element) || !root.matches(CHAT_ROOT)) {
+    return;
+  }
 
   const channel = findChannel(root, chatRoute(location.pathname));
-  if (channel) root.dispatchEvent(new CustomEvent(CHANNEL_RESPONSE, { detail: channel }));
+  if (channel) {
+    root.dispatchEvent(new CustomEvent(CHANNEL_RESPONSE, { detail: channel }));
+  }
 });
 
 installTwitchEmoteReader();

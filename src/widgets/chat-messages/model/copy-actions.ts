@@ -71,7 +71,9 @@ export class CopyActions {
       this.actions.set(row, action);
       this.actionsByButton.set(action.button, action);
       renderAction(action, this.locale.getState().locale);
-      if (this.actions.size === 1) this.connect();
+      if (this.actions.size === 1) {
+        this.connect();
+      }
     } else if (action.text !== text) {
       action.text = text;
       action.pending = undefined;
@@ -83,14 +85,19 @@ export class CopyActions {
       .values()
       .find((toolbar) => toolbar.closest(ROW) === row);
     if (action.element.parentElement !== (nativeActions ?? row)) {
-      if (nativeActions) nativeActions.prepend(action.element);
-      else row.append(action.element);
+      if (nativeActions) {
+        nativeActions.prepend(action.element);
+      } else {
+        row.append(action.element);
+      }
     }
   }
 
   remove(row: HTMLElement): void {
     const action = this.actions.get(row);
-    if (!action) return;
+    if (!action) {
+      return;
+    }
     action.pending = undefined;
     this.actionsByButton.delete(action.button);
     action.element.remove();
@@ -108,26 +115,36 @@ export class CopyActions {
     this.root.addEventListener('focusin', this.onFocus, { signal });
     this.root.addEventListener('pointerover', this.onPointerOver, { signal });
     const unsubscribe = this.locale.subscribe(({ locale }) => {
-      for (const action of this.actions.values()) renderAction(action, locale);
+      for (const action of this.actions.values()) {
+        renderAction(action, locale);
+      }
     });
     signal.addEventListener('abort', unsubscribe, { once: true });
   }
 
   private actionFor(target: EventTarget | null): CopyAction | undefined {
-    if (!(target instanceof Element)) return;
+    if (!(target instanceof Element)) {
+      return;
+    }
     const button = target.closest('button.tcl-copy');
-    if (button) return this.actionsByButton.get(button);
+    if (button) {
+      return this.actionsByButton.get(button);
+    }
   }
 
   private resetFeedback(action: CopyAction): void {
-    if (!action.feedback) return;
+    if (!action.feedback) {
+      return;
+    }
     action.feedback = undefined;
     renderAction(action, this.locale.getState().locale);
   }
 
   private readonly onFocus = (event: FocusEvent): void => {
     const action = this.actionFor(event.target);
-    if (action) this.resetFeedback(action);
+    if (action) {
+      this.resetFeedback(action);
+    }
   };
 
   private readonly onPointerOver = (event: PointerEvent): void => {
@@ -143,7 +160,9 @@ export class CopyActions {
 
   private readonly onClick = (event: MouseEvent): void => {
     const action = this.actionFor(event.target);
-    if (!action) return;
+    if (!action) {
+      return;
+    }
     event.stopPropagation();
     void this.copy(action);
   };
@@ -158,7 +177,9 @@ export class CopyActions {
     } catch {
       feedback = 'chatCopyFailed';
     }
-    if (action.pending !== pending) return;
+    if (action.pending !== pending) {
+      return;
+    }
     action.pending = undefined;
     action.feedback = feedback;
     renderAction(action, this.locale.getState().locale);

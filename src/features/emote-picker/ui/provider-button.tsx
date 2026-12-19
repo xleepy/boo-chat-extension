@@ -21,14 +21,21 @@ export function ProviderButton({
 }) {
   const { message } = useI18n();
   let name: string;
-  if (provider === 'twitch') name = message('emoteTwitch');
-  else name = emoteProviderNames[provider];
+  if (provider === 'twitch') {
+    name = message('emoteTwitch');
+  } else {
+    name = emoteProviderNames[provider];
+  }
   let label = name;
-  if (!enabled) label = message('emoteProviderDisabled', name);
+  if (!enabled) {
+    label = message('emoteProviderDisabled', name);
+  }
   const showAvatar = provider !== 'twitch' && enabled && Boolean(avatar);
 
   function chooseProvider(event: MouseEvent<HTMLButtonElement>): void {
-    if (provider !== 'twitch' || event.isTrusted) onSelect(provider);
+    if (provider !== 'twitch' || event.isTrusted) {
+      onSelect(provider);
+    }
   }
 
   function handleAvatarError(event: SyntheticEvent<HTMLImageElement>): void {

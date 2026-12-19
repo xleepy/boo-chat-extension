@@ -15,7 +15,9 @@ export function CheckboxField({
   const ref = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
     const control = ref.current;
-    if (control && control.checked !== checked) control.checked = checked;
+    if (control && control.checked !== checked) {
+      control.checked = checked;
+    }
   }, [checked]);
   return (
     <Field label={label}>
