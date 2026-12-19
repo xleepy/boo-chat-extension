@@ -110,6 +110,17 @@ async function exercisePinnedUpdates(root: HTMLElement): Promise<void> {
   nested.text.data = 'https://example.com/nested.png';
   await waitFor(() => pinnedLink()?.href === nested.text.data, 'Return the link to the inner row');
   expect(pin.querySelectorAll('.tcl-chat-link').length === 1, 'Retire the previous flat owner');
+  expect(pin.innerText === nested.text.data, 'Show the nested link only once');
+
+  delete nested.row.dataset.aTarget;
+  nested.text.data = 'https://example.com/flat-again.png';
+  await waitFor(() => pinnedLink()?.href === nested.text.data, 'Restore a flat pin');
+  // Both mutation records see the final DOM, even when the text changed first.
+  nested.text.data = 'https://example.com/text-first.png';
+  nested.row.dataset.aTarget = 'chat-line-message';
+  await waitFor(() => pinnedLink()?.href === nested.text.data, 'Update the text before the role');
+  await nextFrame();
+  expect(pin.innerText === nested.text.data, 'Do not reveal the original text below the link');
 }
 
 async function exerciseGifDescription(root: HTMLElement): Promise<void> {
