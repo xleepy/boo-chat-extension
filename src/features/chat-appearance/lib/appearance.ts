@@ -30,13 +30,12 @@ export function applyAppearance(settings: Settings): void {
   style.setProperty('--tcl-chat-width', settings.chatWidth + 'px');
   style.setProperty('--tcl-font-size', settings.fontSize + 'px');
   if (settings.fontFamily) {
-    const generic = /^(system-ui|serif|sans-serif|monospace|cursive|fantasy)$/i.test(
-      settings.fontFamily,
-    );
-    style.setProperty(
-      '--tcl-font',
-      generic ? settings.fontFamily : '"' + settings.fontFamily + '", sans-serif',
-    );
+    let family = settings.fontFamily;
+    const isGeneric = /^(system-ui|serif|sans-serif|monospace|cursive|fantasy)$/i.test(family);
+    if (!isGeneric) {
+      family = '"' + family + '", sans-serif';
+    }
+    style.setProperty('--tcl-font', family);
   } else {
     style.removeProperty('--tcl-font');
   }

@@ -156,7 +156,10 @@ async function exercise(): Promise<void> {
         return response([]);
       }
       expect(pathname.endsWith(`/users/twitch/${channelId}`), 'Unexpected emote API request');
-      const requests = hostname === 'api.7tv.app' ? sevenTVRequests : betterTTVRequests;
+      let requests = betterTTVRequests;
+      if (hostname === 'api.7tv.app') {
+        requests = sevenTVRequests;
+      }
       return new Promise((resolve) => {
         requests.push({ init, respond: (body) => resolve(response(body)) });
       });

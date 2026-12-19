@@ -38,7 +38,10 @@ function getBrowserLanguage(): InterfaceLanguage {
   if (/^be(?:-|$)/i.test(navigator.language)) return 'be';
 
   const chromeLanguage = chrome.i18n.getMessage('interfaceLanguage');
-  return Object.hasOwn(catalogs, chromeLanguage) ? (chromeLanguage as InterfaceLanguage) : 'en';
+  if (!Object.hasOwn(catalogs, chromeLanguage)) {
+    return 'en';
+  }
+  return chromeLanguage as InterfaceLanguage;
 }
 
 function format(
@@ -47,15 +50,24 @@ function format(
 ): string {
   if (!placeholders) return text;
 
-  const values = typeof substitutions === 'string' ? [substitutions] : substitutions;
+  let values = substitutions;
+  if (typeof values === 'string') {
+    values = [values];
+  }
   return text.replace(/\$([a-z\d_]+)\$/gi, (match, name: string) => {
     const parameter = placeholders[name.toLowerCase()];
-    return parameter ? (values?.[Number(parameter.content.slice(1)) - 1] ?? '') : match;
+    if (!parameter) {
+      return match;
+    }
+    return values?.[Number(parameter.content.slice(1)) - 1] ?? '';
   });
 }
 
 export function getLocale(preference: LanguagePreference): Locale {
-  const language = preference === 'auto' ? getBrowserLanguage() : preference;
+  let language = preference;
+  if (language === 'auto') {
+    language = getBrowserLanguage();
+  }
   const catalog = catalogs[language];
   return { language, message: (key, substitutions) => format(catalog[key], substitutions) };
 }

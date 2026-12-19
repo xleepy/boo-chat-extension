@@ -13,7 +13,10 @@ interface OpenTooltip {
 }
 
 function closest<T extends HTMLElement>(target: EventTarget | null, selector: string): T | null {
-  return target instanceof Element ? target.closest<T>(selector) : null;
+  if (!(target instanceof Element)) {
+    return null;
+  }
+  return target.closest<T>(selector);
 }
 
 function contains(element: Element, target: EventTarget | null): boolean {
@@ -168,7 +171,10 @@ export class ChatTooltips {
 
   private position(): void {
     const anchor = this.active?.anchor;
-    if (anchor && (!this.root.contains(anchor) || !this.popup.position(anchor))) {
+    if (!anchor) {
+      return;
+    }
+    if (!this.root.contains(anchor) || !this.popup.position(anchor)) {
       this.close();
     }
   }
@@ -232,13 +238,19 @@ export class ChatTooltips {
 
   private readonly onPointerOver = (event: PointerEvent): void => {
     const anchor = closest(event.target, TEXT_TRIGGER);
-    if (anchor && event.pointerType !== 'touch' && !contains(anchor, event.relatedTarget)) {
+    if (!anchor || event.pointerType === 'touch') {
+      return;
+    }
+    if (!contains(anchor, event.relatedTarget)) {
       this.openHint(anchor);
     }
   };
 
   private readonly onPopupPointerMove = (event: PointerEvent): void => {
-    if (this.active?.content.kind !== 'reply' || event.pointerType === 'touch' || event.buttons) {
+    if (this.active?.content.kind !== 'reply') {
+      return;
+    }
+    if (event.pointerType === 'touch' || event.buttons) {
       return;
     }
     // A covered reply cannot receive pointerover. Only look past our own popup.
@@ -246,14 +258,20 @@ export class ChatTooltips {
       .elementsFromPoint(event.clientX, event.clientY)
       .find((element) => !this.popup.element.contains(element));
     const anchor = underneath?.closest<HTMLElement>(REPLY_HINT);
-    if (anchor && anchor !== this.active.anchor && this.root.contains(anchor)) {
+    if (!anchor || anchor === this.active.anchor) {
+      return;
+    }
+    if (this.root.contains(anchor)) {
       this.openHint(anchor);
     }
   };
 
   private readonly onPointerOut = (event: PointerEvent): void => {
     const anchor = this.active?.anchor;
-    if (anchor && contains(anchor, event.target) && !contains(anchor, event.relatedTarget)) {
+    if (!anchor || !contains(anchor, event.target)) {
+      return;
+    }
+    if (!contains(anchor, event.relatedTarget)) {
       this.scheduleClose();
     }
   };
@@ -272,11 +290,10 @@ export class ChatTooltips {
   };
 
   private readonly onOutsidePress = (event: PointerEvent): void => {
-    if (
-      this.active &&
-      !contains(this.active.anchor, event.target) &&
-      !contains(this.popup.element, event.target)
-    ) {
+    if (!this.active || contains(this.active.anchor, event.target)) {
+      return;
+    }
+    if (!contains(this.popup.element, event.target)) {
       this.close();
     }
   };
@@ -299,14 +316,10 @@ export class ChatTooltips {
   }
 
   private readonly onClick = (event: MouseEvent): void => {
-    if (
-      event.defaultPrevented ||
-      event.button !== 0 ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.shiftKey ||
-      event.altKey
-    ) {
+    if (event.defaultPrevented || event.button !== 0) {
+      return;
+    }
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
       return;
     }
     if (this.toggleEmote(event.target)) {
@@ -324,7 +337,10 @@ export class ChatTooltips {
       event.preventDefault();
       return;
     }
-    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) {
+    if (event.defaultPrevented) {
+      return;
+    }
+    if (event.ctrlKey || event.metaKey || event.altKey) {
       return;
     }
     if (!this.handleChatKey(event)) {
@@ -338,15 +354,14 @@ export class ChatTooltips {
     if (event.key === 'Tab' && this.active?.content.kind === 'emote') {
       return this.tabThroughEmote(event, this.active.anchor);
     }
-    const toggle = event.key === ' ' && !event.repeat && contains(this.root, event.target);
-    if (toggle) {
+    const pressedSpace = event.key === ' ' && !event.repeat;
+    if (pressedSpace && contains(this.root, event.target)) {
       return this.toggleEmote(event.target);
     }
-    if (
-      event.shiftKey ||
-      this.active?.content.kind !== 'reply' ||
-      event.target !== this.active.anchor
-    ) {
+    if (event.shiftKey || this.active?.content.kind !== 'reply') {
+      return false;
+    }
+    if (event.target !== this.active.anchor) {
       return false;
     }
     return this.popup.scrollByKey(event.key);

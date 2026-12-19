@@ -36,11 +36,16 @@ function createAction(text: string): CopyAction {
 function renderAction(action: CopyAction, { language, message }: Locale): void {
   const { element, button, icon, status, feedback } = action;
   const label = message('chatCopy');
-  const description = feedback ? message(feedback) : '';
+  let description = '';
+  let feedbackIcon = '';
+  if (feedback) {
+    description = message(feedback);
+    feedbackIcon = feedbackIcons[feedback];
+  }
   element.lang = language;
   button.setAttribute('aria-label', label);
   button.dataset.tclTooltip = description || label;
-  icon.textContent = feedback ? feedbackIcons[feedback] : '';
+  icon.textContent = feedbackIcon;
   status.textContent = description;
 }
 
@@ -127,11 +132,12 @@ export class CopyActions {
 
   private readonly onPointerOver = (event: PointerEvent): void => {
     const action = this.actionFor(event.target);
-    if (
-      !action ||
-      (event.relatedTarget instanceof Node && action.button.contains(event.relatedTarget))
-    )
+    if (!action) {
       return;
+    }
+    if (event.relatedTarget instanceof Node && action.button.contains(event.relatedTarget)) {
+      return;
+    }
     this.resetFeedback(action);
   };
 

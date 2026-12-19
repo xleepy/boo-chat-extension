@@ -166,7 +166,16 @@ function checkFrankerFaceZPriority(sample: Emote): void {
 async function exercisePicker(): Promise<void> {
   Object.defineProperty(navigator, 'language', { value: 'en-US' });
   Object.assign(globalThis, {
-    chrome: { i18n: { getMessage: (key: string) => (key === 'interfaceLanguage' ? 'en' : key) } },
+    chrome: {
+      i18n: {
+        getMessage(key: string) {
+          if (key === 'interfaceLanguage') {
+            return 'en';
+          }
+          return key;
+        },
+      },
+    },
     IntersectionObserver: PageObserver,
   });
   const { EmotePalette } = await import('@/features/emote-picker/model/emote-palette');

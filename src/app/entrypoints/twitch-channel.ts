@@ -11,7 +11,9 @@ interface VideoProps {
 function numericId(value: unknown): string | undefined {
   if (typeof value !== 'number' && typeof value !== 'string') return;
   const id = String(value);
-  return /^\d{1,20}$/.test(id) ? id : undefined;
+  if (/^\d{1,20}$/.test(id)) {
+    return id;
+  }
 }
 
 // Expose only the broadcaster's public ID and login from the mounted chat.
@@ -21,16 +23,23 @@ function findChannel(root: Element, route: ChatRoute): ChatChannel | undefined {
       const video = (props as VideoProps).data?.video;
       const id = numericId(video?.owner?.id);
       const login = video?.owner?.login;
-      if (id && typeof login === 'string' && numericId(video?.id) === route.videoId) {
-        return { id, login: login.toLowerCase() };
+      if (!id || typeof login !== 'string') {
+        continue;
       }
-      continue;
+      if (numericId(video?.id) !== route.videoId) {
+        continue;
+      }
+      return { id, login: login.toLowerCase() };
     }
 
     const id = numericId(props.channelID);
-    const login = props.channelLogin;
-    if (id && typeof login === 'string' && login.toLowerCase() === route.login) {
-      return { id, login: login.toLowerCase() };
+    const channelLogin = props.channelLogin;
+    if (!id || typeof channelLogin !== 'string') {
+      continue;
+    }
+    const login = channelLogin.toLowerCase();
+    if (login === route.login) {
+      return { id, login };
     }
   }
 }

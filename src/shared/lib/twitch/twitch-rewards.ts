@@ -26,15 +26,16 @@ interface ChatRewardSource {
 }
 
 function isRewardSource(value: unknown, login: string): value is ChatRewardSource {
-  return (
-    isRecord(value) &&
-    typeof value.onChannelPointsRewardEvent === 'function' &&
-    isRecord(value.props) &&
-    value.props.channelLogin === login &&
-    isRecord(value.client) &&
-    isRecord(value.client.events) &&
-    typeof value.client.events.subscribe === 'function'
-  );
+  if (!isRecord(value) || typeof value.onChannelPointsRewardEvent !== 'function') {
+    return false;
+  }
+  if (!isRecord(value.props) || value.props.channelLogin !== login) {
+    return false;
+  }
+  if (!isRecord(value.client) || !isRecord(value.client.events)) {
+    return false;
+  }
+  return typeof value.client.events.subscribe === 'function';
 }
 
 function findRewardSource(container: Fiber, login: string): ChatRewardSource | undefined {
@@ -74,15 +75,17 @@ function chatRewardSource(root: Element, login: string): ChatRewardSource | unde
 }
 
 function giantRewardMessageId(event: unknown, source: ChatRewardSource): string | undefined {
-  if (
-    !isRecord(event) ||
-    typeof event.channel !== 'string' ||
-    event.channel.replace(/^#/, '').toLowerCase() !== source.props.channelLogin ||
-    typeof event.rewardID !== 'string' ||
-    !isRecord(event.message) ||
-    typeof event.message.id !== 'string' ||
-    !event.message.id
-  ) {
+  if (!isRecord(event) || typeof event.channel !== 'string') {
+    return;
+  }
+  const channel = event.channel.replace(/^#/, '').toLowerCase();
+  if (channel !== source.props.channelLogin) {
+    return;
+  }
+  if (typeof event.rewardID !== 'string' || !isRecord(event.message)) {
+    return;
+  }
+  if (typeof event.message.id !== 'string' || !event.message.id) {
     return;
   }
 
@@ -94,11 +97,10 @@ function giantRewardMessageId(event: unknown, source: ChatRewardSource): string 
   if (!isRecord(reward) || reward.__typename !== 'CommunityPointsCustomReward') {
     return;
   }
-  if (
-    [reward.title, reward.prompt].some(
-      (text) => typeof text === 'string' && text.includes(GIANT_EMOTE_MARKER),
-    )
-  ) {
+  const hasGiantEmoteMarker = [reward.title, reward.prompt].some(
+    (text) => typeof text === 'string' && text.includes(GIANT_EMOTE_MARKER),
+  );
+  if (hasGiantEmoteMarker) {
     return event.message.id;
   }
 }

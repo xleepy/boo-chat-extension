@@ -1330,7 +1330,8 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
     } finally {
       controller.abort();
     }
-    expect((await download) === controller.signal.reason, 'Reject the aborted port request');
+    const downloadFailure = await download;
+    expect(downloadFailure === controller.signal.reason, 'Reject the aborted port request');
     await waitFor(() => pendingSignal?.aborted, 'Disconnecting aborts the worker fetch');
     expect(backgroundPortReplies.length === replyCount, 'Do not reply after aborting the fetch');
   }
@@ -1577,13 +1578,11 @@ async function checkPreviewQueue(): Promise<void> {
   await settle();
   expect(started.join() === 'first,second,third', 'Run three preview tasks at a time');
   dropped.abort();
-  expect(
-    await droppedTask.then(
-      () => false,
-      () => true,
-    ),
-    'Drop an aborted task before it starts',
+  const taskRejected = await droppedTask.then(
+    () => false,
+    () => true,
   );
+  expect(taskRejected, 'Drop an aborted task before it starts');
   finish.get('first')?.();
   await settle();
   expect(started.at(-1) === 'urgent', 'Start the user-selected preview before waiting ones');
@@ -1596,10 +1595,8 @@ async function checkPreviewQueue(): Promise<void> {
   for (const name of ['third', 'urgent', 'fourth']) {
     finish.get(name)?.();
   }
-  expect(
-    (await Promise.all([...ordinary, urgentTask])).join() === 'first,second,third,fourth,urgent',
-    'Return each task result',
-  );
+  const results = await Promise.all([...ordinary, urgentTask]);
+  expect(results.join() === 'first,second,third,fourth,urgent', 'Return each task result');
 }
 
 async function checkHeaderQueue(): Promise<void> {

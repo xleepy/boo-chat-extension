@@ -49,9 +49,11 @@ async function readFromChat(
 
   // Twitch can keep the catalog mounted after dismissing its dialog.
   const mounted = root.querySelector(TWITCH_PICKER);
-  const cached = mounted && requestTwitchEmoteSets(mounted);
-  if (cached) {
-    return cached;
+  if (mounted) {
+    const cached = requestTwitchEmoteSets(mounted);
+    if (cached) {
+      return cached;
+    }
   }
 
   // Mount Twitch's own catalog briefly. The hidden dialog never owns the keyboard focus.
@@ -64,12 +66,14 @@ async function readFromChat(
       picker ??= [...root.querySelectorAll(TWITCH_PICKER)].find(
         (element) => element.getClientRects().length,
       );
-      if (picker && !root.contains(picker)) {
-        break;
-      }
-      const sets = picker && requestTwitchEmoteSets(picker);
-      if (sets) {
-        return sets;
+      if (picker) {
+        if (!root.contains(picker)) {
+          break;
+        }
+        const sets = requestTwitchEmoteSets(picker);
+        if (sets) {
+          return sets;
+        }
       }
       await delay(CHECK_INTERVAL_MS);
     }

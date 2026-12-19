@@ -53,11 +53,17 @@ function textBeforeCaret(editor: HTMLElement): string {
     return editor.value.slice(0, editor.selectionStart);
   }
   const selection = getSelection();
-  if (!selection?.isCollapsed || !selection.focusNode || !editor.contains(selection.focusNode))
+  if (!selection?.isCollapsed) {
     return '';
-  return selection.focusNode.nodeType === Node.TEXT_NODE
-    ? (selection.focusNode.textContent?.slice(0, selection.focusOffset) ?? '')
-    : '';
+  }
+  const { focusNode } = selection;
+  if (!focusNode || !editor.contains(focusNode)) {
+    return '';
+  }
+  if (focusNode.nodeType !== Node.TEXT_NODE) {
+    return '';
+  }
+  return focusNode.textContent?.slice(0, selection.focusOffset) ?? '';
 }
 
 function activeToken(editor: HTMLElement): string {
@@ -66,6 +72,16 @@ function activeToken(editor: HTMLElement): string {
     return token;
   }
   return '';
+}
+
+function needsCaretAtEnd(editor: HTMLElement, range: Range | undefined, slate: boolean): boolean {
+  if (!range) {
+    return true;
+  }
+  if (!slate || !range.collapsed) {
+    return false;
+  }
+  return range.startContainer === editor;
 }
 
 function placeCaretAtEnd(editor: HTMLElement, selection: Selection, slate: boolean): boolean {
@@ -136,10 +152,17 @@ function insertEmoteCode(editor: HTMLElement, code: string, replaceLength: numbe
   if (replaceLength) {
     const node = selection.focusNode;
     const offset = selection.focusOffset;
-    if (!current?.collapsed || !(node instanceof Text) || offset < replaceLength) return false;
+    if (!current?.collapsed || !(node instanceof Text)) {
+      return false;
+    }
+    if (offset < replaceLength) {
+      return false;
+    }
     selection.setBaseAndExtent(node, offset - replaceLength, node, offset);
-  } else if (!current || (slate && current.collapsed && current.startContainer === editor)) {
-    if (!placeCaretAtEnd(editor, selection, slate)) return false;
+  } else if (needsCaretAtEnd(editor, current, slate)) {
+    if (!placeCaretAtEnd(editor, selection, slate)) {
+      return false;
+    }
   }
   const range = selection.getRangeAt(0);
   const prefix = range.cloneRange();
@@ -193,15 +216,20 @@ export class EmoteComposer {
     } else if (root) {
       this.menu.closeIfOpenerRemoved(root);
     }
-    if (!rootChanged && this.editor === editor && (!editor || this.suggestions?.isConnected)) {
-      return;
+    if (!rootChanged && this.editor === editor) {
+      if (!editor || this.suggestions?.isConnected) {
+        return;
+      }
     }
 
     this.events?.abort();
     this.suggestions = undefined;
     this.editor = undefined;
     this.menuCaret = undefined;
-    if (!editor || !root || !editor.parentElement) {
+    if (!editor || !root) {
+      return;
+    }
+    if (!editor.parentElement) {
       return;
     }
 
@@ -248,11 +276,10 @@ export class EmoteComposer {
     root.addEventListener(
       'pointerdown',
       (event) => {
-        if (
-          this.editor &&
-          event.target instanceof Element &&
-          event.target.closest(EMOTE_PICKER_BUTTON)
-        ) {
+        if (!this.editor || !(event.target instanceof Element)) {
+          return;
+        }
+        if (event.target.closest(EMOTE_PICKER_BUTTON)) {
           this.menuCaret = readCaret(this.editor);
         }
       },
@@ -307,12 +334,12 @@ export class EmoteComposer {
   }
 
   private handleRightClick(event: MouseEvent): void {
-    if (
-      !this.options.settings().insertOnRightClick ||
-      !(event.target instanceof Element) ||
-      !event.target.closest(ROW)
-    )
+    if (!this.options.settings().insertOnRightClick) {
       return;
+    }
+    if (!(event.target instanceof Element) || !event.target.closest(ROW)) {
+      return;
+    }
     const external = event.target.closest<HTMLImageElement>('img.tcl-emote-image[data-tcl-code]');
     const code =
       external?.dataset.tclCode ?? event.target.closest<HTMLImageElement>(NATIVE_EMOTE)?.alt;

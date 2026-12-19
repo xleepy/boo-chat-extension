@@ -55,6 +55,7 @@ export function SettingsForm({
     if (id === 'about') {
       return { id, label: title, content: <AboutProject />, focusable: true };
     }
+    const showPreviewSites = id === 'media';
     return {
       id,
       label: title,
@@ -63,7 +64,7 @@ export function SettingsForm({
           <Suspense fallback={loading}>
             <SettingsTabFields tab={id} initialSettings={initialSettings} settings={settings} />
           </Suspense>
-          {id === 'media' && (
+          {showPreviewSites && (
             <PreviewSiteList
               sites={previewSites}
               saveSite={saveSite}

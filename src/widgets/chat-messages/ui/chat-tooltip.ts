@@ -119,27 +119,35 @@ export class ChatTooltip {
     const right = Math.min(document.documentElement.clientWidth, frame.right) - inset;
     const top = Math.max(inset, frame.top + inset);
     const bottom = Math.min(window.innerHeight, frame.bottom) - inset;
-    if (
-      right - left < 28 ||
-      !target.width ||
-      !target.height ||
-      target.right < left ||
-      target.left > right ||
-      target.bottom < top ||
-      target.top > bottom
-    ) {
+    const availableWidth = right - left;
+    if (availableWidth < 28) {
+      return false;
+    }
+    if (!target.width || !target.height) {
+      return false;
+    }
+    if (target.right < left || target.left > right) {
+      return false;
+    }
+    if (target.bottom < top || target.top > bottom) {
       return false;
     }
 
-    this.element.style.maxWidth = `${right - left}px`;
+    this.element.style.maxWidth = `${availableWidth}px`;
     const above = target.top - top - gap;
     const below = bottom - target.bottom - gap;
     // Removing maxHeight to measure the full text would reset the reader's scroll position.
     const borderHeight = this.element.offsetHeight - this.body.offsetHeight;
     const height = this.body.scrollHeight + borderHeight;
     const preferBelow = this.element.dataset.kind === 'emote';
-    const placeBelow = (below >= height && preferBelow) || (above < height && below >= above);
-    const availableHeight = placeBelow ? below : above;
+    const emoteFitsBelow = below >= height && preferBelow;
+    const useSpaceBelow = above < height && below >= above;
+    let side = 'above';
+    let availableHeight = above;
+    if (emoteFitsBelow || useSpaceBelow) {
+      side = 'below';
+      availableHeight = below;
+    }
     if (availableHeight < 28) {
       return false;
     }
@@ -147,8 +155,13 @@ export class ChatTooltip {
     const width = this.element.offsetWidth;
     const center = target.left + target.width / 2;
     const x = Math.max(left, Math.min(center - width / 2, right - width));
-    const y = placeBelow ? target.bottom + gap : target.top - gap - this.element.offsetHeight;
-    this.element.dataset.side = placeBelow ? 'below' : 'above';
+    let y: number;
+    if (side === 'below') {
+      y = target.bottom + gap;
+    } else {
+      y = target.top - gap - this.element.offsetHeight;
+    }
+    this.element.dataset.side = side;
     this.element.style.left = `${x}px`;
     this.element.style.top = `${y}px`;
     this.element.style.setProperty(

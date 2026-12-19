@@ -1,5 +1,5 @@
 import type { Emote, EmoteSet, SevenTVChannel } from '../model/emotes';
-import { isEmoteCode } from '../model/emotes';
+import { isEmoteCode, isEmoteDimension } from '../model/emotes';
 import { isRecord } from '@/shared/lib/validation';
 import { fetchPublicJson } from './public-json';
 import { isSevenTVId, sevenTVImageUrl } from './seventv-format';
@@ -10,17 +10,14 @@ function dimensions(files: unknown): [number, number] {
   if (!Array.isArray(files)) return [28, 28];
 
   for (const file of files) {
-    if (!isRecord(file) || typeof file.name !== 'string' || !/^1x\.(webp|avif)$/.test(file.name))
+    if (!isRecord(file)) {
       continue;
+    }
+    if (typeof file.name !== 'string' || !/^1x\.(webp|avif)$/.test(file.name)) {
+      continue;
+    }
     const { width, height } = file;
-    if (
-      typeof width === 'number' &&
-      typeof height === 'number' &&
-      width > 0 &&
-      width <= 512 &&
-      height > 0 &&
-      height <= 512
-    ) {
+    if (isEmoteDimension(width) && isEmoteDimension(height)) {
       return [width, height];
     }
   }
@@ -34,24 +31,35 @@ function normalizeEmote(value: unknown): Emote | undefined {
   if (!isSevenTVId(id) || !isEmoteCode(name)) {
     return;
   }
-  const hostMatch =
-    typeof host.url === 'string' &&
-    /^(?:https:)?\/\/cdn\.7tv\.app\/emote\/([^/]+)\/?$/.exec(host.url);
+  if (typeof host.url !== 'string') {
+    return;
+  }
+  const hostMatch = /^(?:https:)?\/\/cdn\.7tv\.app\/emote\/([^/]+)\/?$/.exec(host.url);
   if (!hostMatch || !isSevenTVId(hostMatch[1])) return;
   const assetId = hostMatch[1];
   const [width, height] = dimensions(host.files);
+  const image = sevenTVImageUrl(assetId);
+  let stillImage: string | undefined;
+  if (data.animated === true) {
+    stillImage = sevenTVImageUrl(assetId, 'static');
+  }
+  const listed = data.listed !== false;
+  let overlay = Boolean(Number(flags) & 1);
+  if (!overlay) {
+    overlay = Boolean(Number(data.flags) & 256);
+  }
 
   return {
     provider: 'sevenTV',
     id,
     code: name,
     page: 'https://7tv.app/emotes/' + id,
-    image: sevenTVImageUrl(assetId),
-    stillImage: data.animated === true ? sevenTVImageUrl(assetId, 'static') : undefined,
+    image,
+    stillImage,
     width,
     height,
-    listed: data.listed !== false,
-    overlay: Boolean(Number(flags) & 1 || Number(data.flags) & 256),
+    listed,
+    overlay,
   };
 }
 
@@ -63,6 +71,22 @@ function parseEmoteSet(set: unknown, expectedId?: string): Emote[] {
     throw new Error('Unexpected 7TV emote set');
   }
   return set.emotes.map(normalizeEmote).filter((emote) => emote !== undefined);
+}
+
+function readChannel(connection: Record<string, unknown>): SevenTVChannel | undefined {
+  const embeddedSet = connection.emote_set;
+  const channel: SevenTVChannel = {};
+  if (isRecord(connection.user) && isSevenTVId(connection.user.id)) {
+    channel.userId = connection.user.id;
+  }
+  if (isSevenTVId(connection.emote_set_id)) {
+    channel.setId = connection.emote_set_id;
+  } else if (isRecord(embeddedSet) && isSevenTVId(embeddedSet.id)) {
+    channel.setId = embeddedSet.id;
+  }
+  if (channel.userId || channel.setId) {
+    return channel;
+  }
 }
 
 export async function fetchSevenTVEmotes(channelId?: string): Promise<EmoteSet> {
@@ -79,27 +103,19 @@ export async function fetchSevenTVEmotes(channelId?: string): Promise<EmoteSet> 
   }
   if (!isRecord(connection)) throw new Error('Invalid 7TV connection');
 
-  const channel: SevenTVChannel = {};
   const embeddedSet = connection.emote_set;
-  if (isRecord(connection.user) && isSevenTVId(connection.user.id)) {
-    channel.userId = connection.user.id;
-  }
-  if (isSevenTVId(connection.emote_set_id)) {
-    channel.setId = connection.emote_set_id;
-  } else if (isRecord(embeddedSet) && isSevenTVId(embeddedSet.id)) {
-    channel.setId = embeddedSet.id;
-  }
-  const sevenTVChannel = channel.userId || channel.setId ? channel : undefined;
+  const sevenTVChannel = readChannel(connection);
+  const setId = sevenTVChannel?.setId;
 
   if (isRecord(embeddedSet) && Array.isArray(embeddedSet.emotes)) {
-    return { emotes: parseEmoteSet(embeddedSet, channel.setId), sevenTVChannel };
+    return { emotes: parseEmoteSet(embeddedSet, setId), sevenTVChannel };
   }
-  if (!channel.setId) {
+  if (!setId) {
     return { emotes: [], sevenTVChannel };
   }
-  const set = await fetchPublicJson(API + `/emote-sets/${channel.setId}`, { cache: 'no-store' });
+  const set = await fetchPublicJson(API + `/emote-sets/${setId}`, { cache: 'no-store' });
   if (set === undefined) {
     return { emotes: [], sevenTVChannel };
   }
-  return { emotes: parseEmoteSet(set, channel.setId), sevenTVChannel };
+  return { emotes: parseEmoteSet(set, setId), sevenTVChannel };
 }

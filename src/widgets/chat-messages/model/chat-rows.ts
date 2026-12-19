@@ -57,7 +57,12 @@ interface RowRenderContext {
 
 function messageParts(row: HTMLElement, body: HTMLElement | null): HTMLElement[] {
   const parts = Array.from((body ?? row).querySelectorAll<HTMLElement>(PART)).filter((part) => {
-    if (part.closest(ROW) !== row || part.closest(OWNED) || part.closest(NOTICE)) return false;
+    if (part.closest(ROW) !== row) {
+      return false;
+    }
+    if (part.closest(OWNED) || part.closest(NOTICE)) {
+      return false;
+    }
     const anchor = part.closest('a');
     if (anchor && anchor !== part) return false;
     // Mention and badge links are Twitch UI, even when rendered in the message.
@@ -68,7 +73,12 @@ function messageParts(row: HTMLElement, body: HTMLElement | null): HTMLElement[]
     }
     return !part.querySelector(PART);
   });
-  if (!parts.length && body?.childElementCount === 0 && body.textContent) parts.push(body);
+  if (parts.length || body?.childElementCount !== 0) {
+    return parts;
+  }
+  if (body.textContent) {
+    parts.push(body);
+  }
   return parts;
 }
 
@@ -81,9 +91,10 @@ function originalBodyText(
       if (!(node instanceof Element)) return NodeFilter.FILTER_ACCEPT;
       if (node.matches(OWNED + ', ' + NOTICE + ', [role="tooltip"]'))
         return NodeFilter.FILTER_REJECT;
-      return node instanceof HTMLImageElement || node instanceof HTMLBRElement
-        ? NodeFilter.FILTER_ACCEPT
-        : NodeFilter.FILTER_SKIP;
+      if (node instanceof HTMLImageElement || node instanceof HTMLBRElement) {
+        return NodeFilter.FILTER_ACCEPT;
+      }
+      return NodeFilter.FILTER_SKIP;
     },
   });
   let text = '';
@@ -105,17 +116,25 @@ function normalizeMessageText(text: string): string {
   return text.trim().replace(/\u034f/g, '');
 }
 
+function messagePartText(part: HTMLElement): string {
+  if (part instanceof HTMLImageElement) {
+    return part.alt;
+  }
+  return part.textContent ?? '';
+}
+
 function messageInfo(
   row: HTMLElement,
   body: HTMLElement | null,
   parts: HTMLElement[],
 ): MessageText {
   const author = row.querySelector<HTMLElement>(USERNAME);
-  const text = body
-    ? originalBodyText(body)
-    : parts
-        .map((part) => (part instanceof HTMLImageElement ? part.alt : (part.textContent ?? '')))
-        .join('');
+  let text: string;
+  if (body) {
+    text = originalBodyText(body);
+  } else {
+    text = parts.map(messagePartText).join('');
+  }
   return {
     text: normalizeMessageText(text),
     user: row.dataset.aUser ?? author?.dataset.aUser ?? author?.textContent?.trim() ?? '',
@@ -137,15 +156,24 @@ function showLogin(row: HTMLElement, changes: MessageChanges): void {
   changes.insertAfter(name, replacement);
 }
 
-export function isOwnMutation(record: MutationRecord): boolean {
-  const target = record.target instanceof Element ? record.target : record.target.parentElement;
-  if (target?.closest(OWNED)) return true;
-  if (record.type !== 'childList') return false;
-
-  const changed = [...record.addedNodes, ...record.removedNodes];
-  return (
-    changed.length > 0 && changed.every((node) => node instanceof Element && node.matches(OWNED))
-  );
+// Ignore changes inside Boo's controls and insertions or removals of just those controls.
+export function chatMutationTarget(record: MutationRecord): Element | null {
+  let target: Element | null;
+  if (record.target instanceof Element) {
+    target = record.target;
+  } else {
+    target = record.target.parentElement;
+  }
+  if (!target || target.closest(OWNED)) {
+    return null;
+  }
+  if (record.type === 'childList') {
+    const changed = [...record.addedNodes, ...record.removedNodes];
+    if (changed.length && changed.every((node) => node instanceof Element && node.matches(OWNED))) {
+      return null;
+    }
+  }
+  return target;
 }
 
 export class ChatRows {
@@ -180,8 +208,13 @@ export class ChatRows {
     this.tooltips?.dispose();
     this.queue.clear();
     this.root = root;
-    this.copyActions = root ? new CopyActions(root, this.locale) : undefined;
-    this.tooltips = root ? new ChatTooltips(root) : undefined;
+    if (!root) {
+      this.copyActions = undefined;
+      this.tooltips = undefined;
+      return;
+    }
+    this.copyActions = new CopyActions(root, this.locale);
+    this.tooltips = new ChatTooltips(root);
   }
 
   updatePreviewSites(patch: Partial<PreviewSites>): void {
@@ -324,27 +357,36 @@ export class ChatRows {
     const notice = row.querySelector<HTMLElement>(NOTICE);
     const parts = messageParts(row, body);
     const message = messageInfo(row, body, parts);
-    if (!notice && message.text) state.snapshot = message;
-    const saved = notice && state.snapshot?.user === message.user ? state.snapshot : undefined;
+    if (!notice && message.text) {
+      state.snapshot = message;
+    }
     const showDeleted = settings.deletedMode === 'show' || settings.deletedMode === 'highlight';
-    const display = showDeleted && saved && !message.text ? saved : message;
+    const showDeletedRow = notice !== null && showDeleted;
+    let display = message;
+    if (showDeletedRow && !message.text) {
+      const saved = state.snapshot;
+      if (saved && saved.user === message.user) {
+        display = saved;
+      }
+    }
     if (state.previewMessage?.text !== display.text || state.previewMessage.user !== display.user) {
       previews.clear();
       state.previewMessage = display;
     }
 
-    if (
-      (notice && settings.deletedMode === 'hide') ||
-      matchRule(this.hideRules, display, channelLogin)
-    ) {
+    const hideDeleted = notice !== null && settings.deletedMode === 'hide';
+    if (hideDeleted || matchRule(this.hideRules, display, channelLogin)) {
       state.gifs?.clear();
       row.classList.add('tcl-row-hidden');
       return;
     }
 
-    if (notice && showDeleted) row.classList.add('tcl-row-deleted');
+    if (showDeletedRow) {
+      row.classList.add('tcl-row-deleted');
+    }
     const highlight = matchRule(this.highlightRules, display, channelLogin);
-    if (highlight || (notice && settings.deletedMode === 'highlight')) {
+    const highlightDeleted = notice !== null && settings.deletedMode === 'highlight';
+    if (highlight || highlightDeleted) {
       row.classList.add('tcl-row-highlighted');
       if (highlight?.color) row.style.setProperty('--tcl-line-highlight', highlight.color);
     }

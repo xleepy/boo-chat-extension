@@ -42,7 +42,12 @@ function emoteList(values: unknown[], fields: EmoteFields): TwitchEmote[] {
     if (typeof id !== 'string' || !/^(?:\d{1,20}|emotesv2_[a-z0-9_]{1,80})$/i.test(id)) continue;
     // eslint-disable-next-line no-control-regex -- Reject control characters in Twitch emote codes.
     if (typeof code !== 'string' || !/^[^\s\u0000-\u001f\u007f]{1,64}$/u.test(code)) continue;
-    const locked = typeof lock === 'boolean' ? lock : (fields.lockedByDefault ?? false);
+    let locked: boolean;
+    if (typeof lock === 'boolean') {
+      locked = lock;
+    } else {
+      locked = fields.lockedByDefault ?? false;
+    }
     if (!emotes.has(code)) emotes.set(code, { id, code, locked });
   }
   return [...emotes.values()];
@@ -67,12 +72,17 @@ function readPickerSets(picker: Element): TwitchEmoteSets | undefined {
       !Array.isArray(sortedChannelEmotes)
     )
       continue;
-    if (login && (typeof channelLogin !== 'string' || channelLogin.toLowerCase() !== login)) return;
+    if (login) {
+      if (typeof channelLogin !== 'string' || channelLogin.toLowerCase() !== login) {
+        return;
+      }
+    }
 
     // Guests can get the default frequently used globals without the full global set.
-    const globals = globalEmotes.length
-      ? globalEmotes
-      : frequentlyUsedEmotes.filter((emote) => emote?.type === 'GLOBALS');
+    let globals = globalEmotes;
+    if (!globals.length) {
+      globals = frequentlyUsedEmotes.filter((emote) => emote?.type === 'GLOBALS');
+    }
     sets = { recent: frequentlyUsedEmotes, global: globals, channel: sortedChannelEmotes };
   }
   if (!sets) return;

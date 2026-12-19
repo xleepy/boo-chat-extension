@@ -1,11 +1,8 @@
 import { isRecord } from '@/shared/lib/validation';
 import type { Emote, EmoteProvider, EmoteSet, SevenTVChannel } from '../model/emotes';
+import { isEmoteDimension } from '../model/emotes';
 import { hasEmoteCodeAndId } from '../model/emote-identity';
 import { isSevenTVId } from './seventv-format';
-
-function isDimension(value: unknown): boolean {
-  return typeof value === 'number' && value > 0 && value <= 512;
-}
 
 function isHttpsUrl(value: unknown): boolean {
   return typeof value === 'string' && value.startsWith('https://') && URL.canParse(value);
@@ -18,7 +15,7 @@ function isEmote(value: unknown, provider: EmoteProvider): value is Emote {
   if (!hasEmoteCodeAndId(value, provider)) {
     return false;
   }
-  if (!isDimension(value.width) || !isDimension(value.height)) {
+  if (!isEmoteDimension(value.width) || !isEmoteDimension(value.height)) {
     return false;
   }
   if (!isHttpsUrl(value.page) || !isHttpsUrl(value.image)) {

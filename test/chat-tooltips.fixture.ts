@@ -15,7 +15,10 @@ function expect(condition: unknown, message: string): asserts condition {
 }
 
 function makeEmote(code: string, provider: EmoteProvider): Emote {
-  const id = provider === 'ffz' ? '501379' : '54fa8f1401e468494b85b537';
+  let id = '54fa8f1401e468494b85b537';
+  if (provider === 'ffz') {
+    id = '501379';
+  }
   const pages = {
     sevenTV: 'https://7tv.app/emotes/' + id,
     betterTTV: 'https://betterttv.com/emotes/' + id,

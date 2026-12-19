@@ -47,7 +47,9 @@ async function fetchProfileAvatar(login: string, signal: AbortSignal): Promise<s
     if (!response.ok) {
       return;
     }
-    const profile = new DOMParser().parseFromString(await response.text(), 'text/html');
+    const parser = new DOMParser();
+    const html = await response.text();
+    const profile = parser.parseFromString(html, 'text/html');
     return profileAvatar(profile, login);
   } catch {
     return undefined;

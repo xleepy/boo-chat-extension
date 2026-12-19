@@ -1,5 +1,6 @@
 const CDN = 'https://cdn.betterttv.net/emote/';
 const staticSuffix = '.png';
+type ImageVariant = 'default' | 'static';
 
 export function isBetterTTVId(value: unknown): value is string {
   return typeof value === 'string' && /^[\da-f]{24}$/i.test(value);
@@ -7,7 +8,7 @@ export function isBetterTTVId(value: unknown): value is string {
 
 export function betterTTVImageUrl(
   id: string,
-  variant: 'default' | 'static' = 'default',
+  variant: ImageVariant = 'default',
   size: '2x' | '3x' = '2x',
 ): string {
   const image = CDN + id + '/' + size;
@@ -26,7 +27,10 @@ export function betterTTVLargeImageUrl(image: string): string | undefined {
     return;
   }
   const normalized = image.toLowerCase();
-  const variant = normalized.endsWith(staticSuffix) ? 'static' : 'default';
+  let variant: ImageVariant = 'default';
+  if (normalized.endsWith(staticSuffix)) {
+    variant = 'static';
+  }
   if (normalized !== betterTTVImageUrl(id.toLowerCase(), variant)) {
     return;
   }

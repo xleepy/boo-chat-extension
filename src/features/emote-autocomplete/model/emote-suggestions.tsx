@@ -37,15 +37,16 @@ interface SuggestionOptions {
 }
 
 function sameThumbnail(first: Suggestion, second: Suggestion): boolean {
-  return (
-    first.code === second.code &&
-    first.image === second.image &&
-    first.stillImage === second.stillImage &&
-    first.width === second.width &&
-    first.height === second.height &&
-    first.provider === second.provider &&
-    first.id === second.id
-  );
+  if (first.code !== second.code) {
+    return false;
+  }
+  if (first.image !== second.image || first.stillImage !== second.stillImage) {
+    return false;
+  }
+  if (first.width !== second.width || first.height !== second.height) {
+    return false;
+  }
+  return first.provider === second.provider && first.id === second.id;
 }
 
 function consume(event: KeyboardEvent): void {
@@ -125,13 +126,12 @@ export class EmoteSuggestions {
       'pointerdown',
       (event) => {
         const target = event.target;
-        if (
-          this.store.getState().shown &&
-          target instanceof Node &&
-          !this.dock.contains(target) &&
-          !editor.contains(target)
-        )
+        if (!this.store.getState().shown || !(target instanceof Node)) {
+          return;
+        }
+        if (!this.dock.contains(target) && !editor.contains(target)) {
           this.dismiss();
+        }
       },
       { capture: true, signal },
     );
@@ -149,11 +149,10 @@ export class EmoteSuggestions {
       ) {
         this.updateEditorAria(shown.selected);
       }
-      if (
-        editor === document.activeElement &&
-        this.options.settings().autocomplete &&
-        records.some(nativeCompletionChanged)
-      ) {
+      if (editor !== document.activeElement || !this.options.settings().autocomplete) {
+        return;
+      }
+      if (records.some(nativeCompletionChanged)) {
         this.scheduleRefresh();
       }
     });
@@ -197,7 +196,8 @@ export class EmoteSuggestions {
   refresh(): void {
     const { editor } = this.options;
     const settings = this.options.settings();
-    if (!this.dock.isConnected || !settings.autocomplete || editor !== document.activeElement) {
+    const enabled = this.dock.isConnected && settings.autocomplete;
+    if (!enabled || editor !== document.activeElement) {
       setNativeCompletionSuppressed(this.scope, false);
       this.hideList();
       return;
@@ -210,7 +210,8 @@ export class EmoteSuggestions {
     if (!dismissed) {
       this.dismissedToken = undefined;
     }
-    if (this.composing || dismissed || !emoteQuery) {
+    const suppressed = this.composing || dismissed;
+    if (suppressed || !emoteQuery) {
       this.hideList();
       return;
     }
@@ -283,16 +284,12 @@ export class EmoteSuggestions {
 
   private show(token: string, items: readonly Suggestion[], animated: boolean): void {
     const previous = this.store.getState().shown;
-    if (
-      previous?.token === token &&
-      previous.animated === animated &&
-      previous.items.length === items.length &&
-      previous.items.every((item, index) => sameThumbnail(item, items[index]))
-    ) {
-      return;
-    }
-
-    if (previous?.token !== token) {
+    if (previous?.token === token) {
+      const canReuse = previous.animated === animated && previous.items.length === items.length;
+      if (canReuse && previous.items.every((item, index) => sameThumbnail(item, items[index]))) {
+        return;
+      }
+    } else {
       this.keyboardSelectedCode = undefined;
     }
     const selected = Math.max(
@@ -386,7 +383,10 @@ export class EmoteSuggestions {
     if (this.composing || event.isComposing || event.keyCode === 229) {
       return;
     }
-    if (event.altKey || event.ctrlKey || event.metaKey || !COMPLETION_KEYS.has(event.key)) {
+    if (event.altKey || event.ctrlKey || event.metaKey) {
+      return;
+    }
+    if (!COMPLETION_KEYS.has(event.key)) {
       return;
     }
     if (event.key === 'Enter' && !event.shiftKey) {
@@ -402,7 +402,8 @@ export class EmoteSuggestions {
     }
     const token = this.options.readToken();
     if (!token.startsWith(':')) {
-      if (event.key === 'Tab' && !event.shiftKey && token.length >= 2) {
+      const pressedTab = event.key === 'Tab' && !event.shiftKey;
+      if (pressedTab && token.length >= 2) {
         this.completeWord(event, token, settings);
       }
       return;
@@ -463,7 +464,10 @@ export class EmoteSuggestions {
       return;
     }
     const [first] = this.externalMatches(token.toLowerCase());
-    if (first && this.options.insert(first, token.length, event)) {
+    if (!first) {
+      return;
+    }
+    if (this.options.insert(first, token.length, event)) {
       consume(event);
     }
   }
