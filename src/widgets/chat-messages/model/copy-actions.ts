@@ -1,6 +1,8 @@
 import type { Locale, LocaleStore } from '@/shared/i18n';
+import { ROW } from '@/shared/lib/twitch';
 
-const NATIVE_ACTIONS = ':scope > * > .chat-line__message-container + .chat-line__icons';
+// Boo can insert a replacement link between the original message and its toolbar.
+const NATIVE_ACTIONS = '.chat-line__message-container ~ .chat-line__icons';
 const feedbackIcons = { chatCopied: '✓', chatCopyFailed: '!' };
 type CopyFeedback = keyof typeof feedbackIcons;
 
@@ -71,7 +73,10 @@ export class CopyActions {
       this.resetFeedback(action);
     }
 
-    const nativeActions = row.querySelector(NATIVE_ACTIONS);
+    const nativeActions = row
+      .querySelectorAll(NATIVE_ACTIONS)
+      .values()
+      .find((toolbar) => toolbar.closest(ROW) === row);
     if (action.element.parentElement !== (nativeActions ?? row)) {
       if (nativeActions) nativeActions.prepend(action.element);
       else row.append(action.element);

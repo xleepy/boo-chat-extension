@@ -149,6 +149,7 @@ async function exerciseCopyActions(): Promise<void> {
 
     const nestedButton = nested.icons.querySelector<HTMLButtonElement>('.tcl-copy');
     expect(nestedButton, 'Render a copy button in the nested toolbar');
+    expect(nested.row.querySelectorAll('.tcl-copy').length === 1, 'One copy button per pin');
     let nestedRowClicks = 0;
     nested.wrapper.addEventListener('click', () => nestedRowClicks++);
     nestedButton.click();
@@ -156,6 +157,38 @@ async function exerciseCopyActions(): Promise<void> {
     expect(nestedWrite?.text === 'Nested message', 'Copy from a toolbar inside a nested row');
     expect(nestedRowClicks === 0, 'Keep nested copy clicks out of the row handlers');
     nestedWrite.resolve();
+
+    nested.text.data = 'https://example.test/first.png';
+    rows.enqueue(nested.wrapper);
+    await nextFrame();
+    expect(nested.icons.contains(nestedButton), 'Keep the copy button in the pinned toolbar');
+    nestedButton.click();
+    const updatedWrite = writes.at(-1);
+    expect(updatedWrite?.text === nested.text.data, 'Copy the edited pin from its native toolbar');
+    updatedWrite.resolve();
+
+    rows.invalidate();
+    await nextFrame();
+    expect(
+      nested.row.querySelectorAll('.tcl-chat-link').length === 1,
+      'Render the pinned link once',
+    );
+    expect(
+      nested.row.querySelectorAll('.tcl-copy').length === 1,
+      'Keep a single button on refresh',
+    );
+    expect(!nested.row.querySelector('.tcl-preview'), 'Keep previews out of a nested pin');
+
+    nested.wrapper.replaceWith(...nested.wrapper.childNodes);
+    rows.releaseRemoved(nested.wrapper);
+    rows.enqueue(nested.row);
+    await nextFrame();
+    expect(!nestedButton.isConnected, 'Release the old owner when Twitch unwraps the pin');
+    expect(nested.icons.querySelector('.tcl-copy'), 'Reuse the native toolbar in a flat pin');
+    expect(
+      nested.row.querySelectorAll('.tcl-chat-link').length === 1,
+      'Keep one link in a flat pin',
+    );
 
     settings = { ...settings, copyMessages: false };
     rows.updateSettings({ copyMessages: false });

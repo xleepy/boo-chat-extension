@@ -929,8 +929,13 @@ function chatLink(url: string) {
 
 async function checkBlockedLink(): Promise<void> {
   const site = 'https://news.example.test';
-  const { row } = chatLink(site + '/news');
-  const fetch: typeof window.fetch = async () => {
+  const { row, link } = chatLink(site + '/news');
+  const methods: string[] = [];
+  const fetch: typeof window.fetch = async (_url, options) => {
+    methods.push(options?.method ?? 'GET');
+    if (options?.method === 'HEAD') {
+      return new Response(null, { headers: { 'Content-Type': 'image/jpeg' } });
+    }
     throw new TypeError('Cross-origin request blocked');
   };
   await withChat({ fetch }, async ({ root, rows }) => {
@@ -945,6 +950,25 @@ async function checkBlockedLink(): Promise<void> {
     expect(
       text?.includes('preview') && !text.includes('image'),
       'Avoid assuming the link is an image',
+    );
+    rows.updatePreviewSites({ link: new Set() });
+    await nextFrames(2);
+    expect(
+      !row.querySelector('.tcl-preview') && link.isConnected,
+      'Leave only the link in Off mode',
+    );
+    expect(methods.join() === 'GET', 'Disabling checks must not retry the download');
+
+    rows.updatePreviewSites({ link: new Set([site]) });
+    await waitFor(() => row.querySelector('[data-tcl-action="access"]'), 'Offer access again');
+    rows.updatePreviewSites({ link: new Set(), headers: new Set([site]) });
+    await waitFor(
+      () => row.querySelector('[data-tcl-action="once"]'),
+      'Return to header checks in Ask mode after a blocked download',
+    );
+    expect(
+      methods.join() === 'GET,GET,HEAD',
+      'Retry only when enabled and check headers in Ask mode',
     );
   });
 }

@@ -42,7 +42,7 @@ async function startChat(): Promise<void> {
 }
 
 async function exercisePreviewFocus(root: HTMLElement): Promise<void> {
-  const { row, body } = appendRow(root, 'https://example.com/picture.png');
+  const { row, body, text } = appendRow(root, 'https://example.com/picture.png');
   const image = body.appendChild(new Image(28, 28));
   image.className = 'chat-line__message--emote';
   image.alt = 'Kappa';
@@ -63,6 +63,64 @@ async function exercisePreviewFocus(root: HTMLElement): Promise<void> {
     previewButton() === button && document.activeElement === button,
     'Keep focus on the preview button after an ordinary emote updates its srcset',
   );
+
+  image.src = gif;
+  await nextFrame();
+  await nextFrame();
+  expect(
+    previewButton() === button && document.activeElement === button,
+    'Keep preview focus when Twitch updates the source of a nearby emote',
+  );
+
+  const replacement = new Text(text.data);
+  text.replaceWith(replacement);
+  await nextFrame();
+  await nextFrame();
+  expect(
+    previewButton() === button && document.activeElement === button,
+    'Keep preview focus when Twitch renders the same URL again',
+  );
+
+  replacement.data = 'https://example.com/other.png';
+  const next = await waitFor(() => {
+    const current = previewButton();
+    if (current !== button) {
+      return current;
+    }
+  }, 'Offer a new preview when a different message reuses the row');
+  expect(document.activeElement !== next, 'Do not transfer focus to a different preview');
+}
+
+async function exercisePinnedUpdates(root: HTMLElement): Promise<void> {
+  const pin = document.createElement('div');
+  pin.className = 'pinned-chat__message';
+  const nested = appendRow(pin, 'https://example.com/first.png');
+  root.append(pin);
+  const pinnedLink = () => pin.querySelector<HTMLAnchorElement>('.tcl-chat-link');
+  await waitFor(pinnedLink, 'Render a nested pin added after mounting the chat');
+  nested.text.data = 'https://example.com/second.png';
+  await waitFor(() => pinnedLink()?.href === nested.text.data, 'Refresh the link inside a pin');
+  expect(pin.querySelectorAll('.tcl-chat-link').length === 1, 'Update the pinned link only once');
+
+  delete nested.row.dataset.aTarget;
+  nested.text.data = 'https://example.com/flat.png';
+  await waitFor(() => pinnedLink()?.href === nested.text.data, 'Move the link to the flat pin');
+  expect(pin.querySelectorAll('.tcl-chat-link').length === 1, 'Retire the previous nested owner');
+  nested.row.dataset.aTarget = 'chat-line-message';
+  nested.text.data = 'https://example.com/nested.png';
+  await waitFor(() => pinnedLink()?.href === nested.text.data, 'Return the link to the inner row');
+  expect(pin.querySelectorAll('.tcl-chat-link').length === 1, 'Retire the previous flat owner');
+  expect(pin.innerText === nested.text.data, 'Show the nested link only once');
+
+  delete nested.row.dataset.aTarget;
+  nested.text.data = 'https://example.com/flat-again.png';
+  await waitFor(() => pinnedLink()?.href === nested.text.data, 'Restore a flat pin');
+  // Both mutation records see the final DOM, even when the text changed first.
+  nested.text.data = 'https://example.com/text-first.png';
+  nested.row.dataset.aTarget = 'chat-line-message';
+  await waitFor(() => pinnedLink()?.href === nested.text.data, 'Update the text before the role');
+  await nextFrame();
+  expect(pin.innerText === nested.text.data, 'Do not reveal the original text below the link');
 }
 
 async function exerciseGifDescription(root: HTMLElement): Promise<void> {
@@ -165,6 +223,7 @@ async function exercise(): Promise<void> {
   try {
     if (location.pathname === '/emote-srcset-focus') {
       await exercisePreviewFocus(root);
+      await exercisePinnedUpdates(root);
     } else {
       await exerciseGifDescription(root);
     }
