@@ -109,12 +109,65 @@ function latestSocket(host: string): FixtureSocket | undefined {
   return sockets.filter((socket) => new URL(socket.url).host === host && !socket.closed).at(-1);
 }
 
+async function checkSevenTVSetIds(): Promise<void> {
+  const valid = sevenTVSet(firstSet, 'RecoveredSeven');
+  const invalid = [
+    { emote_set_id: 123, emote_set: { id: 123, emotes: [] } },
+    { emote_set_id: 123 },
+    { emote_set: { id: 123, emotes: [] } },
+    { emote_set_id: 'invalid', emote_set: valid.emote_set },
+    { emote_set_id: firstSet, emote_set: { id: 123 } },
+  ];
+  const request = { channelId: '124' };
+  for (const connection of invalid) {
+    let reads = 0;
+    globalThis.fetch = async () => {
+      reads++;
+      return response(connection);
+    };
+    const error = await loadEmotes('sevenTV', request).catch((cause: unknown) => cause);
+    expect(error instanceof Error, 'Reject invalid 7TV set IDs: ' + JSON.stringify(connection));
+    expect(reads === 1, 'Reject malformed connections before requesting a separate set');
+  }
+
+  globalThis.fetch = async () => response(valid);
+  const recovered = await loadEmotes('sevenTV', request);
+  expect(recovered.emotes[0]?.code === 'RecoveredSeven', 'Do not cache a malformed set as empty');
+  expect(recovered.sevenTVChannel?.setId === firstSet, 'Publish the recovered subscription ID');
+
+  globalThis.fetch = async () =>
+    response({ user: valid.user, emote_set_id: null, emote_set: null });
+  const absent = await loadEmotes('sevenTV', { channelId: '125' });
+  expect(absent.emotes.length === 0, 'Allow an explicitly absent 7TV set');
+  expect(absent.sevenTVChannel?.userId === userId, 'Keep watching a user with no active set');
+
+  globalThis.fetch = async () => response({ emote_set: valid.emote_set });
+  const embedded = await loadEmotes('sevenTV', { channelId: '126' });
+  expect(embedded.sevenTVChannel?.setId === firstSet, 'Allow the embedded set to supply its ID');
+
+  globalThis.fetch = async () => response({});
+  const missing = await loadEmotes('sevenTV', { channelId: '127' });
+  expect(!missing.sevenTVChannel && !missing.emotes.length, 'Allow an omitted set');
+
+  globalThis.fetch = async (input) => {
+    if (String(input).endsWith('/users/twitch/128')) {
+      return response({ emote_set_id: firstSet });
+    }
+    expect(String(input).endsWith('/emote-sets/' + firstSet), 'Load the declared 7TV set');
+    return response(valid.emote_set);
+  };
+  const separate = await loadEmotes('sevenTV', { channelId: '128' });
+  expect(separate.emotes[0]?.code === 'RecoveredSeven', 'Load a set without embedded emotes');
+}
+
 async function checkChannelResponses(): Promise<void> {
   const request = { channelId: '123' };
   const sevenTV = () => loadEmotes('sevenTV', request);
   const betterTTV = () => loadEmotes('betterTTV', request);
   const originalFetch = globalThis.fetch;
   try {
+    await checkSevenTVSetIds();
+
     const mismatched = { ...sevenTVSet(secondSet, 'OtherSet'), emote_set_id: firstSet };
     globalThis.fetch = async () => response(mismatched);
     const conflict = await sevenTV().catch((error: unknown) => error);

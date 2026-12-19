@@ -320,6 +320,9 @@
   "settingsInvalidValue": {
     "message": "Check the value"
   },
+  "settingsSaveUnconfirmed": {
+    "message": "Could not confirm the changes were saved"
+  },
   "settingsSaveFailed": {
     "message": "Could not save"
   },

@@ -141,8 +141,8 @@ export function mountSettingsPanel(
     }
 
     try {
-      await saveSettings(patch);
-      showStatus(operation, 'saved');
+      const result = await saveSettings(patch);
+      showStatus(operation, result);
     } catch {
       if (signal?.aborted) {
         return;
@@ -157,18 +157,13 @@ export function mountSettingsPanel(
 
   async function saveSite(change: PreviewSiteChange): Promise<boolean> {
     const operation = ++writeId;
-    try {
-      await changePreviewSite(change);
-      showStatus(operation, 'saved');
-      return true;
-    } catch {
-      if (change.action === 'forget') {
-        showStatus(operation, 'forgetFailed');
-      } else {
-        showStatus(operation, 'saveFailed');
-      }
+    const result = await changePreviewSite(change).catch(() => 'saveFailed' as const);
+    if (result !== 'saved' && change.action === 'forget') {
+      showStatus(operation, 'forgetFailed');
       return false;
     }
+    showStatus(operation, result);
+    return result === 'saved';
   }
 
   async function allowHeaderSite(input: string): Promise<boolean> {

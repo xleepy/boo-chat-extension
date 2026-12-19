@@ -69,12 +69,25 @@ function normalizeEmote(value: unknown): Emote | undefined {
   };
 }
 
+function readSetId(value: unknown, expectedId?: string): string | undefined {
+  if (value === undefined) {
+    return expectedId;
+  }
+  if (!isSevenTVId(value)) {
+    throw new Error('Invalid 7TV emote set ID');
+  }
+  if (expectedId && value !== expectedId) {
+    throw new Error('Unexpected 7TV emote set');
+  }
+  return value;
+}
+
 function parseEmoteSet(set: unknown, expectedId?: string): Emote[] {
   if (!isRecord(set) || !Array.isArray(set.emotes)) {
     throw new Error('Invalid 7TV emote set');
   }
-  if (expectedId && set.id !== undefined && set.id !== expectedId) {
-    throw new Error('Unexpected 7TV emote set');
+  if (expectedId) {
+    readSetId(set.id, expectedId);
   }
   return set.emotes.map(normalizeEmote).filter((emote) => emote !== undefined);
 }
@@ -85,10 +98,13 @@ function readChannel(connection: Record<string, unknown>): SevenTVChannel | unde
   if (isRecord(connection.user) && isSevenTVId(connection.user.id)) {
     channel.userId = connection.user.id;
   }
-  if (isSevenTVId(connection.emote_set_id)) {
-    channel.setId = connection.emote_set_id;
-  } else if (isRecord(embeddedSet) && isSevenTVId(embeddedSet.id)) {
-    channel.setId = embeddedSet.id;
+  // A connection can have no active set. Validate both IDs before using either one.
+  let setId = readSetId(connection.emote_set_id ?? undefined);
+  if (isRecord(embeddedSet)) {
+    setId = readSetId(embeddedSet.id, setId);
+  }
+  if (setId) {
+    channel.setId = setId;
   }
   if (channel.userId || channel.setId) {
     return channel;
@@ -116,7 +132,7 @@ export async function fetchSevenTVEmotes(channelId?: string): Promise<EmoteSet> 
   const setId = sevenTVChannel?.setId;
 
   if (isRecord(embeddedSet) && Array.isArray(embeddedSet.emotes)) {
-    return { emotes: parseEmoteSet(embeddedSet, setId), sevenTVChannel };
+    return { emotes: parseEmoteSet(embeddedSet), sevenTVChannel };
   }
   if (!setId) {
     return { emotes: [], sevenTVChannel };

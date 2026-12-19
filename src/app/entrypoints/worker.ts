@@ -15,6 +15,7 @@ import {
   saveRecentEmote,
 } from '@/entities/emote';
 import { isRecord } from '@/shared/lib/validation';
+import { StorageWriteError, writeLocalChanges } from '@/shared/lib/worker-write';
 
 let pendingWrite: Promise<unknown> = Promise.resolve();
 
@@ -30,7 +31,7 @@ function writeSettings(input: unknown): Promise<void> {
     if (!Object.keys(changes).length) {
       throw new Error('Invalid option');
     }
-    await chrome.storage.local.set(changes);
+    await writeLocalChanges(changes);
   });
 }
 
@@ -109,7 +110,9 @@ async function hasExactHostGrant(pattern: string): Promise<boolean> {
   return origins?.includes(pattern) ?? false;
 }
 
-async function revokePreviewAccess(site: string): Promise<void> {
+async function optionalPreviewGrant(
+  site: string,
+): Promise<BackgroundPreviewTarget['permission'] | undefined> {
   const target = backgroundPreviewTarget(site);
   if (!target) {
     return;
@@ -124,14 +127,21 @@ async function revokePreviewAccess(site: string): Promise<void> {
     return;
   }
   const granted = await hasExactHostGrant(pattern);
-  if (!granted) {
+  if (granted) {
+    return permission;
+  }
+}
+
+async function revokePreviewAccess(site: string): Promise<void> {
+  const permission = await optionalPreviewGrant(site);
+  if (!permission) {
     return;
   }
-  const removed = await chrome.permissions.remove(permission);
+  const removed = await chrome.permissions.remove(permission).catch(() => false);
   if (removed) {
     return;
   }
-  const stillGranted = await hasExactHostGrant(pattern);
+  const stillGranted = await hasExactHostGrant(permission.origins[0]);
   if (stillGranted) {
     throw new Error('Preview access still granted');
   }
@@ -213,6 +223,15 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, respond) => {
     result = requestPreviewAccess(raw.url);
   } else if (type === 'change-preview-site' && (isOptions || isTwitch)) {
     result = updatePreviewSite(raw);
+  } else if (type === 'has-preview-grant' && (isOptions || isTwitch)) {
+    const site = previewSite(raw.site);
+    if (!site) {
+      return false;
+    }
+    result = queueWrite(async () => {
+      const grant = await optionalPreviewGrant(site);
+      return Boolean(grant);
+    });
   }
   if (!result) {
     return false;
@@ -220,7 +239,13 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, respond) => {
 
   result.then(
     (value) => respond({ ok: true, value }),
-    () => respond({ ok: false }),
+    (error: unknown) => {
+      if (error instanceof StorageWriteError) {
+        respond({ ok: false, error: 'storage' });
+        return;
+      }
+      respond({ ok: false });
+    },
   );
   return true;
 });

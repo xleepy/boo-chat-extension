@@ -1,4 +1,6 @@
 import { isRecord } from '@/shared/lib/validation';
+import { sendWorkerWrite, writeLocalChanges } from '@/shared/lib/worker-write';
+import type { WriteResult } from '@/shared/lib/worker-write';
 
 const storageKeys = {
   image: 'previewSites',
@@ -142,14 +144,39 @@ export function watchPreviewSites(onChange: (patch: Partial<PreviewSites>) => vo
   };
 }
 
-export async function changePreviewSite(change: PreviewSiteChange): Promise<void> {
-  const reply: unknown = await chrome.runtime.sendMessage({
-    ...change,
-    type: 'change-preview-site',
-  });
-  if (!isRecord(reply) || reply.ok !== true) {
-    throw new Error('Preview site update unavailable');
+async function readAffectedLists(permissions: PreviewPermissions) {
+  const affected = purposes.filter((purpose) => permissions[purpose] !== undefined);
+  const stored = await chrome.storage.local.get(affected.map((purpose) => storageKeys[purpose]));
+  return { affected, stored };
+}
+
+async function isSiteChangeSaved(change: PreviewSiteChange): Promise<boolean> {
+  const site = previewSite(change.site);
+  const permissions = previewSitePermissions(change);
+  if (!site || !permissions) {
+    return false;
   }
+  if (permissions.background === false) {
+    // Twitch content scripts cannot inspect Chrome's optional host permissions.
+    const reply: unknown = await chrome.runtime.sendMessage({ type: 'has-preview-grant', site });
+    if (!isRecord(reply) || reply.ok !== true || reply.value !== false) {
+      return false;
+    }
+  }
+  const { affected, stored } = await readAffectedLists(permissions);
+  return affected.every((purpose) => {
+    const list = stored[storageKeys[purpose]];
+    if (list !== undefined && !Array.isArray(list)) {
+      return false;
+    }
+    return readSites(list).has(site) === permissions[purpose];
+  });
+}
+
+export function changePreviewSite(change: PreviewSiteChange): Promise<WriteResult> {
+  return sendWorkerWrite({ ...change, type: 'change-preview-site' }, () =>
+    isSiteChangeSaved(change),
+  );
 }
 
 // The worker serializes these updates across tabs.
@@ -166,8 +193,7 @@ export async function storePreviewSite(
   site: string,
   permissions: PreviewPermissions,
 ): Promise<void> {
-  const affected = purposes.filter((purpose) => permissions[purpose] !== undefined);
-  const stored = await chrome.storage.local.get(affected.map((purpose) => storageKeys[purpose]));
+  const { affected, stored } = await readAffectedLists(permissions);
   const changes: Record<string, string[]> = {};
   for (const purpose of affected) {
     const key = storageKeys[purpose];
@@ -183,6 +209,6 @@ export async function storePreviewSite(
     changes[key] = [...sites];
   }
   if (Object.keys(changes).length) {
-    await chrome.storage.local.set(changes);
+    await writeLocalChanges(changes);
   }
 }

@@ -386,16 +386,13 @@ class LinkPreview {
   private async remember(): Promise<void> {
     this.saving = 'pending';
     this.sync();
-    try {
-      await changePreviewSite({
-        action: 'allow',
-        purpose: this.purpose,
-        site: this.requestUrl.origin,
-      });
-    } catch {
-      if (this.saving === 'pending') {
-        this.saving = 'unconfirmed';
-      }
+    const result = await changePreviewSite({
+      action: 'allow',
+      purpose: this.purpose,
+      site: this.requestUrl.origin,
+    }).catch(() => 'unconfirmed');
+    if (result === 'unconfirmed' && this.saving === 'pending') {
+      this.saving = 'unconfirmed';
     }
     this.sync();
   }

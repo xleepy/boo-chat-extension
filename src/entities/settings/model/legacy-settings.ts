@@ -88,8 +88,12 @@ function legacyFilter(row: unknown): FilterRule | undefined {
   const isText = type === 'text' || type === 'exact';
   const wrapped = keyword.startsWith('<') && keyword.endsWith('>');
   if (isText && wrapped) {
+    const pattern = keyword.slice(1, -1);
+    if (!pattern.trim()) {
+      return;
+    }
     rule.type = 'exact';
-    rule.pattern = keyword.slice(1, -1);
+    rule.pattern = pattern;
   }
   return rule;
 }

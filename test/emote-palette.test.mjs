@@ -360,6 +360,10 @@ async function checkSettingsDialog({ send, evaluate }) {
   await waitForFixtureAction(evaluate, 'backgroundClicks', '1');
 }
 
+function pressSpace(name) {
+  return { name, input: { key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' } };
+}
+
 async function confirmFixtureActions({ send, evaluate }, { dataKey, steps }) {
   const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' };
   for (const step of steps) {
@@ -822,11 +826,12 @@ testInBrowser(
         steps: [
           'empty',
           'imported',
-          {
-            name: 'resetStripe',
-            input: { key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' },
-          },
+          pressSpace('resetStripe'),
           'invalidSite',
+          'saveSite',
+          pressSpace('rejected'),
+          pressSpace('saveSetting'),
+          pressSpace('unknown'),
         ],
       }),
     ),

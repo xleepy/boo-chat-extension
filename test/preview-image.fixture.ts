@@ -986,6 +986,56 @@ async function checkBlockedLink(): Promise<void> {
   });
 }
 
+async function checkLostSiteReply(): Promise<void> {
+  const site = 'https://lost-reply.example.test';
+  const pattern = site + '/*';
+  const { sendMessage } = chrome.runtime;
+  const { remove } = chrome.permissions;
+  const forget = () => changePreviewSite({ action: 'forget', purpose: 'all', site });
+  let writes = 0;
+  let deliver = true;
+  Object.assign(chrome.runtime, {
+    async sendMessage(message: { type: string }) {
+      if (message.type !== 'change-preview-site') {
+        return sendMessage(message);
+      }
+      writes++;
+      if (deliver) {
+        await sendMessage(message);
+      }
+      return { invalid: true };
+    },
+  });
+  try {
+    const saved = await changePreviewSite({ action: 'allow', purpose: 'link', site: site + '/' });
+    expect(saved === 'saved' && writes === 1, 'Confirm the canonical origin without retrying');
+    await changePreviewSite({ action: 'allow', purpose: 'headers', site });
+    deliver = false;
+    const partial = await changePreviewSite({ action: 'set-link-mode', mode: 'auto', site });
+    expect(partial === 'unconfirmed', 'Auto also requires the header permission to be cleared');
+    deliver = true;
+    await forget();
+    chromePreviewGrants.add(pattern);
+    deliver = false;
+    const missed = await forget();
+    expect(missed === 'unconfirmed', 'Empty lists cannot confirm removal of a Chrome grant');
+    deliver = true;
+    await changePreviewSite({ action: 'allow', purpose: 'image', site });
+    chrome.permissions.remove = async (permission) => {
+      await remove(permission);
+      throw new Error('Lost permission removal reply');
+    };
+    const removed = await forget();
+    expect(removed === 'saved', 'Finish clearing the lists once Chrome confirms revocation');
+    const images = await readPreviewSites('image');
+    expect(!images.has(site) && !chromePreviewGrants.has(pattern), 'Clear both forms of access');
+  } finally {
+    chrome.runtime.sendMessage = sendMessage;
+    chrome.permissions.remove = remove;
+    await forget();
+  }
+}
+
 async function checkAccessRecovery(): Promise<void> {
   const site = 'https://recovery.example.test';
   const pattern = site + '/*';
@@ -1020,6 +1070,8 @@ async function checkAccessRecovery(): Promise<void> {
     const confirmed = await request();
     expect(confirmed === true, 'Confirm a successful write after a lost reply');
     expect(chromePreviewGrants.has(pattern), 'Keep the confirmed grant');
+    const saved = await changePreviewSite({ action: 'allow', purpose: 'link', site });
+    expect(saved === 'saved', 'Confirm committed site changes after a storage error');
     local.set = set;
     await forget();
 
@@ -1855,6 +1907,7 @@ async function exercisePreviews(): Promise<void> {
   await checkBlockedLink();
   await checkExtensionlessLinks(jpeg);
   await checkAccessRecovery();
+  await checkLostSiteReply();
   await checkBackgroundAccess(jpeg);
   await checkPreviewMenu();
   await checkInlineActions(webp);
