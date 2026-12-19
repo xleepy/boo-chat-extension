@@ -153,6 +153,9 @@ class Chat {
       if (record.attributeName === 'srcset' && !element?.matches(NATIVE_GIF)) {
         continue;
       }
+      if (record.attributeName === 'data-a-target' && element instanceof HTMLElement) {
+        this.rows.updateRowBoundary(element);
+      }
       const row = element?.closest<HTMLElement>(ROW);
       const titleChanged = record.attributeName === 'title';
       if (titleChanged && element?.getAttribute('title') === '') {
@@ -170,11 +173,7 @@ class Chat {
         if (!(node instanceof HTMLElement) || node.closest(OWNED)) {
           continue;
         }
-        if (node.matches(ROW)) {
-          this.rows.enqueue(node);
-        } else if (!row) {
-          this.rows.enqueueWithin(node);
-        }
+        this.rows.enqueueWithin(node);
 
         if (row) {
           continue;

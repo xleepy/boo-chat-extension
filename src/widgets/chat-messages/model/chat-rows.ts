@@ -218,8 +218,25 @@ export class ChatRows {
     this.requestFrame();
   }
 
-  enqueueWithin(container: ParentNode): void {
-    for (const row of container.querySelectorAll<HTMLElement>(ROW)) this.queue.add(row);
+  // Twitch can add or remove a nested message role without replacing any nodes.
+  updateRowBoundary(element: HTMLElement): void {
+    if (!element.matches(ROW)) {
+      this.releaseRow(element);
+      return;
+    }
+    const wrapper = element.parentElement?.closest<HTMLElement>(ROW);
+    if (wrapper) {
+      this.enqueue(wrapper);
+    }
+  }
+
+  enqueueWithin(container: HTMLElement): void {
+    if (container.matches(ROW)) {
+      this.queue.add(container);
+    }
+    for (const row of container.querySelectorAll<HTMLElement>(ROW)) {
+      this.queue.add(row);
+    }
     this.requestFrame();
   }
 
@@ -269,27 +286,41 @@ export class ChatRows {
   }
 
   private renderRow(row: HTMLElement, context: RowRenderContext): void {
+    // A pin can wrap another row. Only the closest row owns the message and its controls.
+    const body = row.querySelector<HTMLElement>(BODY);
+    if (body && body.closest(ROW) !== row) {
+      this.releaseRow(row);
+      return;
+    }
+    const focused = document.activeElement;
     this.clearRow(row);
     const state = this.rowStates.getOrInsertComputed(row, () => ({
       changes: new MessageChanges(),
       previews: new MessagePreviews(this.isPreviewSiteAllowed, this.locale),
     }));
     try {
-      const textToCopy = this.renderMessage(row, state, context);
+      const textToCopy = this.renderMessage(row, body, state, context);
       this.copyActions?.update(row, textToCopy);
       this.updateReplyTooltip(row, context.settings.showReplies);
     } finally {
       state.previews.finish();
     }
+    // Rebuilding a text fragment detaches even a reused preview. Restore only the same control.
+    if (!(focused instanceof HTMLElement) || !row.contains(focused)) {
+      return;
+    }
+    if (document.activeElement === document.body) {
+      focused.focus({ preventScroll: true });
+    }
   }
 
   private renderMessage(
     row: HTMLElement,
+    body: HTMLElement | null,
     state: RowState,
     { settings, emotes, channelLogin }: RowRenderContext,
   ): string | undefined {
     const { changes, previews } = state;
-    const body = row.querySelector<HTMLElement>(BODY);
     const notice = row.querySelector<HTMLElement>(NOTICE);
     const parts = messageParts(row, body);
     const message = messageInfo(row, body, parts);

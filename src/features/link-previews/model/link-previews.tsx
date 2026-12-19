@@ -129,6 +129,10 @@ class LinkPreview {
     if (task === this.task) {
       return;
     }
+    // Switching off automatic link downloads also retires the failed download's retry.
+    if (this.task === 'offer-access' && (task === undefined || task === 'headers')) {
+      this.backgroundAccess = 'idle';
+    }
     this.task = task;
     const keepReadyImage = this.hasReadyDirectPreview && shouldDownloadImage(task);
     if (keepReadyImage) {

@@ -22,6 +22,12 @@ export function allowedPreviewTask({
   canShowImage,
   canCheckHeaders,
 }: PreviewPermissions): PreviewTask | undefined {
+  if (purpose === 'link' && !canShowImage) {
+    if (canCheckHeaders) {
+      return 'headers';
+    }
+    return;
+  }
   if (access === 'needed' || access === 'requesting' || access === 'unavailable') {
     return 'offer-access';
   }
@@ -32,10 +38,5 @@ export function allowedPreviewTask({
   if (canShowImage) {
     return 'image';
   }
-  if (purpose === 'image') {
-    return 'offer';
-  }
-  if (canCheckHeaders) {
-    return 'headers';
-  }
+  return 'offer';
 }

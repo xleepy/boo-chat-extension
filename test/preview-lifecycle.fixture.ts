@@ -34,6 +34,11 @@ function checkPolicy(): void {
   );
   for (const access of ['needed', 'requesting', 'unavailable'] as const) {
     expect(allowedPreviewTask({ ...chosen, access }) === 'offer-access', 'Wait for host access');
+    expect(allowedPreviewTask({ ...link, access }) === undefined, 'Off cancels the link retry');
+    expect(
+      allowedPreviewTask({ ...link, access, canCheckHeaders: true }) === 'headers',
+      'Ask only checks headers after switching modes',
+    );
   }
   for (const access of ['confirmed', 'observed'] as const) {
     expect(allowedPreviewTask({ ...chosen, access }) === 'background-image', 'Use granted access');
