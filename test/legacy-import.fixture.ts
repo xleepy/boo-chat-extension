@@ -368,14 +368,27 @@ async function exerciseImport(): Promise<void> {
           if (action === 'rejected') {
             return { ok: false };
           }
-          if (action === 'unknown') {
+          if (action === 'unknown' || action === 'delayedStripe') {
             return undefined;
+          }
+          if (action === 'retryStripe') {
+            // Re-saving the stored value does not emit a storage change.
+            return { ok: message.settings?.stripeColor === local.data.stripeColor };
           }
           const reply = await send(message, options);
           if (message.settings?.stripeColor === '') {
             await resetReply.promise;
           }
-          if (action === 'saveSetting' || message.type === 'change-preview-site') {
+          if (action === 'saveSetting') {
+            // The form already received onChanged before both acknowledgements were lost.
+            const { get } = local;
+            local.get = async () => {
+              local.get = get;
+              throw new Error('Storage unavailable during readback');
+            };
+            throw new Error('Lost reply after commit');
+          }
+          if (message.type === 'change-preview-site') {
             throw new Error('Lost reply after commit');
           }
           return reply;
@@ -591,14 +604,41 @@ async function exerciseImport(): Promise<void> {
     result.dataset.confirmImport = 'saveSetting';
     await waitFor(
       () => status() === russian.settingsSaved.message && local.data.stripeColor === '#352b44',
-      'Recognize a saved preference after losing the reply',
+      'An earlier storage event can confirm a write even when the reply and readback fail',
     );
     result.dataset.confirmImport = 'unknown';
-    await waitFor(
-      () => status() === russian.settingsSaveUnconfirmed.message,
-      'Distinguish a missing acknowledgement from rejection',
-    );
+    const unconfirmed = () => status()?.includes(russian.settingsSaveUnconfirmed.message);
+    await waitFor(unconfirmed, 'Distinguish a missing acknowledgement from rejection');
     expect(!checkbox.checked, 'Keep the input while the outcome is unknown');
+    expect(!container.querySelector(picker), 'The color picker must follow the unconfirmed switch');
+    expect(local.data.stripeColor === '#352b44', 'Keep the last confirmed color in storage');
+
+    const other = container.querySelector<HTMLInputElement>('input[name="showNameColors"]');
+    expect(other?.checked, 'Start with colored names');
+    other.focus();
+    result.dataset.confirmImport = 'saveOther';
+    await waitFor(() => local.data.showNameColors === false, 'Save an unrelated setting');
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    expect(
+      unconfirmed() && status()?.includes(russian.settingsStripeColor.message),
+      'Saving another preference must not hide the unconfirmed color',
+    );
+    expect(!checkbox.checked && !container.querySelector(picker), 'Keep the edited fields in sync');
+
+    checkbox.focus();
+    result.dataset.confirmImport = 'retryStripe';
+    await waitFor(
+      () => status() === russian.settingsSaved.message && container.querySelector(picker),
+      'Clear the warning when the same preference is confirmed',
+    );
+    result.dataset.confirmImport = 'delayedStripe';
+    await waitFor(unconfirmed, 'Keep the warning while a late storage event is pending');
+    await local.set({ stripeColor: '' });
+    await waitFor(() => !unconfirmed(), 'A late storage update resolves the pending field');
+    expect(
+      !checkbox.checked && !container.querySelector(picker),
+      'Keep the confirmed stripe state',
+    );
   } finally {
     lifetime.abort();
     container.remove();
