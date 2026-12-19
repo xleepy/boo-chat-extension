@@ -225,9 +225,16 @@ export class ChatRows {
       return;
     }
     const wrapper = element.parentElement?.closest<HTMLElement>(ROW);
-    if (wrapper) {
-      this.enqueue(wrapper);
+    if (!wrapper) {
+      return;
     }
+    // A prior text mutation may have queued the inner row first. Release the old
+    // owner now so its cleanup cannot undo the inner row's changes after render.
+    if (wrapper.querySelector(BODY)?.closest(ROW) === element) {
+      this.releaseRow(wrapper);
+      return;
+    }
+    this.enqueue(wrapper);
   }
 
   enqueueWithin(container: HTMLElement): void {
