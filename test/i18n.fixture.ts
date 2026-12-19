@@ -71,21 +71,18 @@ async function exerciseLocale(): Promise<void> {
     const image = new URL('https://example.com/image.jpg');
     anchor.href = image.href;
     anchor.textContent = 'Image';
-    previews.add(
-      { target: image, image },
-      {
-        anchor,
-        mode: 'preview',
-        changes: {
-          insertAfter(source, preview) {
-            source.parentNode?.insertBefore(preview, source.nextSibling);
-          },
-          setHidden(source, hidden) {
-            source.toggleAttribute('hidden', hidden);
-          },
+    previews.add(image, {
+      anchor,
+      mode: 'preview',
+      changes: {
+        insertAfter(source, preview) {
+          source.parentNode?.insertBefore(preview, source.nextSibling);
+        },
+        setHidden(source, hidden) {
+          source.toggleAttribute('hidden', hidden);
         },
       },
-    );
+    });
     previews.finish();
 
     const tabName = (pane: HTMLElement) => pane.querySelector('#tab-general')?.textContent;

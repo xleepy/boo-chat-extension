@@ -1833,9 +1833,23 @@ async function checkOffscreenPreviews(mediaMode: 'both' | 'preview'): Promise<vo
         'Keep a released preview idle while the chat renders again' + label,
       );
 
+      holdsRequests = true;
+      scrollTo(row, 0);
+      await waitFor(() => requestCount(url) === requested + 1, 'Start restoring the image' + label);
+      scrollTo(preview, -preview.getBoundingClientRect().height - 260);
+      await waitFor(() => cancelled.includes(url), 'Cancel an interrupted restore' + label);
+      await nextFrames(2);
+      const reserved = placeholder(row)?.getBoundingClientRect();
+      expect(
+        reserved?.width === width && reserved.height === height,
+        'Keep the image box after cancelling a restore' + label,
+      );
+
+      holdsRequests = false;
+      const beforeRestore = requestCount(url);
       scrollTo(row, 0);
       await waitFor(() => image(row), 'Restore a preview that returns' + label);
-      expect(requestCount(url) === requested + 1, 'Download a returning preview once' + label);
+      expect(requestCount(url) === beforeRestore + 1, 'Download a returning preview once' + label);
     }
 
     // A request that has not finished is cancelled when its link leaves the band.

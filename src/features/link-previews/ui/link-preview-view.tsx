@@ -4,17 +4,25 @@ import { flushSync } from 'react-dom';
 import type { MessageKey } from '@/shared/i18n';
 import { useI18n } from '@/shared/ui/i18n';
 import type { PreviewSize } from '../model/preview-loader';
+import type { PreviewSource } from '../model/preview-source';
 
-export type PreviewAction = 'once' | 'remember' | 'access';
-export type PreviewPhase = 'waiting' | 'saving' | 'loading' | 'access' | 'authorizing' | 'ready';
+export type ChoosePreview = (
+  action: 'once' | 'remember' | 'access',
+  event: MouseEvent['nativeEvent'],
+) => void;
 
 interface PreviewControlsProps {
-  phase: Exclude<PreviewPhase, 'ready'>;
+  phase: 'waiting' | 'saving' | 'loading' | 'access' | 'authorizing';
   purpose: 'image' | 'link';
   canRemember: boolean;
   requestHost: string;
-  onChoose: (action: PreviewAction, event: MouseEvent['nativeEvent']) => void;
+  onChoose: ChoosePreview;
 }
+
+// A released image keeps its dimensions until it returns to view.
+export type PreviewDisplay =
+  | { phase: 'ready'; size: PreviewSize; imageUrl?: string }
+  | { phase: PreviewControlsProps['phase']; statusKey?: MessageKey; canRemember?: boolean };
 
 const primaryControls: Record<
   PreviewControlsProps['phase'],
@@ -48,7 +56,7 @@ function PreviewControls({
   const { action, label } = primaryControls[phase];
   const showRemember = canRemember && phase === 'waiting';
   const showMenu = showRemember && menuOpen;
-  const controlsId = (showMenu && menuId) || undefined;
+  const controlsId = showMenu ? menuId : undefined;
 
   function choosePrimary(event: MouseEvent<HTMLButtonElement>): void {
     if (action) {
@@ -137,38 +145,27 @@ function PreviewControls({
 }
 
 export function LinkPreviewView({
-  phase,
-  purpose,
-  canRemember,
-  statusKey,
-  href,
-  targetHost,
-  requestHost,
-  imageUrl,
-  imageSize,
+  source,
+  display,
   showDestination,
   onChoose,
-}: Omit<PreviewControlsProps, 'phase'> & {
-  phase: PreviewPhase;
-  statusKey?: MessageKey;
-  href: string;
-  targetHost: string;
-  // Without an image URL, the ready preview keeps the image's space with a blank placeholder.
-  imageUrl?: string;
-  imageSize?: PreviewSize;
+}: {
+  source: PreviewSource;
+  display: PreviewDisplay;
   showDestination: boolean;
+  onChoose: ChoosePreview;
 }) {
   const { message } = useI18n();
   const statusId = useId();
 
-  if (phase === 'ready') {
-    const destination = message('previewOpenSite', [targetHost]);
+  if (display.phase === 'ready') {
+    const destination = message('previewOpenSite', [source.target.host]);
+    const { imageUrl, size } = display;
     const hasImage = imageUrl !== undefined;
-    const showPlaceholder = !hasImage && imageSize !== undefined;
     return (
       <a
         className="tcl-preview-link"
-        href={href}
+        href={source.target.href}
         aria-label={destination}
         target="_blank"
         rel="noopener noreferrer"
@@ -182,11 +179,11 @@ export function LinkPreviewView({
               referrerPolicy="no-referrer"
             />
           )}
-          {showPlaceholder && (
+          {!hasImage && (
             <canvas
               className="tcl-preview-placeholder"
-              width={imageSize.width}
-              height={imageSize.height}
+              width={size.width}
+              height={size.height}
               aria-hidden="true"
             />
           )}
@@ -197,15 +194,16 @@ export function LinkPreviewView({
       </a>
     );
   }
+  const { phase, statusKey, canRemember = false } = display;
   const showAccessHint = phase === 'access' && !statusKey;
   const describedBy = ((showAccessHint || statusKey) && statusId) || undefined;
   return (
     <>
       <PreviewControls
         phase={phase}
-        purpose={purpose}
+        purpose={source.purpose}
         canRemember={canRemember}
-        requestHost={requestHost}
+        requestHost={source.requestUrl.host}
         describedBy={describedBy}
         onChoose={onChoose}
       />
