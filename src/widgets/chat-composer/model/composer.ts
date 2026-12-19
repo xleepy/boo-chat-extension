@@ -112,6 +112,24 @@ function emoteText(code: string, prefix: string): string {
   return code + ' ';
 }
 
+function lineBeforeSelection(editor: HTMLElement, range: Range): string {
+  const prefix = range.cloneRange();
+  prefix.collapse(true);
+  prefix.setStart(editor, 0);
+  // Range.toString() joins text across line breaks and paragraph boundaries.
+  for (const boundary of editor.querySelectorAll('br, div, p')) {
+    if (!prefix.intersectsNode(boundary)) {
+      continue;
+    }
+    if (boundary.contains(prefix.endContainer)) {
+      prefix.setStart(boundary, 0);
+    } else {
+      prefix.setStartAfter(boundary);
+    }
+  }
+  return prefix.toString();
+}
+
 function insertEmoteCode(editor: HTMLElement, code: string, replaceLength: number): boolean {
   if (!canEdit(editor)) return false;
 
@@ -142,10 +160,7 @@ function insertEmoteCode(editor: HTMLElement, code: string, replaceLength: numbe
     if (!placeCaretAtEnd(editor, selection, slate)) return false;
   }
   const range = selection.getRangeAt(0);
-  const prefix = range.cloneRange();
-  prefix.collapse(true);
-  prefix.setStart(editor, 0);
-  const text = emoteText(code, prefix.toString());
+  const text = emoteText(code, lineBeforeSelection(editor, range));
   if (slate) {
     return insertSlateText(editor, text, range);
   }

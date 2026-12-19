@@ -568,6 +568,12 @@ async function checkEmoteReplacement(input) {
   assert.equal(editable, 'hello FixtureWave ', 'Separate the code in a contenteditable field');
   const slate = await evaluate('recentEmotesFixture.replaceEditableSelection(true)');
   assert.deepEqual(slate, { text: ' FixtureWave ', start: 5, end: 10 });
+  const afterBreak = await evaluate("recentEmotesFixture.replaceEditableSelection(false, 'br')");
+  assert.equal(afterBreak, 'hello\nFixtureWave ', 'A line break already separates the emote');
+  const newBlock = await evaluate("recentEmotesFixture.replaceEditableSelection(true, 'block')");
+  assert.deepEqual(newBlock, { text: 'FixtureWave ', start: 0, end: 5 });
+  const inline = await evaluate("recentEmotesFixture.replaceEditableSelection(true, 'inline')");
+  assert.deepEqual(inline, { text: ' FixtureWave ', start: 0, end: 5 });
 }
 
 testInBrowser(
