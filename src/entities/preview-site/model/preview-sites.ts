@@ -101,45 +101,73 @@ export async function readPreviewSites(purpose: PreviewSitePurpose): Promise<Set
   return readSites(stored[key]);
 }
 
-// Publish one initial snapshot, then a patch for each storage event. A change that
-// races the initial read supersedes only its own list, including when a key is removed.
+const refreshers = new Set<() => Promise<void>>();
+
+// An already saved site produces no storage event if the initial read missed it.
+export async function refreshPreviewSites(): Promise<void> {
+  await Promise.all(Array.from(refreshers, (refresh) => refresh()));
+}
+
 export function watchPreviewSites(onChange: (patch: Partial<PreviewSites>) => void): () => void {
-  let initial: Partial<PreviewSites> | undefined = {};
+  let pending: Partial<PreviewSites> | undefined;
+  let reading: Promise<void> | undefined;
+  let initialized = false;
   let stopped = false;
   const listener = (changes: Record<string, chrome.storage.StorageChange>) => {
     // Chrome can still call a listener removed during the same dispatch.
     if (stopped) {
       return;
     }
-    const patch = initial ?? {};
+    const patch: Partial<PreviewSites> = {};
     for (const purpose of purposes) {
       const change = changes[storageKeys[purpose]];
       if (change) {
         patch[purpose] = readSites(change.newValue);
       }
     }
-    if (!initial && Object.keys(patch).length) {
+    // Events during a read supersede the corresponding lists, including revocations.
+    if (pending) {
+      Object.assign(pending, patch);
+    }
+    if (initialized && Object.keys(patch).length) {
       onChange(patch);
     }
   };
 
-  function initialize(stored: Record<string, unknown>): void {
-    if (!initial) {
+  function publish(stored?: Record<string, unknown>): void {
+    reading = undefined;
+    if (!pending) {
+      return;
+    }
+    const snapshot = pending;
+    pending = undefined;
+    // Start without permissions on the first failure. Keep observed lists on later failures.
+    if (!stored && initialized) {
       return;
     }
     for (const purpose of purposes) {
-      initial[purpose] ??= readSites(stored[storageKeys[purpose]]);
+      snapshot[purpose] ??= readSites(stored?.[storageKeys[purpose]]);
     }
-    const snapshot = initial;
-    initial = undefined;
+    initialized = true;
     onChange(snapshot);
   }
 
+  function refresh(): Promise<void> {
+    if (reading) {
+      return reading;
+    }
+    pending = {};
+    reading = chrome.storage.local.get(Object.values(storageKeys)).then(publish, () => publish());
+    return reading;
+  }
+
   chrome.storage.local.onChanged.addListener(listener);
-  void chrome.storage.local.get(Object.values(storageKeys)).then(initialize, () => initialize({}));
+  refreshers.add(refresh);
+  void refresh();
   return () => {
     stopped = true;
-    initial = undefined;
+    pending = undefined;
+    refreshers.delete(refresh);
     chrome.storage.local.onChanged.removeListener(listener);
   };
 }

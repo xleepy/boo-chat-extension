@@ -8,7 +8,7 @@ import {
   requestBackgroundPreviewAccess,
   runPreviewTask,
 } from '@/entities/preview-image';
-import { changePreviewSite } from '@/entities/preview-site';
+import { changePreviewSite, refreshPreviewSites } from '@/entities/preview-site';
 import type { PreviewSitePurpose } from '@/entities/preview-site';
 import { LinkPreviewView } from '../ui/link-preview-view';
 import type { PreviewAction, PreviewPhase } from '../ui/link-preview-view';
@@ -391,7 +391,10 @@ class LinkPreview {
       purpose: this.purpose,
       site: this.requestUrl.origin,
     }).catch(() => 'unconfirmed');
-    if (result === 'unconfirmed' && this.saving === 'pending') {
+    if (result === 'saved' && this.saving === 'pending') {
+      await refreshPreviewSites();
+    }
+    if (this.saving === 'pending') {
       this.saving = 'unconfirmed';
     }
     this.sync();
