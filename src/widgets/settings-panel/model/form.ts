@@ -1,4 +1,4 @@
-import type { SettingKey, Settings } from '@/entities/settings';
+import type { Settings } from '@/entities/settings';
 
 export const settingsTabs = [
   { id: 'general', label: 'settingsTabGeneral' },
@@ -24,8 +24,4 @@ export type SettingsNotice = keyof typeof settingsNotices;
 export interface SettingsFields {
   settings: Settings;
   disabled: boolean;
-}
-
-export function inputValue(name: SettingKey, value: Settings[SettingKey]): string {
-  return name === 'stripeColor' && value === '' ? '#352b44' : String(value);
 }

@@ -1,5 +1,11 @@
 import russian from '@/shared/i18n/locales/ru.json';
-import { normalizeSettings } from '@/entities/settings';
+import { matchRule, readRules } from '@/widgets/chat-messages/lib/filters';
+import {
+  applyLegacyImport,
+  approveLegacyImport,
+  normalizeSettings,
+  readLegacySettings,
+} from '@/entities/settings';
 
 const extensionId = 'fixture-extension';
 const optionsPage = 'chrome-extension://' + extensionId + '/options.html';
@@ -116,6 +122,10 @@ function checkSettingsValidation(): void {
     'Trim the font without modifying the input',
   );
   expect(settings.hideRules === input.hideRules, 'Accept rules at the length limit');
+  const sizes = normalizeSettings({ fontSize: 1, chatWidth: 100 });
+  expect(sizes.fontSize === 8 && sizes.chatWidth === 220, 'Store the sizes actually rendered');
+  const twitch = normalizeSettings({ fontSize: 0, chatWidth: 0 });
+  expect(twitch.fontSize === 0 && twitch.chatWidth === 0, 'Keep Twitch sizing at zero');
   const invalid = normalizeSettings({
     copyMessages: 1,
     emoteMargin: NaN,
@@ -133,9 +143,61 @@ function checkSettingsValidation(): void {
   expect(Object.keys(invalid).length === 0, 'Reject invalid values and unknown keys');
 }
 
+function checkLegacyFilters(): void {
+  const rte = {
+    blacklistKeywords: {
+      global: { keyword: 'all' },
+      empty: { keyword: 'everywhere', channels: [] },
+      scoped: { keyword: 'only', channels: ['foo ', '#foo'] },
+      malformed: { keyword: 'broken', channels: 'foo' },
+      invalid: { keyword: 'spam', channels: [' ', '#foo'] },
+    },
+    highlightKeywords: { invalid: { keyword: 'spam', channels: [null] } },
+  };
+  localStorage.setItem('rte_settings', JSON.stringify(rte));
+  try {
+    const settings = readLegacySettings(localStorage);
+    expect(settings.hideRules === '=all\n=everywhere\n[foo] =only', 'Never widen a scoped rule');
+    expect(settings.highlightRules === undefined, 'Skip a list with no usable rules');
+    const rules = readRules(settings.hideRules);
+    const message = { text: 'only', user: 'viewer', badges: [] };
+    expect(matchRule(rules, message, 'foo'), 'Apply a trimmed login to its own channel');
+    expect(!matchRule(rules, message, 'bar'), 'Keep the rule out of other chats');
+    expect(!matchRule(rules, { ...message, text: 'spam' }, 'bar'), 'Skip invalid scopes');
+  } finally {
+    localStorage.removeItem('rte_settings');
+  }
+}
+
+async function checkLostImportReply(): Promise<void> {
+  const local = storage(() => {});
+  const session = storage(() => {});
+  const settings = { copyMessages: false, fontSize: 12 };
+  const runtime = {
+    async sendMessage() {
+      await applyLegacyImport(settings);
+      throw new Error('Simulated lost reply');
+    },
+  };
+  Object.assign(globalThis, { chrome: { storage: { local, session }, runtime } });
+  const result = await approveLegacyImport(settings);
+  expect(result === 'imported', 'Recognize a committed import after losing its reply');
+  await local.set({ fontSize: 15 });
+  const different = await approveLegacyImport(settings);
+  expect(different === 'unconfirmed', 'A marker alone does not confirm the reviewed values');
+  local.get = async () => {
+    throw new Error('Simulated unavailable storage');
+  };
+  const unknown = await approveLegacyImport(settings);
+  expect(unknown === 'unconfirmed', 'A failed readback does not mean the write was rejected');
+}
+
 async function exerciseImport(): Promise<void> {
   checkSettingsValidation();
+  checkLegacyFilters();
+  await checkLostImportReply();
   let receive: Listener | undefined;
+  const resetReply = Promise.withResolvers<void>();
   const onChanged = event<[Changes, string]>();
   const local = storage((changes) => onChanged.dispatch(changes, 'local'), {
     blurPreviews: true,
@@ -168,7 +230,13 @@ async function exerciseImport(): Promise<void> {
             receive = listener;
           },
         },
-        sendMessage: (message: unknown) => send(message, options),
+        async sendMessage(message: { settings?: { stripeColor?: string } }) {
+          const reply = await send(message, options);
+          if (message.settings?.stripeColor === '') {
+            await resetReply.promise;
+          }
+          return reply;
+        },
       },
     },
   });
@@ -285,10 +353,8 @@ async function exerciseImport(): Promise<void> {
       valueFor(russian.settingsBlurPreviews.message) === undefined,
       'Omit previously saved preferences',
     );
-    expect(
-      (await send({ type: 'import-settings', settings: reviewed }, twitch)) === undefined,
-      'Only the options page may confirm an import',
-    );
+    const unauthorized = await send({ type: 'import-settings', settings: reviewed }, twitch);
+    expect(unauthorized === undefined, 'Only the options page may confirm an import');
 
     await send({ type: 'stage-legacy-settings', settings: { reverseChat: false } }, twitch);
     await send({ type: 'save-settings', settings: { copyMessages: true } }, options);
@@ -313,6 +379,36 @@ async function exerciseImport(): Promise<void> {
 
     await send({ type: 'stage-legacy-settings', settings: { sevenTV: false } }, twitch);
     expect(Object.keys(session.data).length === 0, 'Respect the marker on a later Twitch load');
+
+    await local.set({ stripeColor: '#123456' });
+    container.querySelector<HTMLButtonElement>('#tab-chat')?.click();
+    const picker = 'input[type="color"][name="stripeColor"]';
+    await waitFor(() => container.querySelector(picker), 'Show the custom stripe color');
+    const custom = container.querySelector<HTMLInputElement>(
+      'input[type="checkbox"][name="stripeColor"]',
+    );
+    expect(custom?.checked, 'Offer a way to restore the Twitch theme');
+    custom.focus();
+    result.dataset.confirmImport = 'resetStripe';
+    await waitFor(
+      () => local.data.stripeColor === '' && !container.querySelector(picker),
+      'Reset the stripe color to the Twitch theme',
+    );
+    container.querySelector<HTMLButtonElement>('#tab-media')?.click();
+    container.querySelector<HTMLElement>('#media summary')?.click();
+    const site = container.querySelector<HTMLInputElement>('[name="previewHeaderSite"]');
+    expect(site, 'Show preview site input');
+    site.value = 'bad site';
+    site.focus();
+    expect(document.activeElement === site, 'Focus the site input before pressing Enter');
+    result.dataset.confirmImport = 'invalidSite';
+    const invalid = () =>
+      container.querySelector('#status')?.textContent === russian.settingsInvalidValue.message;
+    await waitFor(invalid, 'Reject the invalid site');
+    expect(site.value === 'bad site', 'Leave the invalid address available for correction');
+    resetReply.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 16));
+    expect(invalid(), 'An older write must not overwrite the latest validation status');
   } finally {
     lifetime.abort();
     container.remove();

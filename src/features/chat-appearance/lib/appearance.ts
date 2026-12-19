@@ -27,8 +27,8 @@ export function applyAppearance(settings: Settings): void {
   style.setProperty('--tcl-image-height', settings.imageHeight + 'px');
   style.setProperty('--tcl-highlight', settings.highlightColor);
   style.setProperty('--tcl-highlight-opacity', settings.highlightOpacity + '%');
-  style.setProperty('--tcl-chat-width', Math.max(220, settings.chatWidth) + 'px');
-  style.setProperty('--tcl-font-size', Math.max(8, settings.fontSize) + 'px');
+  style.setProperty('--tcl-chat-width', settings.chatWidth + 'px');
+  style.setProperty('--tcl-font-size', settings.fontSize + 'px');
   if (settings.fontFamily) {
     const generic = /^(system-ui|serif|sans-serif|monospace|cursive|fantasy)$/i.test(
       settings.fontFamily,

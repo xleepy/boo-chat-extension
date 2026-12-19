@@ -17,6 +17,30 @@ function legacyNumber(value: unknown): number {
   return Number(value);
 }
 
+function legacyChannels(value: unknown): string[] | undefined {
+  if (value === undefined) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    return;
+  }
+  const channels: string[] = [];
+  for (const entry of value) {
+    if (typeof entry !== 'string') {
+      continue;
+    }
+    const login = entry.trim();
+    if (/^[a-z0-9_]{1,25}$/i.test(login)) {
+      channels.push(login);
+    }
+  }
+  // Only an empty or omitted list means that the rule applies to every channel.
+  if (value.length && !channels.length) {
+    return;
+  }
+  return channels;
+}
+
 function filterLines(value: unknown): string | undefined {
   if (!isRecord(value)) return undefined;
   const lines: string[] = [];
@@ -27,11 +51,10 @@ function filterLines(value: unknown): string | undefined {
     const type = legacyNumber(row.type ?? 0);
     if (![0, 2, 3, 4].includes(type)) continue;
     if (type !== 2 && (keyword.includes('*') || /^~\/.*\/[a-z]*$/i.test(keyword))) continue;
-    const channels = Array.isArray(row.channels)
-      ? row.channels.filter(
-          (channel) => typeof channel === 'string' && /^[a-z0-9_]+$/i.test(channel),
-        )
-      : [];
+    const channels = legacyChannels(row.channels);
+    if (!channels) {
+      continue;
+    }
     const color =
       typeof row.color === 'string' && /^#[\da-f]{6}$/i.test(row.color) ? `{${row.color}} ` : '';
     const exact = type === 2 || (type === 0 && keyword.startsWith('<') && keyword.endsWith('>'));
@@ -40,7 +63,9 @@ function filterLines(value: unknown): string | undefined {
       exact && keyword.startsWith('<') && keyword.endsWith('>') ? keyword.slice(1, -1) : keyword;
     lines.push(`${channels.length ? `[${channels.join(', ')}] ` : ''}${color}${prefix}${value}`);
   }
-  return lines.join('\n');
+  if (lines.length) {
+    return lines.join('\n');
+  }
 }
 
 function readJson(storage: Storage, key: string): unknown {

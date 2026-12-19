@@ -103,6 +103,16 @@ function normalizeSetting(key: SettingKey, input: unknown): Settings[SettingKey]
     return input;
   }
   if (typeof input === 'number' && isValidNumber(key, input)) {
+    // Zero uses Twitch's own size. Keep older saved values at their rendered size.
+    if (input === 0) {
+      return 0;
+    }
+    if (key === 'fontSize') {
+      return Math.max(8, input);
+    }
+    if (key === 'chatWidth') {
+      return Math.max(220, input);
+    }
     return input;
   }
   if (typeof input !== 'string' || !isValidString(key, input)) {

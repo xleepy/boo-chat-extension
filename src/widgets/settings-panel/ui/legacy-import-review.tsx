@@ -13,6 +13,7 @@ type Review =
 
 const notices: Partial<Record<Review['status'], MessageKey>> = {
   failed: 'settingsSaveFailed',
+  unconfirmed: 'settingsLegacyImportUnconfirmed',
   imported: 'settingsSaved',
   empty: 'settingsLegacyImportNoChanges',
 };
@@ -63,7 +64,8 @@ export function LegacyImportReview() {
   const status = review?.status ?? 'ready';
   const expanded = reviewed !== undefined;
   const saving = status === 'saving';
-  const canReview = expanded || (pending !== undefined && status !== 'imported');
+  const canOpen = status === 'ready' || status === 'empty';
+  const canReview = expanded || (pending !== undefined && canOpen);
   const notice = notices[status];
   if (!canReview && !notice) {
     return null;

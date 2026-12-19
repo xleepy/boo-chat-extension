@@ -1,4 +1,5 @@
-import { FieldGroup, InputField } from '@/shared/ui/form-fields';
+import { CheckboxField, FieldGroup, InputField } from '@/shared/ui/form-fields';
+import { useI18n } from '@/shared/ui/i18n';
 import type { SettingsFields } from '../model/form';
 import { settingLabel } from '../model/setting-labels';
 import { SettingCheckbox } from './setting-checkbox';
@@ -8,6 +9,7 @@ import { SettingSelect } from './setting-select';
 
 export function ChatFields(fields: SettingsFields) {
   const { message } = useI18n();
+  const customStripeColor = fields.settings.stripeColor !== '';
   return (
     <>
       <FieldGroup label={message('settingsAppearance')}>
@@ -26,7 +28,13 @@ export function ChatFields(fields: SettingsFields) {
         <SettingSelect {...fields} name="chatSide" />
         <SettingCheckbox {...fields} name="reverseChat" />
         <SettingCheckbox {...fields} name="stripeChat" />
-        <SettingColor {...fields} name="stripeColor" />
+        <CheckboxField
+          label={message('settingsCustomStripeColor')}
+          name="stripeColor"
+          checked={customStripeColor}
+          disabled={fields.disabled}
+        />
+        {customStripeColor && <SettingColor {...fields} name="stripeColor" />}
         <SettingCheckbox {...fields} name="showNameColors" />
         <SettingCheckbox {...fields} name="showLocalizedNames" />
         <SettingCheckbox {...fields} name="showBadges" />
@@ -44,4 +52,3 @@ export function ChatFields(fields: SettingsFields) {
     </>
   );
 }
-import { useI18n } from '@/shared/ui/i18n';

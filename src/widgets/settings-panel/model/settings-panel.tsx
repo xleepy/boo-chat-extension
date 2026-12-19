@@ -1,7 +1,6 @@
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { SettingsForm } from '../ui/settings-form';
-import { inputValue } from './form';
 import type { SettingsNotice, SettingsTab } from './form';
 import { createSettingsPanelStore } from './settings-panel-store';
 import { changePreviewSite, previewSite, watchPreviewSites } from '@/entities/preview-site';
@@ -23,18 +22,29 @@ interface PanelOptions {
 }
 
 function readControl(control: Control): Settings[SettingKey] {
-  if (control instanceof HTMLInputElement) {
-    if (control.type === 'checkbox') return control.checked;
-    if (control.type === 'number') return control.valueAsNumber;
+  if (!(control instanceof HTMLInputElement)) {
+    return control.value;
   }
-  return control.value;
+  if (control.type === 'number') {
+    return control.valueAsNumber;
+  }
+  if (control.type !== 'checkbox') {
+    return control.value;
+  }
+  if (control.name !== 'stripeColor') {
+    return control.checked;
+  }
+  if (control.checked) {
+    return '#352b44';
+  }
+  return '';
 }
 
-function writeControl(control: Control, key: SettingKey, value: Settings[SettingKey]): void {
+function writeControl(control: Control, value: Settings[SettingKey]): void {
   if (control instanceof HTMLInputElement && control.type === 'checkbox') {
     control.checked = Boolean(value);
   } else {
-    control.value = inputValue(key, value);
+    control.value = String(value);
   }
 }
 
@@ -81,8 +91,10 @@ export function mountSettingsPanel(
     if (form) form.scrollTop = 0;
   }
 
-  function showStatus(next: SettingsNotice): void {
-    if (signal?.aborted) return;
+  function showStatus(operation: number, next: SettingsNotice): void {
+    if (signal?.aborted || operation !== writeId) {
+      return;
+    }
     window.clearTimeout(noticeTimeout);
     store.setState({ notice: next });
     if (next === 'saved') {
@@ -105,40 +117,46 @@ export function mountSettingsPanel(
     if (!Object.hasOwn(defaults, control.name)) return;
 
     const key = control.name as SettingKey;
+    const operation = ++writeId;
+    controlWrites.set(control, operation);
     const input = readControl(control);
     const patch = normalizeSettings({ [key]: input });
     const value = patch[key];
     if (value === undefined) {
-      writeControl(control, key, settings[key]);
-      showStatus('invalid');
+      writeControl(control, settings[key]);
+      showStatus(operation, 'invalid');
       return;
     }
-    if (value !== input) writeControl(control, key, value);
+    if (value !== input) {
+      writeControl(control, value);
+    }
 
-    const operation = ++writeId;
-    controlWrites.set(control, operation);
     try {
       await saveSettings(patch);
-      if (writeId === operation) showStatus('saved');
+      showStatus(operation, 'saved');
     } catch {
-      if (signal?.aborted) return;
-      if (controlWrites.get(control) === operation && readControl(control) === value) {
-        writeControl(control, key, store.getState().settings?.[key] ?? settings[key]);
+      if (signal?.aborted) {
+        return;
       }
-      if (writeId === operation) showStatus('saveFailed');
+      const currentWrite = controlWrites.get(control) === operation;
+      if (currentWrite && readControl(control) === value) {
+        writeControl(control, store.getState().settings?.[key] ?? settings[key]);
+      }
+      showStatus(operation, 'saveFailed');
     }
   }
 
   async function saveSite(change: PreviewSiteChange): Promise<boolean> {
+    const operation = ++writeId;
     try {
       await changePreviewSite(change);
-      showStatus('saved');
+      showStatus(operation, 'saved');
       return true;
     } catch {
       if (change.action === 'forget') {
-        showStatus('forgetFailed');
+        showStatus(operation, 'forgetFailed');
       } else {
-        showStatus('saveFailed');
+        showStatus(operation, 'saveFailed');
       }
       return false;
     }
@@ -154,7 +172,8 @@ export function mountSettingsPanel(
       site = previewSite('https://' + address);
     }
     if (!site) {
-      showStatus('invalid');
+      const operation = ++writeId;
+      showStatus(operation, 'invalid');
       return false;
     }
     return saveSite({ action: 'allow', purpose: 'headers', site });

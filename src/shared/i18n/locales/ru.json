@@ -175,10 +175,10 @@
     "message": "По умолчанию Twitch"
   },
   "settingsFontSize": {
-    "message": "Размер шрифта, px (0 — Twitch)"
+    "message": "Размер шрифта, px (8–32, 0 — Twitch)"
   },
   "settingsChatWidth": {
-    "message": "Ширина чата, px (0 — Twitch)"
+    "message": "Ширина чата, px (220–800, 0 — Twitch)"
   },
   "settingsChatSide": {
     "message": "Сторона чата"
@@ -194,6 +194,9 @@
   },
   "settingsStripeChat": {
     "message": "Чередовать фон строк"
+  },
+  "settingsCustomStripeColor": {
+    "message": "Свой цвет полос"
   },
   "settingsStripeColor": {
     "message": "Цвет полос"
@@ -291,7 +294,10 @@
     "message": "Проверить настройки из RTE"
   },
   "settingsLegacyImportHelp": {
-    "message": "Эти значения получены из Twitch. Boo перенесёт только настройки, которые вы ещё не сохраняли."
+    "message": "Эти значения получены из Twitch. Boo перенесёт только настройки, которые вы ещё не сохраняли. Boo пропустит правило, если не распознает ни одного из указанных каналов."
+  },
+  "settingsLegacyImportUnconfirmed": {
+    "message": "Не удалось подтвердить перенос. Обновите страницу и проверьте настройки."
   },
   "settingsLegacyImportConfirm": {
     "message": "Перенести настройки"

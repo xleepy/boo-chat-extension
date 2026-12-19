@@ -19,7 +19,7 @@ export type PreviewSiteChange =
   | { action: 'set-link-mode'; mode: LinkPreviewMode; site: string };
 
 export function previewSite(value: unknown): string | undefined {
-  if (typeof value !== 'string') {
+  if (typeof value !== 'string' || /\s/u.test(value)) {
     return;
   }
   const url = URL.parse(value);

@@ -739,6 +739,17 @@ testInBrowser(
   'legacy-import.fixture.ts',
   (launch) =>
     withChromeInput(launch, (input) =>
-      confirmFixtureActions(input, { dataKey: 'confirmImport', steps: ['empty', 'imported'] }),
+      confirmFixtureActions(input, {
+        dataKey: 'confirmImport',
+        steps: [
+          'empty',
+          'imported',
+          {
+            name: 'resetStripe',
+            input: { key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' },
+          },
+          'invalidSite',
+        ],
+      }),
     ),
 );
