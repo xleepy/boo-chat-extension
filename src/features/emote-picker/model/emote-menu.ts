@@ -40,15 +40,17 @@ export class EmoteMenu {
     root.addEventListener(
       'click',
       (event) => {
-        if (
-          !event.isTrusted ||
-          !this.options.settings().emoteMenu ||
-          !(event.target instanceof Element)
-        ) {
+        if (!event.isTrusted || !this.options.settings().emoteMenu) {
+          return;
+        }
+        if (!(event.target instanceof Element)) {
           return;
         }
         const opener = event.target.closest<HTMLButtonElement>(EMOTE_PICKER_BUTTON);
-        if (!opener || opener.disabled || visibleTwitchPicker(root)) {
+        if (!opener || opener.disabled) {
+          return;
+        }
+        if (visibleTwitchPicker(root)) {
           return;
         }
         if (!this.toggle(root, opener)) {
@@ -84,12 +86,20 @@ export class EmoteMenu {
 
   private refreshAvatar(menu: OpenMenu): void {
     const login = this.options.emotes.current.channelLogin;
-    if (!login || menu.avatarLogin === login || !hasEmoteProvider(this.options.settings())) return;
+    if (!login || menu.avatarLogin === login) {
+      return;
+    }
+    if (!hasEmoteProvider(this.options.settings())) {
+      return;
+    }
 
     menu.avatarLogin = login;
     const { signal } = menu.events;
     void loadChannelAvatar(login, signal).then((avatar) => {
-      if (avatar && !signal.aborted && menu.avatarLogin === login) {
+      if (!avatar || signal.aborted) {
+        return;
+      }
+      if (menu.avatarLogin === login) {
         menu.palette.showChannelAvatar(avatar);
       }
     });
@@ -123,7 +133,8 @@ export class EmoteMenu {
       dismiss: () => this.close(true),
       loadTwitch: async () => {
         try {
-          return await loadTwitchEmoteSets(root, opener, events.signal);
+          const sets = await loadTwitchEmoteSets(root, opener, events.signal);
+          return sets;
         } finally {
           if (!events.signal.aborted) {
             opener.setAttribute('aria-expanded', 'true');
@@ -175,11 +186,10 @@ export class EmoteMenu {
 
     const dismissOutside = (event: Event) => {
       const { target } = event;
-      if (
-        !(target instanceof Node) ||
-        opener.contains(target) ||
-        palette.element.contains(target)
-      ) {
+      if (!(target instanceof Node)) {
+        return;
+      }
+      if (opener.contains(target) || palette.element.contains(target)) {
         return;
       }
       this.close();

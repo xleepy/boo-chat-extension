@@ -45,7 +45,8 @@ export async function readPreview(
 ): Promise<PreviewResult | undefined> {
   signal.throwIfAborted();
   if (request === 'headers') {
-    if (await hasPreviewHeaders(url, signal)) {
+    const offersPreview = await hasPreviewHeaders(url, signal);
+    if (offersPreview) {
       return { kind: 'consent' };
     }
     return;

@@ -115,8 +115,12 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
         this.slots[provider].channel = emptySlot();
       }
     }
-    if (!this.channel) this.channelLookup = startChannelLookup();
-    if (routeChanged) this.publishCatalog();
+    if (!this.channel) {
+      this.channelLookup = startChannelLookup();
+    }
+    if (routeChanged) {
+      this.publishCatalog();
+    }
     this.refresh();
   }
 
@@ -124,15 +128,20 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
     const previous = this.settings;
     const neededChannel = this.needsChannel;
     this.settings = settings;
-    if (this.needsChannel && !neededChannel && !this.channel)
+    const channelRequiredNow = this.needsChannel && !neededChannel;
+    if (channelRequiredNow && !this.channel) {
       this.channelLookup = startChannelLookup();
+    }
     const providersChanged = emoteProviders.some(
       (provider) => previous[provider] !== settings[provider],
     );
-    const catalogChanged =
-      (providersChanged || previous.unlistedEmotes !== settings.unlistedEmotes) &&
-      this.publishCatalog();
-    if (providersChanged) this.refresh();
+    let catalogChanged = false;
+    if (providersChanged || previous.unlistedEmotes !== settings.unlistedEmotes) {
+      catalogChanged = this.publishCatalog();
+    }
+    if (providersChanged) {
+      this.refresh();
+    }
     return catalogChanged;
   }
 
@@ -141,7 +150,9 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
       this.channelLookup = startChannelLookup();
     }
     for (const { slot } of this.availableSets()) {
-      if (slot.status === 'failed') slot.due = 0;
+      if (slot.status === 'failed') {
+        slot.due = 0;
+      }
     }
     this.refresh();
   }
@@ -152,7 +163,9 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
 
   private *availableSets(): Iterable<RequestedSet> {
     for (const provider of emoteProviders) {
-      if (!this.settings[provider]) continue;
+      if (!this.settings[provider]) {
+        continue;
+      }
       yield { provider, scope: 'global', slot: this.slots[provider].global };
       if (this.channel) {
         yield {
@@ -171,10 +184,15 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
       const now = Date.now();
       this.resolveChannel(root, now);
       for (const set of this.availableSets()) {
-        if (!set.slot.pending && set.slot.due <= now) void this.loadSet(set);
+        if (!set.slot.pending && set.slot.due <= now) {
+          void this.loadSet(set);
+        }
       }
-      if (this.channelLogin !== this.snapshot.channelLogin) this.publishCatalog();
-      else this.publish();
+      if (this.channelLogin !== this.snapshot.channelLogin) {
+        this.publishCatalog();
+      } else {
+        this.publish();
+      }
     }
     let activeChannelId: string | undefined;
     if (this.root?.isConnected) {
@@ -186,17 +204,32 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
 
   private resolveChannel(root: HTMLElement, now: number): void {
     const lookup = this.channelLookup;
-    if (this.channel || !this.needsChannel || now < lookup.due) return;
+    if (this.channel || !this.needsChannel) {
+      return;
+    }
+    if (now < lookup.due) {
+      return;
+    }
     this.channel = getChatChannel(root, this.route);
-    if (this.channel) return;
+    if (this.channel) {
+      return;
+    }
 
-    if (now >= lookup.deadline) lookup.status = 'failed';
-    lookup.due = now + (lookup.status === 'failed' ? RETRY_MS : CHANNEL_CHECK_MS);
+    if (now >= lookup.deadline) {
+      lookup.status = 'failed';
+    }
+    if (lookup.status === 'failed') {
+      lookup.due = now + RETRY_MS;
+    } else {
+      lookup.due = now + CHANNEL_CHECK_MS;
+    }
   }
 
   private async loadSet({ provider, scope, slot, channelId }: RequestedSet): Promise<void> {
     const hasChannelSnapshot = scope === 'channel' && slot.status === 'ready';
-    if (!hasChannelSnapshot) slot.status = 'loading';
+    if (!hasChannelSnapshot) {
+      slot.status = 'loading';
+    }
     const { refreshAfter } = slot;
     slot.refreshAfter = undefined;
     slot.pending = true;
@@ -209,16 +242,22 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
 
     slot.pending = false;
     if (!result) {
-      if (!hasChannelSnapshot) slot.status = 'failed';
+      if (!hasChannelSnapshot) {
+        slot.status = 'failed';
+      }
       slot.due = Math.min(slot.due, Date.now() + RETRY_MS);
-      if (this.settings[provider]) this.publish();
+      if (this.settings[provider]) {
+        this.publish();
+      }
       this.scheduleRefresh();
       return;
     }
     this.emoteSets.replace(provider, scope, result);
     slot.status = 'ready';
     slot.due = Math.min(slot.due, Date.now() + SET_REFRESH_MS);
-    if (this.settings[provider]) this.publishCatalog();
+    if (this.settings[provider]) {
+      this.publishCatalog();
+    }
     this.scheduleRefresh();
   }
 
@@ -236,12 +275,18 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
 
   private scheduleRefresh(): void {
     window.clearTimeout(this.refreshTimer);
-    if (!this.root?.isConnected) return;
+    if (!this.root?.isConnected) {
+      return;
+    }
 
     let due = Infinity;
-    if (!this.channel && this.needsChannel) due = this.channelLookup.due;
+    if (!this.channel && this.needsChannel) {
+      due = this.channelLookup.due;
+    }
     for (const { slot } of this.availableSets()) {
-      if (!slot.pending) due = Math.min(due, slot.due);
+      if (!slot.pending) {
+        due = Math.min(due, slot.due);
+      }
     }
     if (Number.isFinite(due)) {
       this.refreshTimer = window.setTimeout(this.refresh, Math.max(50, due - Date.now()));
@@ -281,9 +326,16 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
     const statusChanged = emoteProviders.some((provider) =>
       emoteScopes.some((scope) => status[provider][scope] !== previous.status[provider][scope]),
     );
-    if (!catalogChanged && !channelChanged && !statusChanged) return false;
+    const dataChanged = catalogChanged || channelChanged;
+    if (!dataChanged && !statusChanged) {
+      return false;
+    }
 
-    this.snapshot = { catalog: catalogChanged ? catalog : previous.catalog, status, channelLogin };
+    let nextCatalog = previous.catalog;
+    if (catalogChanged) {
+      nextCatalog = catalog;
+    }
+    this.snapshot = { catalog: nextCatalog, status, channelLogin };
     this.onUpdate({ catalogChanged, channelChanged });
     return catalogChanged;
   }

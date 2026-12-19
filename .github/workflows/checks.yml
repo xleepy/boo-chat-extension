@@ -1,0 +1,54 @@
+name: Check pull requests
+
+on: pull_request
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      NODE_OPTIONS: --max-old-space-size=1536
+    steps:
+      - name: Check out the proposed merge
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26.13.0'
+
+      - name: Check Chrome and runner resources
+        shell: bash
+        run: |
+          version=$(google-chrome --product-version)
+          minimum=$(node -p 'require("./extension/manifest.json").minimum_chrome_version')
+          echo "Chrome $version (minimum $minimum)"
+          if (( ${version%%.*} < minimum )); then
+            echo "::error::This Chrome version is too old for the extension."
+            exit 1
+          fi
+          cpus=$(nproc)
+          read -r total available < <(awk '/^MemTotal:/ {total=$2} /^MemAvailable:/ {print total, $2}' /proc/meminfo)
+          echo "$cpus CPUs, $available KiB available of $total KiB"
+          if (( available < 3 * 1024 * 1024 || available < total / 4 )); then
+            echo "::error::Not enough memory available for the build and browser tests."
+            exit 1
+          fi
+          echo "GOMAXPROCS=$((cpus > 1 ? cpus / 2 : 1))" >> "$GITHUB_ENV"
+
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run lint
+      - name: Check types and build the extension
+        run: npm run build
+      - name: Run browser tests
+        run: npm test

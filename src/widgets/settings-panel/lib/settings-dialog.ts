@@ -15,15 +15,19 @@ function settingsStyles(): CSSStyleSheet {
 }
 
 export function openSettingsDialog(opener: HTMLElement, locale: LocaleStore): void {
-  if (activeDialog?.open && activeDialog.isConnected) return;
+  if (activeDialog?.open && activeDialog.isConnected) {
+    return;
+  }
 
   const lifetime = new AbortController();
   const host = document.createElement('div');
   host.className = 'tcl-settings-host tcl-owned';
-  if (document.documentElement.classList.contains('tw-root--theme-dark'))
+  if (document.documentElement.classList.contains('tw-root--theme-dark')) {
     host.dataset.theme = 'dark';
-  if (document.documentElement.classList.contains('tw-root--theme-light'))
+  }
+  if (document.documentElement.classList.contains('tw-root--theme-light')) {
     host.dataset.theme = 'light';
+  }
   const shadow = host.attachShadow({ mode: 'closed' });
   shadow.adoptedStyleSheets = [settingsStyles()];
 
@@ -41,7 +45,9 @@ export function openSettingsDialog(opener: HTMLElement, locale: LocaleStore): vo
   shadow.append(dialog);
 
   function dismiss(): void {
-    if (shadow.activeElement instanceof HTMLElement) shadow.activeElement.blur();
+    if (shadow.activeElement instanceof HTMLElement) {
+      shadow.activeElement.blur();
+    }
     dialog.close();
   }
 
@@ -68,12 +74,16 @@ export function openSettingsDialog(opener: HTMLElement, locale: LocaleStore): vo
   function cleanup(): void {
     lifetime.abort();
     host.remove();
-    if (activeDialog === dialog) activeDialog = undefined;
+    if (activeDialog === dialog) {
+      activeDialog = undefined;
+    }
   }
 
   function onClose(): void {
     cleanup();
-    if (opener.isConnected) opener.focus({ preventScroll: true });
+    if (opener.isConnected) {
+      opener.focus({ preventScroll: true });
+    }
   }
 
   try {

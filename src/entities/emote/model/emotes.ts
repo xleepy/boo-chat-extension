@@ -67,8 +67,12 @@ export type EmoteThumbnail = Pick<
   'code' | 'image' | 'stillImage' | 'largeImage' | 'largeStillImage' | 'width' | 'height'
 >;
 
+export function isEmoteDimension(value: unknown): value is number {
+  return typeof value === 'number' && value > 0 && value <= 512;
+}
+
 export function emoteImageDimension(value: unknown): number {
-  if (typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= 512) {
+  if (isEmoteDimension(value) && Number.isInteger(value)) {
     return value;
   }
   return 28;

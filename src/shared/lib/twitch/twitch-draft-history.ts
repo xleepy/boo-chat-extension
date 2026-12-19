@@ -112,13 +112,14 @@ export function connectDraftHistory(
       const history = displayChange?.history ?? { undos: [], redos: [] };
       const canRestore = !displayChange || displayChange.selection === editor.selection;
       applyDisplayChange(history, action);
-      if (history.undos.length) {
-        displayChange = {
-          history,
-          selection: canRestore ? editor.selection : undefined,
-          codes: [...(displayChange?.codes ?? []), ...codes],
-        };
+      if (!history.undos.length) {
+        return;
       }
+      let selection: unknown;
+      if (canRestore) {
+        selection = editor.selection;
+      }
+      displayChange = { history, selection, codes: [...(displayChange?.codes ?? []), ...codes] };
     },
   };
 

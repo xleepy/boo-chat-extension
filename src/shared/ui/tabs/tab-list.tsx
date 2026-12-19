@@ -21,7 +21,9 @@ export function TabList<Id extends string>({
     };
     const nextIndex = targets[event.key];
     const target = items[nextIndex];
-    if (!target) return;
+    if (!target) {
+      return;
+    }
 
     event.preventDefault();
     const list = event.currentTarget.parentElement;
@@ -34,7 +36,9 @@ export function TabList<Id extends string>({
       {items.map(({ id, label }, index) => {
         const selected = id === active;
         let tabIndex = -1;
-        if (selected) tabIndex = 0;
+        if (selected) {
+          tabIndex = 0;
+        }
         return (
           <button
             key={id}

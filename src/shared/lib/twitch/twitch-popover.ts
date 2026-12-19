@@ -21,30 +21,51 @@ export function onTwitchPopover(
     const element = [...document.querySelectorAll<HTMLElement>(popup)].find(
       (candidate) => candidate.getClientRects().length,
     );
-    if (!element) return false;
+    if (!element) {
+      return false;
+    }
     onOpen(element, opener);
     return true;
+  }
+
+  function touchesPopup(node: Node): boolean {
+    if (!(node instanceof Element)) {
+      return false;
+    }
+    if (node.closest(popup)) {
+      return true;
+    }
+    return node.querySelector(popup) !== null;
   }
 
   target.addEventListener(
     'click',
     (event) => {
       const clicked = event.target;
-      const opener = clicked instanceof Element ? clicked.closest<HTMLElement>(trigger) : null;
-      if (!opener) return;
+      if (!(clicked instanceof Element)) {
+        return;
+      }
+      const opener = clicked.closest<HTMLElement>(trigger);
+      if (!opener) {
+        return;
+      }
 
       cancel();
       frame = requestAnimationFrame(() => {
-        if (findPopup(opener)) return;
+        if (findPopup(opener)) {
+          return;
+        }
 
         const observer = new MutationObserver((records) => {
           const mightContainPopup = records.some((record) =>
-            Array.from(record.addedNodes).some(
-              (node) =>
-                node instanceof Element && (node.closest(popup) || node.querySelector(popup)),
-            ),
+            Array.from(record.addedNodes).some(touchesPopup),
           );
-          if (mightContainPopup && findPopup(opener)) cleanup();
+          if (!mightContainPopup) {
+            return;
+          }
+          if (findPopup(opener)) {
+            cleanup();
+          }
         });
         const timeout = window.setTimeout(() => cleanup(), 1500);
         const cleanup = () => {

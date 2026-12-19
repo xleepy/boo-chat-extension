@@ -164,6 +164,7 @@ export function LinkPreviewView({
   if (phase === 'ready') {
     const destination = message('previewOpenSite', [targetHost]);
     const hasImage = imageUrl !== undefined;
+    const showPlaceholder = !hasImage && imageSize !== undefined;
     return (
       <a
         className="tcl-preview-link"
@@ -181,7 +182,7 @@ export function LinkPreviewView({
               referrerPolicy="no-referrer"
             />
           )}
-          {!hasImage && imageSize && (
+          {showPlaceholder && (
             <canvas
               className="tcl-preview-placeholder"
               width={imageSize.width}

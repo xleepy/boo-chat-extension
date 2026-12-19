@@ -50,7 +50,9 @@ function isAncestor(ancestor, descendant) {
     git('merge-base', '--is-ancestor', ancestor, descendant);
     return true;
   } catch (error) {
-    if (error.status === 1) return false;
+    if (error.status === 1) {
+      return false;
+    }
     throw error;
   }
 }
@@ -61,7 +63,9 @@ function selectReleaseVersion(source) {
     .filter((tag) => versionParts(tag.slice(1)));
 
   const existingTag = tags.find((tag) => releaseSource(tag) === source);
-  if (existingTag) return existingTag.slice(1);
+  if (existingTag) {
+    return existingTag.slice(1);
+  }
 
   const [latestTag] = tags;
   if (latestTag && isAncestor(source, releaseSource(latestTag))) {
@@ -71,7 +75,9 @@ function selectReleaseVersion(source) {
 
   const baseVersion = latestTag ? latestTag.slice(1) : readJson(manifestPath).version;
   const parts = versionParts(baseVersion);
-  if (!parts) throw new Error(`Expected a Chrome-compatible X.Y.Z version. Got ${baseVersion}.`);
+  if (!parts) {
+    throw new Error(`Expected a Chrome-compatible X.Y.Z version. Got ${baseVersion}.`);
+  }
 
   const [major, minor, patch] = parts;
   if (patch === chromeVersionPartLimit) {
@@ -81,12 +87,16 @@ function selectReleaseVersion(source) {
 }
 
 function stageReleaseVersion(version) {
-  if (!versionParts(version)) throw new Error(`Invalid extension release version ${version}.`);
+  if (!versionParts(version)) {
+    throw new Error(`Invalid extension release version ${version}.`);
+  }
 
   const versionFiles = versionPaths.map(readJson);
   const [manifest, packageJson, lockfile] = versionFiles;
   const lockfileRoot = lockfile.packages?.[''];
-  if (!lockfileRoot) throw new Error('Expected the root package entry in package-lock.json.');
+  if (!lockfileRoot) {
+    throw new Error('Expected the root package entry in package-lock.json.');
+  }
 
   manifest.version = version;
   packageJson.version = version;

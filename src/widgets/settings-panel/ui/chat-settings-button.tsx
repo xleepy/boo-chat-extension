@@ -7,17 +7,23 @@ const settingsName = chrome.runtime.getManifest().name;
 
 async function openSettingsPage(): Promise<void> {
   const reply: unknown = await chrome.runtime.sendMessage({ type: 'open-options' });
-  if (!isRecord(reply) || reply.ok !== true) throw new Error('Options page unavailable');
+  if (!isRecord(reply) || reply.ok !== true) {
+    throw new Error('Options page unavailable');
+  }
 }
 
 export function ChatSettingsButton({ openDialog }: { openDialog: () => void }) {
   const { language, message } = useI18n();
   const [failed, setFailed] = useState(false);
   let label = settingsName;
-  if (failed) label = message('settingsOpenFailed');
+  if (failed) {
+    label = message('settingsOpenFailed');
+  }
 
   async function openSettings(event: MouseEvent<HTMLButtonElement>): Promise<void> {
-    if (!event.isTrusted) return;
+    if (!event.isTrusted) {
+      return;
+    }
     try {
       openDialog();
     } catch {

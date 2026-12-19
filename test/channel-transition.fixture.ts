@@ -17,7 +17,9 @@ interface SetRequest {
 const cdn = 'https://static-cdn.jtvnw.net/jtv_user_pictures/';
 
 function expect(condition: unknown, message: string): asserts condition {
-  if (!condition) throw new Error(message);
+  if (!condition) {
+    throw new Error(message);
+  }
 }
 
 async function waitFor(check: () => unknown, message: string): Promise<void> {
@@ -142,21 +144,23 @@ async function exerciseAvatar(): Promise<void> {
   const main = document.body.appendChild(document.createElement('main'));
   try {
     const events = new AbortController();
-    const result = loadChannelAvatar('second', events.signal);
+    const avatarRequest = loadChannelAvatar('second', events.signal);
     const profile = main.appendChild(document.createElement('a'));
     profile.href = '/second';
     const image = profile.appendChild(document.createElement('img'));
     image.className = 'tw-image-avatar';
     image.src = cdn + 'second.png';
+    const avatarUrl = await avatarRequest;
     expect(
-      (await result) === image.src,
+      avatarUrl === image.src,
       'The first menu should pick up the new profile after it renders',
     );
 
     const dismissed = loadChannelAvatar('third', events.signal);
     expect(requestSignal && !requestSignal.aborted, 'Start loading a new profile');
     events.abort();
-    expect((await dismissed) === undefined, 'Dismissing the menu should cancel avatar lookup');
+    const dismissedAvatar = await dismissed;
+    expect(dismissedAvatar === undefined, 'Dismissing the menu should cancel avatar lookup');
     expect(requestSignal.aborted, 'Dismissing the menu aborts the profile request');
   } finally {
     window.fetch = originalFetch;

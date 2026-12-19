@@ -79,8 +79,11 @@ export class MessageChanges {
 
   setHidden(element: Element, hidden: boolean): void {
     element.classList.toggle('tcl-source-hidden', hidden);
-    if (hidden) this.hidden.add(element);
-    else this.hidden.delete(element);
+    if (hidden) {
+      this.hidden.add(element);
+    } else {
+      this.hidden.delete(element);
+    }
   }
 
   overlay(host: Element, image: HTMLImageElement): void {
@@ -90,9 +93,15 @@ export class MessageChanges {
   }
 
   clear(): void {
-    for (const element of this.added) element.remove();
-    for (const element of this.hidden) element.classList.remove('tcl-source-hidden');
-    for (const element of this.overlayHosts) element.classList.remove('tcl-overlay-host');
+    for (const element of this.added) {
+      element.remove();
+    }
+    for (const element of this.hidden) {
+      element.classList.remove('tcl-source-hidden');
+    }
+    for (const element of this.overlayHosts) {
+      element.classList.remove('tcl-overlay-host');
+    }
     this.added.clear();
     this.hidden.clear();
     this.overlayHosts.clear();
@@ -117,7 +126,9 @@ function splitPunctuation(token: string): Word {
     const opening = { ')': '(', ']': '[', '}': '{' }[last as ')' | ']' | '}'];
     const unbalanced =
       opening !== undefined && content.split(last).length > content.split(opening).length;
-    if (!unbalanced && !/[.,!*;:?"'>»”’]/u.test(last)) break;
+    if (!unbalanced && !/[.,!*;:?"'>»”’]/u.test(last)) {
+      break;
+    }
     suffix = last + suffix;
     content = content.slice(0, -1);
   }

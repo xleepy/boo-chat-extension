@@ -18,22 +18,31 @@ const SLATE_TEXT = '[data-slate-string], [data-slate-zero-width]';
 type Caret = Range | { start: number; end: number };
 
 function contentCaret(editor: HTMLElement, selection: Selection): Range | undefined {
-  if (!selection.rangeCount) return;
+  if (!selection.rangeCount) {
+    return;
+  }
   const range = selection.getRangeAt(0);
-  if (editor.contains(range.commonAncestorContainer)) return range;
+  if (editor.contains(range.commonAncestorContainer)) {
+    return range;
+  }
 }
 
 function readCaret(editor: HTMLElement): Caret | undefined {
-  if (editor instanceof HTMLTextAreaElement)
+  if (editor instanceof HTMLTextAreaElement) {
     return { start: editor.selectionStart, end: editor.selectionEnd };
+  }
   const selection = getSelection();
-  if (selection) return contentCaret(editor, selection)?.cloneRange();
+  if (selection) {
+    return contentCaret(editor, selection)?.cloneRange();
+  }
 }
 
 function restoreCaret(editor: HTMLElement, caret: Caret): void {
   editor.focus({ preventScroll: true });
   if (caret instanceof Range) {
-    if (!editor.contains(caret.commonAncestorContainer)) return;
+    if (!editor.contains(caret.commonAncestorContainer)) {
+      return;
+    }
     const selection = getSelection();
     selection?.removeAllRanges();
     selection?.addRange(caret);
@@ -43,21 +52,31 @@ function restoreCaret(editor: HTMLElement, caret: Caret): void {
 }
 
 function canEdit(editor: HTMLElement): boolean {
-  if (editor instanceof HTMLTextAreaElement) return !editor.disabled && !editor.readOnly;
+  if (editor instanceof HTMLTextAreaElement) {
+    return !editor.disabled && !editor.readOnly;
+  }
   return editor.isContentEditable;
 }
 
 function textBeforeCaret(editor: HTMLElement): string {
   if (editor instanceof HTMLTextAreaElement) {
-    if (editor.selectionStart !== editor.selectionEnd) return '';
+    if (editor.selectionStart !== editor.selectionEnd) {
+      return '';
+    }
     return editor.value.slice(0, editor.selectionStart);
   }
   const selection = getSelection();
-  if (!selection?.isCollapsed || !selection.focusNode || !editor.contains(selection.focusNode))
+  if (!selection?.isCollapsed) {
     return '';
-  return selection.focusNode.nodeType === Node.TEXT_NODE
-    ? (selection.focusNode.textContent?.slice(0, selection.focusOffset) ?? '')
-    : '';
+  }
+  const { focusNode } = selection;
+  if (!focusNode || !editor.contains(focusNode)) {
+    return '';
+  }
+  if (focusNode.nodeType !== Node.TEXT_NODE) {
+    return '';
+  }
+  return focusNode.textContent?.slice(0, selection.focusOffset) ?? '';
 }
 
 function activeToken(editor: HTMLElement): string {
@@ -66,6 +85,16 @@ function activeToken(editor: HTMLElement): string {
     return token;
   }
   return '';
+}
+
+function needsCaretAtEnd(editor: HTMLElement, range: Range | undefined, slate: boolean): boolean {
+  if (!range) {
+    return true;
+  }
+  if (!slate || !range.collapsed) {
+    return false;
+  }
+  return range.startContainer === editor;
 }
 
 function placeCaretAtEnd(editor: HTMLElement, selection: Selection, slate: boolean): boolean {
@@ -131,15 +160,21 @@ function lineBeforeSelection(editor: HTMLElement, range: Range): string {
 }
 
 function insertEmoteCode(editor: HTMLElement, code: string, replaceLength: number): boolean {
-  if (!canEdit(editor)) return false;
+  if (!canEdit(editor)) {
+    return false;
+  }
 
   editor.focus({ preventScroll: true });
   if (editor instanceof HTMLTextAreaElement) {
     const start = editor.selectionStart - replaceLength;
-    if (start < 0) return false;
+    if (start < 0) {
+      return false;
+    }
     const text = emoteText(code, editor.value.slice(0, start));
     editor.setSelectionRange(start, editor.selectionEnd);
-    if (document.execCommand('insertText', false, text)) return true;
+    if (document.execCommand('insertText', false, text)) {
+      return true;
+    }
     editor.setRangeText(text, editor.selectionStart, editor.selectionEnd, 'end');
     editor.dispatchEvent(
       new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }),
@@ -148,16 +183,25 @@ function insertEmoteCode(editor: HTMLElement, code: string, replaceLength: numbe
   }
 
   const selection = getSelection();
-  if (!selection) return false;
+  if (!selection) {
+    return false;
+  }
   const slate = editor.hasAttribute('data-slate-editor');
   const current = contentCaret(editor, selection);
   if (replaceLength) {
     const node = selection.focusNode;
     const offset = selection.focusOffset;
-    if (!current?.collapsed || !(node instanceof Text) || offset < replaceLength) return false;
+    if (!current?.collapsed || !(node instanceof Text)) {
+      return false;
+    }
+    if (offset < replaceLength) {
+      return false;
+    }
     selection.setBaseAndExtent(node, offset - replaceLength, node, offset);
-  } else if (!current || (slate && current.collapsed && current.startContainer === editor)) {
-    if (!placeCaretAtEnd(editor, selection, slate)) return false;
+  } else if (needsCaretAtEnd(editor, current, slate)) {
+    if (!placeCaretAtEnd(editor, selection, slate)) {
+      return false;
+    }
   }
   const range = selection.getRangeAt(0);
   const text = emoteText(code, lineBeforeSelection(editor, range));
@@ -208,15 +252,20 @@ export class EmoteComposer {
     } else if (root) {
       this.menu.closeIfOpenerRemoved(root);
     }
-    if (!rootChanged && this.editor === editor && (!editor || this.suggestions?.isConnected)) {
-      return;
+    if (!rootChanged && this.editor === editor) {
+      if (!editor || this.suggestions?.isConnected) {
+        return;
+      }
     }
 
     this.events?.abort();
     this.suggestions = undefined;
     this.editor = undefined;
     this.menuCaret = undefined;
-    if (!editor || !root || !editor.parentElement) {
+    if (!editor || !root) {
+      return;
+    }
+    if (!editor.parentElement) {
       return;
     }
 
@@ -255,7 +304,9 @@ export class EmoteComposer {
   private connectRoot(root: HTMLElement | undefined): void {
     this.rootEvents?.abort();
     this.root = root;
-    if (!root) return;
+    if (!root) {
+      return;
+    }
 
     this.rootEvents = new AbortController();
     const { signal } = this.rootEvents;
@@ -263,11 +314,10 @@ export class EmoteComposer {
     root.addEventListener(
       'pointerdown',
       (event) => {
-        if (
-          this.editor &&
-          event.target instanceof Element &&
-          event.target.closest(EMOTE_PICKER_BUTTON)
-        ) {
+        if (!this.editor || !(event.target instanceof Element)) {
+          return;
+        }
+        if (event.target.closest(EMOTE_PICKER_BUTTON)) {
           this.menuCaret = readCaret(this.editor);
         }
       },
@@ -303,9 +353,15 @@ export class EmoteComposer {
     emote: EmoteSelection,
     { replaceLength = 0, caret, recordHistory }: InsertionOptions,
   ): boolean {
-    if (!this.editor?.isConnected) return false;
-    if (caret) restoreCaret(this.editor, caret);
-    if (!insertEmoteCode(this.editor, emote.code, replaceLength)) return false;
+    if (!this.editor?.isConnected) {
+      return false;
+    }
+    if (caret) {
+      restoreCaret(this.editor, caret);
+    }
+    if (!insertEmoteCode(this.editor, emote.code, replaceLength)) {
+      return false;
+    }
     this.suggestions?.dismiss();
     if (!emote.provider) {
       return true;
@@ -322,16 +378,18 @@ export class EmoteComposer {
   }
 
   private handleRightClick(event: MouseEvent): void {
-    if (
-      !this.options.settings().insertOnRightClick ||
-      !(event.target instanceof Element) ||
-      !event.target.closest(ROW)
-    )
+    if (!this.options.settings().insertOnRightClick) {
       return;
+    }
+    if (!(event.target instanceof Element) || !event.target.closest(ROW)) {
+      return;
+    }
     const external = event.target.closest<HTMLImageElement>('img.tcl-emote-image[data-tcl-code]');
     const code =
       external?.dataset.tclCode ?? event.target.closest<HTMLImageElement>(NATIVE_EMOTE)?.alt;
-    if (!code) return;
+    if (!code) {
+      return;
+    }
     let selection: EmoteSelection = { code };
     if (external) {
       const emote = this.options.emotes.current.catalog.byCode.get(code);

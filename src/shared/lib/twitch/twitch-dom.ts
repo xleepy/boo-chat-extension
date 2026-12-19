@@ -61,29 +61,50 @@ export interface ChatChannel {
   login: string;
 }
 
+function isChannelLogin(login: unknown): login is string {
+  return typeof login === 'string' && /^[a-z0-9_]{1,25}$/.test(login);
+}
+
 export function chatRoute(pathname: string): ChatRoute {
   const [first, second, third] = pathname.toLowerCase().split('/').filter(Boolean);
-  if (first === 'videos' && /^\d+$/.test(second ?? ''))
+  if (first === 'videos' && /^\d+$/.test(second ?? '')) {
     return { key: `video:${second}`, videoId: second };
-
-  const embedded = first === 'popout' || first === 'embed';
-  const login = embedded ? (third === 'chat' ? second : undefined) : first;
-  if (login && /^[a-z0-9_]{1,25}$/.test(login) && !excludedRoutes.has(login)) {
-    return { key: login, login };
   }
-  return { key: '' };
+
+  let login = first;
+  if (first === 'popout' || first === 'embed') {
+    if (third !== 'chat') {
+      return { key: '' };
+    }
+    login = second;
+  }
+  if (!isChannelLogin(login) || excludedRoutes.has(login)) {
+    return { key: '' };
+  }
+  return { key: login, login };
 }
 
 export function getChatChannel(root: Element, route: ChatRoute): ChatChannel | undefined {
-  if (!route.key) return;
+  if (!route.key) {
+    return;
+  }
 
   return requestPageData(
     root,
     { request: CHANNEL_REQUEST, response: CHANNEL_RESPONSE },
     (value) => {
-      if (!isRecord(value) || typeof value.id !== 'string' || !/^\d{1,20}$/.test(value.id)) return;
-      if (typeof value.login !== 'string' || !/^[a-z0-9_]{1,25}$/.test(value.login)) return;
-      if (route.login && route.login !== value.login) return;
+      if (!isRecord(value)) {
+        return;
+      }
+      if (typeof value.id !== 'string' || !/^\d{1,20}$/.test(value.id)) {
+        return;
+      }
+      if (!isChannelLogin(value.login)) {
+        return;
+      }
+      if (route.login && route.login !== value.login) {
+        return;
+      }
       return { id: value.id, login: value.login };
     },
   );

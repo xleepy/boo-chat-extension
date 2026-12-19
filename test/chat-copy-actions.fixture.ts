@@ -5,7 +5,9 @@ import ukrainian from '@/shared/i18n/locales/uk.json';
 import { ChatRows } from '@/widgets/chat-messages';
 
 function expect(condition: unknown, message: string): asserts condition {
-  if (!condition) throw new Error(message);
+  if (!condition) {
+    throw new Error(message);
+  }
 }
 
 function chatRow(message: string) {

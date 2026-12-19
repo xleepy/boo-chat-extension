@@ -18,11 +18,15 @@ export function createSettingsPanelStore(signal?: AbortSignal) {
     async loadSettings(initial) {
       try {
         const settings = await initial;
-        if (signal?.aborted) return;
+        if (signal?.aborted) {
+          return;
+        }
         set({ settings });
         return settings;
       } catch {
-        if (!signal?.aborted) set({ notice: 'unavailable' });
+        if (!signal?.aborted) {
+          set({ notice: 'unavailable' });
+        }
       }
     },
   }));

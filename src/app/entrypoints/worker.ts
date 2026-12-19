@@ -164,7 +164,9 @@ installBackgroundPreviewLoader(async (site) => {
 });
 
 chrome.runtime.onMessage.addListener((raw: unknown, sender, respond) => {
-  if (sender.id !== chrome.runtime.id || !isRecord(raw)) return false;
+  if (sender.id !== chrome.runtime.id || !isRecord(raw)) {
+    return false;
+  }
 
   const isTwitch = sender.origin === 'https://www.twitch.tv';
   const isOptions = sender.url === chrome.runtime.getURL('options.html');
@@ -175,23 +177,29 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, respond) => {
     if (!isEmoteProvider(provider)) {
       return false;
     }
-    if (channelId !== undefined && (typeof channelId !== 'string' || !/^\d{1,20}$/.test(channelId)))
-      return false;
+    if (channelId !== undefined) {
+      if (typeof channelId !== 'string' || !/^\d{1,20}$/.test(channelId)) {
+        return false;
+      }
+    }
     const { refreshAfter } = raw;
-    if (
-      refreshAfter !== undefined &&
-      (!channelId ||
-        typeof refreshAfter !== 'number' ||
-        !Number.isSafeInteger(refreshAfter) ||
-        refreshAfter < 0 ||
-        refreshAfter > Date.now())
-    ) {
-      return false;
+    if (refreshAfter !== undefined) {
+      if (!channelId) {
+        return false;
+      }
+      if (typeof refreshAfter !== 'number' || !Number.isSafeInteger(refreshAfter)) {
+        return false;
+      }
+      if (refreshAfter < 0 || refreshAfter > Date.now()) {
+        return false;
+      }
     }
     result = loadEmotes(provider, { channelId, refreshAfter });
   } else if (type === 'record-recent-emote' && isTwitch) {
     const emote = parseRecentSelection(raw.emote);
-    if (!emote) return false;
+    if (!emote) {
+      return false;
+    }
     result = queueWrite(() => saveRecentEmote(emote));
   } else if (type === 'save-settings' && (isOptions || isTwitch)) {
     result = writeSettings(raw.settings);

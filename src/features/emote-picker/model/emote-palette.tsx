@@ -172,7 +172,9 @@ export class EmotePalette {
     } catch {
       result = { status: 'failed' };
     }
-    if (this.disconnected || this.store.getState().twitchCatalog !== loading) return;
+    if (this.disconnected || this.store.getState().twitchCatalog !== loading) {
+      return;
+    }
     // Suspending on a synchronous store update can hold the loading UI for 300 ms.
     this.store.setState({ twitchCatalog: result });
   }
@@ -206,20 +208,30 @@ export class EmotePalette {
 
   private readonly observePageEnds = (): (() => void) | undefined => {
     const catalog = this.shadow.querySelector('.catalog');
-    if (!catalog) return;
+    if (!catalog) {
+      return;
+    }
     const pageEnds = catalog.querySelectorAll('[data-next-group]');
-    if (!pageEnds.length) return;
+    if (!pageEnds.length) {
+      return;
+    }
 
     this.pageObserver ??= new IntersectionObserver(
       (entries) => {
-        if (!this.element.isConnected) return;
+        if (!this.element.isConnected) {
+          return;
+        }
         const current = this.store.getState().limits;
         let limits: Map<PickerGroup['id'], number> | undefined;
         for (const entry of entries) {
-          if (!entry.isIntersecting || !catalog.contains(entry.target)) continue;
+          if (!entry.isIntersecting || !catalog.contains(entry.target)) {
+            continue;
+          }
           const group = entry.target.getAttribute('data-next-group') as PickerGroup['id'];
           const limit = (limits ?? current).get(group) ?? GROUP_PAGE_SIZE;
-          if (entry.target.getAttribute('data-next-offset') !== String(limit)) continue;
+          if (entry.target.getAttribute('data-next-offset') !== String(limit)) {
+            continue;
+          }
           limits ??= new Map(current);
           limits.set(group, limit + GROUP_PAGE_SIZE);
         }
@@ -229,7 +241,9 @@ export class EmotePalette {
       },
       { root: catalog, rootMargin: '0px 0px 72px' },
     );
-    for (const pageEnd of pageEnds) this.pageObserver.observe(pageEnd);
+    for (const pageEnd of pageEnds) {
+      this.pageObserver.observe(pageEnd);
+    }
     return () => this.stopObservingPageEnds();
   };
 
@@ -240,7 +254,9 @@ export class EmotePalette {
   };
 
   private readonly onKey = (event: KeyboardEvent<HTMLDivElement>): void => {
-    if (event.key !== 'Escape') return;
+    if (event.key !== 'Escape') {
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     if (this.store.getState().query) {
@@ -253,7 +269,9 @@ export class EmotePalette {
 
   private readonly retryTwitch = (previous: TwitchCatalog): void => {
     const { provider, twitchCatalog } = this.store.getState();
-    if (provider !== 'twitch' || twitchCatalog !== previous) return;
+    if (provider !== 'twitch' || twitchCatalog !== previous) {
+      return;
+    }
     this.beginTwitchCatalog({});
     this.focusSearch();
   };

@@ -10,7 +10,9 @@ export function installChatSettingsEntry(locale: LocaleStore): void {
     trigger: 'button[data-a-target="chat-settings"]',
     popup: '[data-a-target="chat-settings-balloon"] .chat-settings__content',
     onOpen(content, opener) {
-      if (content.querySelector('.tcl-chat-options-host')) return;
+      if (content.querySelector('.tcl-chat-options-host')) {
+        return;
+      }
 
       const host = document.createElement('div');
       host.className = 'tcl-chat-options-host tcl-owned';
@@ -23,7 +25,9 @@ export function installChatSettingsEntry(locale: LocaleStore): void {
       );
 
       const observer = new MutationObserver(() => {
-        if (host.isConnected) return;
+        if (host.isConnected) {
+          return;
+        }
         observer.disconnect();
         root.unmount();
         host.remove();

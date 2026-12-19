@@ -42,6 +42,10 @@ export function createEmoteCatalog(
 
   // Channel aliases take priority over globals across all providers.
   for (const scope of emoteScopes) {
+    let groupLogin: string | undefined;
+    if (scope === 'channel') {
+      groupLogin = channelLogin;
+    }
     for (const provider of emoteProviders) {
       if (!settings[provider]) {
         continue;
@@ -49,7 +53,10 @@ export function createEmoteCatalog(
 
       const available: Emote[] = [];
       for (const emote of sets[provider][scope].emotes) {
-        if ((!settings.unlistedEmotes && !emote.listed) || byCode.has(emote.code)) {
+        if (!settings.unlistedEmotes && !emote.listed) {
+          continue;
+        }
+        if (byCode.has(emote.code)) {
           continue;
         }
         byCode.set(emote.code, emote);
@@ -61,7 +68,7 @@ export function createEmoteCatalog(
         id: `${provider}-${scope}`,
         provider,
         scope,
-        channelLogin: scope === 'channel' ? channelLogin : undefined,
+        channelLogin: groupLogin,
         emotes: available,
       });
     }
@@ -70,18 +77,22 @@ export function createEmoteCatalog(
 }
 
 function sameEmote(first: Emote, second: Emote): boolean {
-  return (
-    first.provider === second.provider &&
-    first.id === second.id &&
-    first.page === second.page &&
-    first.image === second.image &&
-    first.stillImage === second.stillImage &&
-    first.largeImage === second.largeImage &&
-    first.largeStillImage === second.largeStillImage &&
-    first.width === second.width &&
-    first.height === second.height &&
-    first.overlay === second.overlay
-  );
+  if (first === second) {
+    return true;
+  }
+  if (first.provider !== second.provider || first.id !== second.id || first.page !== second.page) {
+    return false;
+  }
+  if (first.image !== second.image || first.stillImage !== second.stillImage) {
+    return false;
+  }
+  if (first.largeImage !== second.largeImage || first.largeStillImage !== second.largeStillImage) {
+    return false;
+  }
+  if (first.width !== second.width || first.height !== second.height) {
+    return false;
+  }
+  return first.overlay === second.overlay;
 }
 
 export function sameEmoteCatalog(previous: EmoteCatalog, next: EmoteCatalog): boolean {
@@ -90,17 +101,18 @@ export function sameEmoteCatalog(previous: EmoteCatalog, next: EmoteCatalog): bo
   }
   for (const [code, emote] of previous.byCode) {
     const other = next.byCode.get(code);
-    if (!other || (emote !== other && !sameEmote(emote, other))) {
+    if (!other || !sameEmote(emote, other)) {
       return false;
     }
   }
   return previous.groups.every((group, index) => {
     const other = next.groups[index];
-    return (
-      group.id === other.id &&
-      group.channelLogin === other.channelLogin &&
-      group.emotes.length === other.emotes.length &&
-      group.emotes.every((emote, emoteIndex) => emote.code === other.emotes[emoteIndex].code)
-    );
+    if (group.id !== other.id || group.channelLogin !== other.channelLogin) {
+      return false;
+    }
+    if (group.emotes.length !== other.emotes.length) {
+      return false;
+    }
+    return group.emotes.every((emote, emoteIndex) => emote.code === other.emotes[emoteIndex].code);
   });
 }

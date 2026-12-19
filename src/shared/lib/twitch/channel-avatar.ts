@@ -21,7 +21,9 @@ function profileAvatar(profile: Document, login: string): string | undefined {
   const username = profile.querySelector<HTMLMetaElement>(
     'meta[property="og:profile:username"]',
   )?.content;
-  if (username?.toLowerCase() !== login) return;
+  if (username?.toLowerCase() !== login) {
+    return;
+  }
   return avatarUrl(profile.querySelector<HTMLMetaElement>('meta[property="og:image"]')?.content);
 }
 
@@ -31,7 +33,9 @@ function mountedAvatar(login: string): string | undefined {
   );
   for (const image of images) {
     const url = avatarUrl(image.src);
-    if (url) return url;
+    if (url) {
+      return url;
+    }
   }
   return profileAvatar(document, login);
 }
@@ -47,7 +51,9 @@ async function fetchProfileAvatar(login: string, signal: AbortSignal): Promise<s
     if (!response.ok) {
       return;
     }
-    const profile = new DOMParser().parseFromString(await response.text(), 'text/html');
+    const parser = new DOMParser();
+    const html = await response.text();
+    const profile = parser.parseFromString(html, 'text/html');
     return profileAvatar(profile, login);
   } catch {
     return undefined;
@@ -58,9 +64,13 @@ export async function loadChannelAvatar(
   login: string,
   signal: AbortSignal,
 ): Promise<string | undefined> {
-  if (signal.aborted) return;
+  if (signal.aborted) {
+    return;
+  }
   const avatar = mountedAvatar(login);
-  if (avatar) return avatar;
+  if (avatar) {
+    return avatar;
+  }
 
   // Twitch keeps the original page metadata across navigation. The new profile can render
   // after the menu opens, while popout and video chat may need the profile request.

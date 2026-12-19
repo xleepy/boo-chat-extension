@@ -136,7 +136,11 @@ async function checkRenderedFixtureOutput({ evaluate }) {
 
 async function waitForReplies(evaluate, count) {
   const deadline = Date.now() + 4_000;
-  while ((await evaluate("document.querySelectorAll('[data-tcl-reply-hint]').length")) < count) {
+  for (;;) {
+    const replyCount = await evaluate("document.querySelectorAll('[data-tcl-reply-hint]').length");
+    if (replyCount >= count) {
+      return;
+    }
     assert.ok(Date.now() < deadline, 'The replies did not become focusable');
     await delay(20);
   }
@@ -151,13 +155,19 @@ async function checkOverlappingReplies({ send, evaluate }) {
     })
   `);
   const move = (point) => send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
-  const author = () => evaluate("document.querySelector('.tcl-chat-tooltip-author')?.textContent");
+  async function expectAuthor(expected, message) {
+    const author = await evaluate(
+      "document.querySelector('.tcl-chat-tooltip-author')?.textContent",
+    );
+    assert.equal(author, expected, message);
+  }
   const covered = ({ x, y }) =>
     evaluate(`Boolean(document.elementFromPoint(${x}, ${y})?.closest('#tcl-chat-tooltip'))`);
 
   await move(first);
-  assert.equal(await author(), '@first');
-  assert.ok(await covered(second), 'The long tooltip covers the next reply');
+  await expectAuthor('@first');
+  const secondCovered = await covered(second);
+  assert.ok(secondCovered, 'The long tooltip covers the next reply');
   const readingPoint = { x: second.x, y: second.y + 60 };
   await move(readingPoint);
   await send('Input.dispatchMouseEvent', {
@@ -167,22 +177,23 @@ async function checkOverlappingReplies({ send, evaluate }) {
     deltaY: 90,
   });
   const deadline = Date.now() + 2_000;
-  while (!(await evaluate("document.querySelector('.tcl-chat-tooltip-body')?.scrollTop"))) {
+  for (;;) {
+    const scrollTop = await evaluate("document.querySelector('.tcl-chat-tooltip-body')?.scrollTop");
+    if (scrollTop) {
+      break;
+    }
     assert.ok(Date.now() < deadline, 'The long quote should remain scrollable');
     await delay(20);
   }
 
   await move(second);
-  assert.equal(
-    await author(),
-    '@second',
-    'Switch immediately even while moving inside the old tooltip',
-  );
-  assert.ok(await covered(first), 'The short tooltip covers the previous reply');
+  await expectAuthor('@second', 'Switch immediately even while moving inside the old tooltip');
+  const firstCovered = await covered(first);
+  assert.ok(firstCovered, 'The short tooltip covers the previous reply');
   await move(first);
-  assert.equal(await author(), '@first', 'Switch back through a short tooltip');
+  await expectAuthor('@first', 'Switch back through a short tooltip');
   await delay(220);
-  assert.equal(await author(), '@first', 'A pending dismissal must not close the new tooltip');
+  await expectAuthor('@first', 'A pending dismissal must not close the new tooltip');
 }
 
 async function checkTooltipKeyboard({ send, evaluate }) {
@@ -194,59 +205,55 @@ async function checkTooltipKeyboard({ send, evaluate }) {
     await send('Input.dispatchKeyEvent', { ...event, type: 'keyUp' });
   }
   const scroll = () => evaluate("document.querySelector('.tcl-chat-tooltip-body')?.scrollTop");
+  async function expectQuoteScroll(expected, message) {
+    const scrollTop = await scroll();
+    assert.equal(scrollTop, expected, message);
+  }
   await press('Tab', 9);
-  assert.equal(await scroll(), 0, 'Tab opens the long quote at its beginning');
+  await expectQuoteScroll(0, 'Tab opens the long quote at its beginning');
   await press('ArrowDown', 40);
   const line = await scroll();
   assert.ok(line > 0, 'ArrowDown moves down the quote');
   await press('ArrowUp', 38);
-  assert.equal(await scroll(), 0);
+  await expectQuoteScroll(0);
   await press('PageDown', 34);
-  assert.ok((await scroll()) > line, 'PageDown advances farther than one line');
+  const page = await scroll();
+  assert.ok(page > line, 'PageDown advances farther than one line');
   await press('PageUp', 33);
-  assert.equal(await scroll(), 0);
-  assert.equal(
-    await evaluate("document.querySelector('main').scrollTop"),
-    0,
-    'Keep the chat still',
-  );
+  await expectQuoteScroll(0);
+  const chatScroll = await evaluate("document.querySelector('main').scrollTop");
+  assert.equal(chatScroll, 0, 'Keep the chat still');
   await press('Escape', 27);
-  assert.equal(await scroll(), undefined);
-  assert.equal(await evaluate('document.activeElement.tagName'), 'P');
+  await expectQuoteScroll(undefined);
+  const focusAfterEscape = await evaluate('document.activeElement.tagName');
+  assert.equal(focusAfterEscape, 'P');
   await press('Tab', 9);
-  assert.equal(
-    await evaluate('document.activeElement.tagName'),
-    'BUTTON',
-    'Leave the quote with Tab',
-  );
+  const focusAfterTab = await evaluate('document.activeElement.tagName');
+  assert.equal(focusAfterTab, 'BUTTON', 'Leave the quote with Tab');
 
-  const focused = (selector) =>
-    evaluate(`document.activeElement.matches(${JSON.stringify(selector)})`);
+  async function expectFocus(selector, message) {
+    const focused = await evaluate(`document.activeElement.matches(${JSON.stringify(selector)})`);
+    assert.ok(focused, message);
+  }
   await press('Tab', 9);
-  assert.ok(await focused('a.tcl-emote'));
+  await expectFocus('a.tcl-emote', 'Tab reaches the emote');
   await press('Enter', 13);
   await press('Tab', 9);
-  assert.ok(
-    await focused('a.tcl-chat-tooltip-provider:focus-visible'),
-    'Tab reaches the source link',
-  );
+  await expectFocus('a.tcl-chat-tooltip-provider:focus-visible', 'Tab reaches the source link');
   await press('Tab', 9, 8);
-  assert.ok(await focused('a.tcl-emote'), 'Shift+Tab returns to the emote');
+  await expectFocus('a.tcl-emote', 'Shift+Tab returns to the emote');
   await press('Tab', 9);
   await press('Escape', 27);
-  assert.ok(
-    await focused('a.tcl-emote[aria-expanded="false"]'),
+  await expectFocus(
+    'a.tcl-emote[aria-expanded="false"]',
     'Escape restores focus and closes the card',
   );
   await press('Enter', 13);
   await press('Tab', 9);
   await press('Tab', 9);
-  assert.equal(
-    await evaluate('document.activeElement.textContent'),
-    'After emote',
-    'Continue through the chat',
-  );
-  assert.equal(await scroll(), undefined);
+  const nextLabel = await evaluate('document.activeElement.textContent');
+  assert.equal(nextLabel, 'After emote', 'Continue through the chat');
+  await expectQuoteScroll(undefined);
   await press('Tab', 9, 8);
   await press('Enter', 13);
   await press('Tab', 9);
@@ -256,7 +263,8 @@ async function checkTooltipKeyboard({ send, evaluate }) {
   while (Date.now() < openedBy) {
     const { targetInfos } = await send('Target.getTargets');
     if (targetInfos.some((tab) => tab.type === 'page' && tab.url === original + '#emote')) {
-      assert.equal(await evaluate('location.href'), original, 'Keep the chat open');
+      const currentUrl = await evaluate('location.href');
+      assert.equal(currentUrl, original, 'Keep the chat open');
       return;
     }
     await delay(20);
@@ -325,11 +333,8 @@ async function checkSettingsDialog({ send, evaluate }) {
 
   await editForDismissal('right-click-then-escape');
   await clickBackdrop('right');
-  assert.equal(
-    await evaluate('chatSettingsFixture.isDialogOpen()'),
-    true,
-    'Right-clicking the backdrop keeps settings open',
-  );
+  const dialogOpen = await evaluate('chatSettingsFixture.isDialogOpen()');
+  assert.equal(dialogOpen, true, 'Right-clicking the backdrop keeps settings open');
   await pressEscape();
 
   await editForDismissal('touch');
@@ -339,15 +344,18 @@ async function checkSettingsDialog({ send, evaluate }) {
 
   // Allow the click synthesized from the tap to reach its target.
   await delay(350);
+  const backgroundClicks = await evaluate(
+    "document.getElementById('result').dataset.backgroundClicks",
+  );
   assert.equal(
-    await evaluate("document.getElementById('result').dataset.backgroundClicks"),
+    backgroundClicks,
     '0',
     'The tap that closes settings leaves the page button untouched',
   );
-  assert.equal(
-    await evaluate(`document.elementFromPoint(${backdrop.x}, ${backdrop.y})?.id`),
-    'settings-background-button',
+  const elementAtTap = await evaluate(
+    `document.elementFromPoint(${backdrop.x}, ${backdrop.y})?.id`,
   );
+  assert.equal(elementAtTap, 'settings-background-button');
   await tapBackdrop();
   await waitForFixtureAction(evaluate, 'backgroundClicks', '1');
 }
@@ -391,7 +399,11 @@ async function checkAnimationPlayback({ send, evaluate }) {
 
 async function waitForRecentEmotes(evaluate) {
   const deadline = Date.now() + 4_000;
-  while (!(await evaluate('Boolean(globalThis.recentEmotesFixture)'))) {
+  for (;;) {
+    const mounted = await evaluate('Boolean(globalThis.recentEmotesFixture)');
+    if (mounted) {
+      return;
+    }
     assert.ok(Date.now() < deadline, 'Chrome did not mount the recent emotes fixture.');
     await delay(20);
   }
@@ -423,11 +435,12 @@ async function checkRecentCollision(input) {
   );
   const selector = '[data-group="sevenTV-recent"] button.emote';
   const tiles = `document.getElementById('tcl-emote-menu').shadowRoot.querySelectorAll(${JSON.stringify(selector)})`;
-  assert.deepEqual(
-    await evaluate(`Array.from(${tiles}, (button) => ({
+  const recentEmotes = await evaluate(`Array.from(${tiles}, (button) => ({
       code: button.getAttribute('aria-label'),
       image: button.querySelector('img').src,
-    }))`),
+    }))`);
+  assert.deepEqual(
+    recentEmotes,
     [{ code: alias.code, image: alias.image }],
     'Recent emotes show the insertable alias and omit the emote without one',
   );
@@ -436,8 +449,11 @@ async function checkRecentCollision(input) {
   const { draft, history } = await evaluate('recentEmotesFixture.read()');
   assert.equal(draft, `${alias.code} `, 'The trusted recent click inserts the available code');
   assert.deepEqual(history, [{ provider: alias.provider, id: alias.id, code: alias.code }]);
+  const insertedEmote = await evaluate(
+    'recentEmotesFixture.resolveCode(recentEmotesFixture.read().draft.trim())',
+  );
   assert.deepEqual(
-    await evaluate('recentEmotesFixture.resolveCode(recentEmotesFixture.read().draft.trim())'),
+    insertedEmote,
     alias,
     'The inserted code resolves to the same emote shown in the picker',
   );
@@ -641,24 +657,29 @@ testInBrowser(
         await send('Input.dispatchKeyEvent', { ...event, type: 'keyDown', text });
         await send('Input.dispatchKeyEvent', { ...event, type: 'keyUp' });
       }
-      const bounds = () =>
-        evaluate(`(() => {
+      async function expectMenuBounds(expected) {
+        const bounds = await evaluate(`(() => {
           const menu = document.querySelector('#tcl-emote-menu:popover-open');
           const { x, y, width, height } = menu.getBoundingClientRect();
           return { x, y, width, height };
         })()`);
+        assert.deepEqual(bounds, expected);
+      }
       await resize(800, 600);
       await send('Emulation.setFocusEmulationEnabled', { enabled: true });
       await press('Enter', 13, '\r');
-      assert.deepEqual(await bounds(), { x: 435, y: 160, width: 350, height: 384 });
-      assert.ok(await evaluate("document.activeElement.shadowRoot.activeElement.matches('input')"));
+      await expectMenuBounds({ x: 435, y: 160, width: 350, height: 384 });
+      const inputFocused = await evaluate(
+        "document.activeElement.shadowRoot.activeElement.matches('input')",
+      );
+      assert.ok(inputFocused);
       await press('Escape', 27);
       await evaluate(`(() => {
         document.documentElement.dir = 'rtl';
         document.querySelector('#opener').style.right = '450px';
       })()`);
       await press('Enter', 13, '\r');
-      assert.deepEqual(await bounds(), { x: 10, y: 160, width: 350, height: 384 });
+      await expectMenuBounds({ x: 10, y: 160, width: 350, height: 384 });
       await evaluate(`(() => {
         document.documentElement.dir = 'ltr';
         document.body.style.height = '1200px';
@@ -666,38 +687,43 @@ testInBrowser(
         style.position = 'absolute';
         style.inset = '65px auto auto 15px';
       })()`);
-      assert.deepEqual(await bounds(), { x: 10, y: 106, width: 350, height: 384 });
+      await expectMenuBounds({ x: 10, y: 106, width: 350, height: 384 });
 
       async function scrollTo(y) {
         await evaluate(`window.scrollTo(0, ${y})`);
         await waitForLayout();
-        assert.equal(await evaluate('window.scrollY'), y);
+        const scrollY = await evaluate('window.scrollY');
+        assert.equal(scrollY, y);
       }
       await scrollTo(50);
-      assert.deepEqual(await bounds(), { x: 10, y: 56, width: 350, height: 384 });
+      await expectMenuBounds({ x: 10, y: 56, width: 350, height: 384 });
       await resize(300, 240);
-      assert.deepEqual(await bounds(), { x: 10, y: 56, width: 280, height: 174 });
+      await expectMenuBounds({ x: 10, y: 56, width: 280, height: 174 });
       await scrollTo(0);
-      assert.deepEqual(await bounds(), { x: 10, y: 106, width: 280, height: 124 });
+      await expectMenuBounds({ x: 10, y: 106, width: 280, height: 124 });
       // Make room on the same side again without resizing the viewport.
       await scrollTo(50);
-      assert.deepEqual(await bounds(), { x: 10, y: 56, width: 280, height: 174 });
+      await expectMenuBounds({ x: 10, y: 56, width: 280, height: 174 });
       await scrollTo(0);
 
       // Scrolling can flip the menu without resizing either the opener or the viewport.
       await evaluate("document.querySelector('#opener').style.top = '175px'");
-      assert.deepEqual(await bounds(), { x: 10, y: 10, width: 280, height: 158 });
+      await expectMenuBounds({ x: 10, y: 10, width: 280, height: 158 });
       await scrollTo(45);
-      assert.deepEqual(await bounds(), { x: 10, y: 10, width: 280, height: 113 });
+      await expectMenuBounds({ x: 10, y: 10, width: 280, height: 113 });
       await scrollTo(0);
-      assert.deepEqual(await bounds(), { x: 10, y: 10, width: 280, height: 158 });
+      await expectMenuBounds({ x: 10, y: 10, width: 280, height: 158 });
       await scrollTo(160);
-      assert.deepEqual(await bounds(), { x: 10, y: 56, width: 280, height: 174 });
+      await expectMenuBounds({ x: 10, y: 56, width: 280, height: 174 });
       await scrollTo(0);
-      assert.deepEqual(await bounds(), { x: 10, y: 10, width: 280, height: 158 });
+      await expectMenuBounds({ x: 10, y: 10, width: 280, height: 158 });
       await press('Escape', 27);
-      assert.ok(await evaluate("document.activeElement.matches('#opener:not([aria-expanded])')"));
-      assert.equal(await evaluate("document.querySelector('#tcl-emote-menu') === null"), true);
+      const focusRestored = await evaluate(
+        "document.activeElement.matches('#opener:not([aria-expanded])')",
+      );
+      assert.ok(focusRestored);
+      const menuRemoved = await evaluate("document.querySelector('#tcl-emote-menu') === null");
+      assert.equal(menuRemoved, true);
     }),
 );
 testInBrowser(

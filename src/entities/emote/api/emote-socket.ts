@@ -3,10 +3,14 @@ import { isRecord } from '@/shared/lib/validation';
 const MAX_RETRY_MS = 60_000;
 
 function parseMessage(data: unknown): Record<string, unknown> | undefined {
-  if (typeof data !== 'string') return;
+  if (typeof data !== 'string') {
+    return;
+  }
   try {
     const parsed: unknown = JSON.parse(data);
-    if (isRecord(parsed)) return parsed;
+    if (isRecord(parsed)) {
+      return parsed;
+    }
   } catch {
     // Providers can send frames that do not contain a JSON object.
   }
@@ -42,19 +46,29 @@ export function watchEmoteSocket(
     socket = connection;
     let openedAt: number | undefined;
     connection.onopen = () => {
-      if (socket !== connection) return;
+      if (socket !== connection) {
+        return;
+      }
       openedAt = Date.now();
       onOpen?.(connection);
     };
     connection.onmessage = ({ data }) => {
-      if (socket !== connection) return;
+      if (socket !== connection) {
+        return;
+      }
       const message = parseMessage(data);
-      if (message) onMessage(message, connection);
+      if (message) {
+        onMessage(message, connection);
+      }
     };
     connection.onclose = () => {
-      if (socket !== connection) return;
+      if (socket !== connection) {
+        return;
+      }
       socket = undefined;
-      if (openedAt !== undefined && Date.now() - openedAt >= 30_000) retryDelay = 1000;
+      if (openedAt !== undefined && Date.now() - openedAt >= 30_000) {
+        retryDelay = 1000;
+      }
       retry();
     };
   }

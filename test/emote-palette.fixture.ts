@@ -15,7 +15,9 @@ import type { TwitchEmoteSets } from '@/shared/lib/twitch';
 const image = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
 function expect(condition: unknown, message: string): asserts condition {
-  if (!condition) throw new Error(message);
+  if (!condition) {
+    throw new Error(message);
+  }
 }
 
 function equal(actual: unknown, expected: unknown, message: string): void {
@@ -166,7 +168,16 @@ function checkFrankerFaceZPriority(sample: Emote): void {
 async function exercisePicker(): Promise<void> {
   Object.defineProperty(navigator, 'language', { value: 'en-US' });
   Object.assign(globalThis, {
-    chrome: { i18n: { getMessage: (key: string) => (key === 'interfaceLanguage' ? 'en' : key) } },
+    chrome: {
+      i18n: {
+        getMessage(key: string) {
+          if (key === 'interfaceLanguage') {
+            return 'en';
+          }
+          return key;
+        },
+      },
+    },
     IntersectionObserver: PageObserver,
   });
   const { EmotePalette } = await import('@/features/emote-picker/model/emote-palette');

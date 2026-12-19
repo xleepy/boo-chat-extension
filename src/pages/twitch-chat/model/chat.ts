@@ -1,14 +1,12 @@
 import { applyAppearance } from '@/features/chat-appearance';
 import { ChannelPointCollector } from '@/features/channel-points';
-import { ChatRows, isOwnMutation, OWNED } from '@/widgets/chat-messages';
+import { ChatRows, chatMutationTarget, OWNED } from '@/widgets/chat-messages';
 import { EmoteComposer } from '@/widgets/chat-composer';
 import { EmoteCatalogLoader } from './emote-catalog-loader';
 import { installChatSettingsEntry } from '@/widgets/settings-panel';
-import { emoteSettingKeys } from '@/entities/settings';
-import { readLegacySettings } from '@/entities/settings';
-import { watchPreviewSites } from '@/entities/preview-site';
-import { defaults, watchSettings } from '@/entities/settings';
+import { defaults, emoteSettingKeys, readLegacySettings, watchSettings } from '@/entities/settings';
 import type { Settings, SettingKey } from '@/entities/settings';
+import { watchPreviewSites } from '@/entities/preview-site';
 import { createLocaleStore } from '@/shared/i18n';
 import {
   CHAT_ROOT,
@@ -20,31 +18,43 @@ import {
 } from '@/shared/lib/twitch';
 import type { ChatRoute } from '@/shared/lib/twitch';
 
+function containsChatRoot(node: Node): boolean {
+  if (!(node instanceof Element)) {
+    return false;
+  }
+  return node.matches(CHAT_ROOT) || node.querySelector(CHAT_ROOT) !== null;
+}
+
 class Chat {
   private root?: HTMLElement;
   private route: ChatRoute = { key: '' };
   private settings = defaults;
   private readonly locale = createLocaleStore(defaults.language);
   private readonly catalog = new EmoteCatalogLoader(({ catalogChanged, channelChanged }) => {
-    if (catalogChanged) this.composer.refresh();
-    else this.composer.refreshCatalog();
-    if (catalogChanged || channelChanged) this.rows.invalidate();
+    if (catalogChanged) {
+      this.composer.refresh();
+    } else {
+      this.composer.refreshCatalog();
+    }
+    if (catalogChanged || channelChanged) {
+      this.rows.invalidate();
+    }
   });
   private readonly composer: EmoteComposer;
   private readonly points = new ChannelPointCollector();
   private readonly rows: ChatRows;
   private readonly hostObserver = new MutationObserver((records) => {
-    if (this.root?.isConnected) return;
-    if (
-      this.root ||
-      records.some((record) =>
-        Array.from(record.addedNodes).some(
-          (node) =>
-            node instanceof Element && (node.matches(CHAT_ROOT) || node.querySelector(CHAT_ROOT)),
-        ),
-      )
-    )
+    if (this.root?.isConnected) {
+      return;
+    }
+    if (this.root) {
       this.syncRoot();
+      return;
+    }
+    const chatAdded = records.some((record) => record.addedNodes.values().some(containsChatRoot));
+    if (chatAdded) {
+      this.syncRoot();
+    }
   });
   private readonly rowObserver = new MutationObserver((records) => this.onChatChange(records));
 
@@ -63,7 +73,8 @@ class Chat {
 
   async start(): Promise<void> {
     const { initial } = watchSettings((patch) => this.updateSettings(patch));
-    this.updateSettings(await initial);
+    const settings = await initial;
+    this.updateSettings(settings);
     watchPreviewSites((patch) => this.rows.updatePreviewSites(patch));
 
     this.syncRoot();
@@ -72,7 +83,9 @@ class Chat {
     window.navigation?.addEventListener('currententrychange', () => this.syncRoot());
     window.addEventListener('popstate', () => this.syncRoot());
     window.addEventListener('languagechange', () => {
-      if (this.settings.language === 'auto') this.locale.getState().setLanguage('auto');
+      if (this.settings.language === 'auto') {
+        this.locale.getState().setLanguage('auto');
+      }
     });
 
     if (window === window.top) {
@@ -132,33 +145,38 @@ class Chat {
 
   private updateSettings(patch: Partial<Settings>): void {
     this.settings = { ...this.settings, ...patch };
-    if (patch.language !== undefined) this.locale.getState().setLanguage(patch.language);
+    if (patch.language !== undefined) {
+      this.locale.getState().setLanguage(patch.language);
+    }
     applyAppearance(this.settings);
     this.rows.updateSettings(patch);
-    if ('autoClaimBonus' in patch) this.points.mount(this.root, this.settings.autoClaimBonus);
+    if ('autoClaimBonus' in patch) {
+      this.points.mount(this.root, this.settings.autoClaimBonus);
+    }
 
     const catalogChanged = this.catalog.updateSettings(this.settings);
     const keys = Object.keys(patch) as SettingKey[];
-    if (!catalogChanged && keys.some((key) => emoteSettingKeys.has(key))) this.composer.refresh();
+    if (!catalogChanged && keys.some((key) => emoteSettingKeys.has(key))) {
+      this.composer.refresh();
+    }
   }
 
   private onChatChange(records: MutationRecord[]): void {
     let editorChanged = false;
     for (const record of records) {
-      if (isOwnMutation(record)) {
+      const element = chatMutationTarget(record);
+      if (!element) {
         continue;
       }
-      const element =
-        record.target instanceof Element ? record.target : record.target.parentElement;
-      if (record.attributeName === 'srcset' && !element?.matches(NATIVE_GIF)) {
+      if (record.attributeName === 'srcset' && !element.matches(NATIVE_GIF)) {
         continue;
       }
       if (record.attributeName === 'data-a-target' && element instanceof HTMLElement) {
         this.rows.updateRowBoundary(element);
       }
-      const row = element?.closest<HTMLElement>(ROW);
+      const row = element.closest<HTMLElement>(ROW);
       const titleChanged = record.attributeName === 'title';
-      if (titleChanged && element?.getAttribute('title') === '') {
+      if (titleChanged && element.getAttribute('title') === '') {
         continue;
       }
       if (titleChanged && row) {

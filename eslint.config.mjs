@@ -7,6 +7,11 @@ import globals from 'globals';
 
 const typescriptFiles = ['src/**/*.{ts,tsx}', 'test/**/*.{ts,tsx}'];
 const jsxFiles = ['src/**/*.tsx', 'test/**/*.tsx'];
+const namedAwait = {
+  selector:
+    ':not(ExpressionStatement, VariableDeclarator, AssignmentExpression, ReturnStatement, ArrowFunctionExpression) > AwaitExpression',
+  message: 'Save the awaited result in a named variable before using it.',
+};
 const jsx = ':matches(JSXElement, JSXFragment)';
 const lowercaseJsxDeclarations = [
   `:matches(Program, ExportNamedDeclaration, ExportDefaultDeclaration) > FunctionDeclaration[id.name=/^[a-z]/] > BlockStatement ReturnStatement > ${jsx}`,
@@ -27,7 +32,8 @@ const sliceRules = layers.map((layer, index) => ({
               'Import lower slices by public API and modules in your own slice by relative path.',
           },
           {
-            regex: '^@/(?:(?:entities|features|widgets|pages)/[^/]+/|shared/i18n/)',
+            regex:
+              '^@/(?:(?:entities|features|widgets|pages|shared/(?:lib|ui))/[^/]+/|shared/i18n/)',
             message: 'Import the public API instead of an internal module.',
           },
         ],
@@ -38,6 +44,9 @@ const sliceRules = layers.map((layer, index) => ({
 
 export default [
   js.configs.recommended,
+  {
+    rules: { 'no-restricted-syntax': ['error', namedAwait] },
+  },
   {
     files: ['scripts/**/*.mjs', 'test/**/*.mjs', 'eslint.config.mjs'],
     languageOptions: { globals: globals.node },
@@ -57,7 +66,7 @@ export default [
       globals: { ...globals.browser, chrome: 'readonly' },
     },
     // tsc validates names and unused declarations, including type-only imports.
-    rules: { 'no-undef': 'off', 'no-unused-vars': 'off' },
+    rules: { 'no-undef': 'off', 'no-unused-vars': 'off', 'no-ternary': 'error' },
   },
   {
     files: jsxFiles,
@@ -68,9 +77,9 @@ export default [
       ...react.configs.flat['jsx-runtime'].rules,
       'react/prop-types': 'off',
       'react/jsx-pascal-case': 'error',
-      'no-ternary': 'error',
       'no-restricted-syntax': [
         'error',
+        namedAwait,
         {
           selector: lowercaseJsxDeclarations,
           message: 'Give React components a PascalCase name and render them as JSX.',
@@ -81,6 +90,9 @@ export default [
   { ...reactHooks.configs.flat.recommended, files: typescriptFiles },
   ...sliceRules,
   prettier,
+  {
+    rules: { curly: ['error', 'all'] },
+  },
   {
     files: jsxFiles,
     rules: {

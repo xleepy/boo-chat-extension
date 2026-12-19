@@ -2,7 +2,10 @@ import { useI18n } from '@/shared/ui/i18n';
 
 const manifest = chrome.runtime.getManifest();
 const icon = manifest.icons?.['128'];
-const iconUrl = icon && chrome.runtime.getURL(icon);
+let iconUrl: string | undefined;
+if (icon) {
+  iconUrl = chrome.runtime.getURL(icon);
+}
 
 export function AboutProject() {
   const { message } = useI18n();

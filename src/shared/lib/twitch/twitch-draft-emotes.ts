@@ -124,29 +124,43 @@ interface SlateEditor extends SlateHistoryEditor {
   normalizeNode(entry: SlateEntry, options?: unknown): void;
 }
 
+const editorMethods = [
+  'insertText',
+  'leaf',
+  'isInline',
+  'isVoid',
+  'insertNodes',
+  'removeNodes',
+  'setNodes',
+  'nodes',
+  'normalizeNode',
+  'withoutNormalizing',
+] as const satisfies readonly (keyof SlateEditor)[];
+
+const historyMethods = [
+  'apply',
+  'undo',
+  'redo',
+  'writeHistory',
+] as const satisfies readonly (keyof SlateHistoryEditor)[];
+
 function isSlateEditor(value: unknown): value is SlateEditor {
-  return (
-    isRecord(value) &&
-    Array.isArray(value.children) &&
-    Array.isArray(value.operations) &&
-    typeof value.insertText === 'function' &&
-    typeof value.leaf === 'function' &&
-    typeof value.isInline === 'function' &&
-    typeof value.isVoid === 'function' &&
-    typeof value.insertNodes === 'function' &&
-    typeof value.removeNodes === 'function' &&
-    typeof value.setNodes === 'function' &&
-    typeof value.nodes === 'function' &&
-    typeof value.normalizeNode === 'function' &&
-    typeof value.withoutNormalizing === 'function' &&
-    isRecord(value.history) &&
-    Array.isArray(value.history.undos) &&
-    Array.isArray(value.history.redos) &&
-    typeof value.apply === 'function' &&
-    typeof value.undo === 'function' &&
-    typeof value.redo === 'function' &&
-    typeof value.writeHistory === 'function'
-  );
+  if (!isRecord(value)) {
+    return false;
+  }
+  if (!Array.isArray(value.children) || !Array.isArray(value.operations)) {
+    return false;
+  }
+  if (!editorMethods.every((method) => typeof value[method] === 'function')) {
+    return false;
+  }
+  if (!isRecord(value.history)) {
+    return false;
+  }
+  if (!Array.isArray(value.history.undos) || !Array.isArray(value.history.redos)) {
+    return false;
+  }
+  return historyMethods.every((method) => typeof value[method] === 'function');
 }
 
 function findSlateEditor(input: HTMLElement): SlateEditor | undefined {

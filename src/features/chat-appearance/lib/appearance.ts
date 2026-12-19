@@ -19,7 +19,9 @@ export function applyAppearance(settings: Settings): void {
     'tcl-custom-font': Boolean(settings.fontFamily),
     'tcl-custom-font-size': settings.fontSize > 0,
   };
-  for (const [name, enabled] of Object.entries(flags)) classList.toggle(name, enabled);
+  for (const [name, enabled] of Object.entries(flags)) {
+    classList.toggle(name, enabled);
+  }
 
   style.setProperty('--tcl-emote-scale', String(settings.emoteScale));
   style.setProperty('--tcl-emote-margin', settings.emoteMargin + 'rem');
@@ -30,16 +32,18 @@ export function applyAppearance(settings: Settings): void {
   style.setProperty('--tcl-chat-width', settings.chatWidth + 'px');
   style.setProperty('--tcl-font-size', settings.fontSize + 'px');
   if (settings.fontFamily) {
-    const generic = /^(system-ui|serif|sans-serif|monospace|cursive|fantasy)$/i.test(
-      settings.fontFamily,
-    );
-    style.setProperty(
-      '--tcl-font',
-      generic ? settings.fontFamily : '"' + settings.fontFamily + '", sans-serif',
-    );
+    let family = settings.fontFamily;
+    const isGeneric = /^(system-ui|serif|sans-serif|monospace|cursive|fantasy)$/i.test(family);
+    if (!isGeneric) {
+      family = '"' + family + '", sans-serif';
+    }
+    style.setProperty('--tcl-font', family);
   } else {
     style.removeProperty('--tcl-font');
   }
-  if (settings.stripeColor) style.setProperty('--tcl-stripe', settings.stripeColor);
-  else style.removeProperty('--tcl-stripe');
+  if (settings.stripeColor) {
+    style.setProperty('--tcl-stripe', settings.stripeColor);
+  } else {
+    style.removeProperty('--tcl-stripe');
+  }
 }
