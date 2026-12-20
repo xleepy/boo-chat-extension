@@ -42,33 +42,35 @@ export function linkPreviewMode(sites: PreviewSites, site: string): LinkPreviewM
   return 'off';
 }
 
-export function previewSitePermissions(
-  message: Record<string, unknown>,
-): PreviewPermissions | undefined {
-  const { action, purpose = 'image', mode } = message;
-  if (action === 'set-link-mode') {
-    if (isLinkPreviewMode(mode)) {
-      return linkModePermissions[mode];
-    }
-    return;
-  }
-  if (action === 'forget') {
-    if (purpose === 'all') {
-      return { image: false, headers: false, link: false, background: false };
-    }
-    if (typeof purpose === 'string' && Object.hasOwn(storageKeys, purpose)) {
-      return { [purpose]: false };
-    }
-    return;
-  }
-  if (action !== 'allow') {
-    return;
-  }
+function permissionsForAllow(purpose: unknown): PreviewPermissions | undefined {
   if (purpose === 'link') {
     return linkModePermissions.auto;
   }
   if (purpose === 'image' || purpose === 'headers') {
     return { [purpose]: true };
+  }
+}
+
+function permissionsForForget(purpose: unknown): PreviewPermissions | undefined {
+  if (purpose === 'all') {
+    return { image: false, headers: false, link: false, background: false };
+  }
+  if (typeof purpose === 'string' && Object.hasOwn(storageKeys, purpose)) {
+    return { [purpose]: false };
+  }
+}
+
+export function previewSitePermissions(
+  message: Record<string, unknown>,
+): PreviewPermissions | undefined {
+  const { action, purpose = 'image', mode } = message;
+  switch (action) {
+    case 'allow':
+      return permissionsForAllow(purpose);
+    case 'forget':
+      return permissionsForForget(purpose);
+    case 'set-link-mode':
+      return isLinkPreviewMode(mode) ? linkModePermissions[mode] : undefined;
   }
 }
 
