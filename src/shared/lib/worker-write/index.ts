@@ -37,11 +37,16 @@ export async function sendWorkerWrite(
   if (failed && reply.error !== 'storage') {
     throw new Error('Worker rejected the write');
   }
-  const confirmed = await isSaved().catch(() => undefined);
+  let confirmed: boolean;
+  try {
+    confirmed = await isSaved();
+  } catch {
+    return 'unconfirmed';
+  }
   if (confirmed) {
     return 'saved';
   }
-  if (failed && confirmed === false) {
+  if (failed) {
     throw new Error('Storage write failed');
   }
   return 'unconfirmed';

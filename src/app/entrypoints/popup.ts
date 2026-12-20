@@ -2,7 +2,12 @@ import { defaults, normalizeSettings } from '@/entities/settings';
 import { getLocale } from '@/shared/i18n';
 
 async function showPopup(): Promise<void> {
-  const stored = await chrome.storage.local.get('language').catch(() => ({}));
+  let stored: unknown;
+  try {
+    stored = await chrome.storage.local.get('language');
+  } catch {
+    // The popup can still use the default language when storage is unavailable.
+  }
   const preference = normalizeSettings(stored).language ?? defaults.language;
   const { language, message } = getLocale(preference);
   const { name, version } = chrome.runtime.getManifest();

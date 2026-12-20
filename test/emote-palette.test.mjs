@@ -82,28 +82,31 @@ function testInBrowser(name, entry, exercise = checkFixtureOutput, { pathname } 
         ].join('\n'),
       );
 
-      const run = (url) =>
-        exercise({
-          executable: process.env.CHROME_BIN ?? defaultBrowser,
-          args: [
-            '--headless',
-            '--disable-gpu',
-            '--disable-extensions',
-            '--disable-background-networking',
-            '--disable-component-update',
-            '--no-first-run',
-            '--renderer-process-limit=2',
-            '--user-data-dir=' + join(directory, 'profile'),
-          ],
-          url,
-        }).catch((error) => {
+      async function run(url) {
+        try {
+          await exercise({
+            executable: process.env.CHROME_BIN ?? defaultBrowser,
+            args: [
+              '--headless',
+              '--disable-gpu',
+              '--disable-extensions',
+              '--disable-background-networking',
+              '--disable-component-update',
+              '--no-first-run',
+              '--renderer-process-limit=2',
+              '--user-data-dir=' + join(directory, 'profile'),
+            ],
+            url,
+          });
+        } catch (error) {
           if (error.code === 'ENOENT') {
             throw new Error('Set CHROME_BIN to the path of Chrome or another Chromium browser.', {
               cause: error,
             });
           }
           throw error;
-        });
+        }
+      }
       if (pathname) {
         await serveFixture(page, pathname, run);
       } else {

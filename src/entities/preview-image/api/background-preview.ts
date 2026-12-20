@@ -24,10 +24,13 @@ export async function fetchBackgroundPreview(url: URL, signal: AbortSignal): Pro
   } catch (error) {
     reject(error);
   }
-  const reply = await promise.finally(() => {
+  let reply: unknown;
+  try {
+    reply = await promise;
+  } finally {
     signal.removeEventListener('abort', onAbort);
     port.disconnect();
-  });
+  }
   signal.throwIfAborted();
   if (!(reply instanceof Blob) || !isAllowedPreviewContentType(reply.type)) {
     throw new Error('Background preview image unavailable');
@@ -82,7 +85,7 @@ export function installBackgroundPreviewLoader(
     port.onDisconnect.addListener(() => controller.abort());
     port.onMessage.addListener(request);
 
-    function request(value: unknown): void {
+    async function request(value: unknown): Promise<void> {
       port.onMessage.removeListener(request);
       const target = backgroundPreviewTarget(value);
       if (!target) {
@@ -90,12 +93,15 @@ export function installBackgroundPreviewLoader(
         return;
       }
       // The content script closes the port when the row leaves view or its request times out.
-      void runPreviewTask(signal, () => loadGrantedPreview(target, isApproved, signal))
-        .then((image) => {
-          signal.throwIfAborted();
-          port.postMessage(image);
-        })
-        .catch(() => port.disconnect());
+      try {
+        const image = await runPreviewTask(signal, () =>
+          loadGrantedPreview(target, isApproved, signal),
+        );
+        signal.throwIfAborted();
+        port.postMessage(image);
+      } catch {
+        port.disconnect();
+      }
     }
   });
 }

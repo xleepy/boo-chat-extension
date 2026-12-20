@@ -107,7 +107,14 @@ export async function saveRecentEmote({ provider, id, code }: EmoteIdentity): Pr
 }
 
 export async function recordRecentEmote({ provider, id, code }: EmoteIdentity): Promise<void> {
-  await chrome.runtime.sendMessage({ type: 'record-recent-emote', emote: { provider, id, code } });
+  try {
+    await chrome.runtime.sendMessage({
+      type: 'record-recent-emote',
+      emote: { provider, id, code },
+    });
+  } catch {
+    // The emote was already inserted. Updating the history is optional.
+  }
 }
 
 export function watchRecentEmotes(onChange: (history: RecentEmotes) => void): void {
@@ -119,12 +126,18 @@ export function watchRecentEmotes(onChange: (history: RecentEmotes) => void): vo
     changed = true;
     onChange(parseHistory(changes[STORAGE_KEY].newValue));
   });
-  void chrome.storage.local.get(STORAGE_KEY).then(
-    (stored) => {
-      if (!changed) {
-        onChange(parseHistory(stored[STORAGE_KEY]));
-      }
-    },
-    () => {},
-  );
+
+  async function publishInitialHistory(read: Promise<Record<string, unknown>>): Promise<void> {
+    let stored: Record<string, unknown>;
+    try {
+      stored = await read;
+    } catch {
+      return;
+    }
+    if (!changed) {
+      onChange(parseHistory(stored[STORAGE_KEY]));
+    }
+  }
+
+  void publishInitialHistory(chrome.storage.local.get(STORAGE_KEY));
 }

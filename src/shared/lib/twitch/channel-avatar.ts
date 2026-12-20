@@ -87,8 +87,12 @@ export async function loadChannelAvatar(
         finish(url);
       }
     }
+    async function checkProfile(): Promise<void> {
+      const url = await fetchProfileAvatar(login, request.signal);
+      offerAvatar(url);
+    }
     const interval = window.setInterval(() => offerAvatar(mountedAvatar(login)), AVATAR_CHECK_MS);
     cancelled.addEventListener('abort', () => finish(), { signal: request.signal });
-    void fetchProfileAvatar(login, request.signal).then(offerAvatar);
+    void checkProfile();
   });
 }

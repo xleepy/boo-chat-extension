@@ -41,13 +41,23 @@ export async function hasPreviewHeaders(url: URL, signal: AbortSignal): Promise<
   return type !== undefined && previewImageTypes.has(type);
 }
 
+async function cancelDownload(body: ReadableStream): Promise<void> {
+  try {
+    await body.cancel();
+  } catch {
+    // A failed cancellation must not replace the original preview error.
+  }
+}
+
 export async function fetchPreviewImage(url: URL, signal: AbortSignal): Promise<Blob> {
   const response = await requestPreview(url, 'GET', signal);
   const { body } = response;
   const type = readPreviewType(response);
   const isAllowedType = type !== undefined && isAllowedPreviewContentType(type);
   if (!body || !isAllowedType) {
-    void body?.cancel().catch(() => {});
+    if (body) {
+      void cancelDownload(body);
+    }
     throw new Error('Preview image unavailable');
   }
 

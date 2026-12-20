@@ -23,6 +23,22 @@ function coversRefresh(startedAt: number | undefined, refreshAfter: number | und
   return startedAt !== undefined && startedAt > refreshAfter;
 }
 
+function cacheEmoteSet(key: string, startedAt: number, emoteSet: EmoteSet): CachedEmoteSet {
+  // After a rollback the reply is reusable, but its start can't prove it covers a live event.
+  const finishedAt = Date.now();
+  const reliableStart = startedAt <= finishedAt ? startedAt : undefined;
+  const expiresAt = (reliableStart ?? finishedAt) + SET_REFRESH_MS;
+  const value = { ...emoteSet, expiresAt };
+  cache.set(key, { startedAt: reliableStart, value });
+  if (cache.size > 24) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) {
+      cache.delete(oldest);
+    }
+  }
+  return value;
+}
+
 export function loadEmotes(
   provider: EmoteProvider,
   { channelId, refreshAfter }: { channelId?: string; refreshAfter?: number },
@@ -57,23 +73,16 @@ export function loadEmotes(
   }
   cache.delete(key);
 
-  const result = sources[provider](channelId)
-    .then((emoteSet) => {
-      // After a rollback the reply is reusable, but its start can't prove it covers a live event.
-      const finishedAt = Date.now();
-      const reliableStart = startedAt <= finishedAt ? startedAt : undefined;
-      const expiresAt = (reliableStart ?? finishedAt) + SET_REFRESH_MS;
-      const value = { ...emoteSet, expiresAt };
-      cache.set(key, { startedAt: reliableStart, value });
-      if (cache.size > 24) {
-        const oldest = cache.keys().next().value;
-        if (oldest !== undefined) {
-          cache.delete(oldest);
-        }
-      }
-      return value;
-    })
-    .finally(() => inFlight.delete(key));
+  async function fetchAndCache(): Promise<CachedEmoteSet> {
+    try {
+      const emoteSet = await sources[provider](channelId);
+      return cacheEmoteSet(key, startedAt, emoteSet);
+    } finally {
+      inFlight.delete(key);
+    }
+  }
+
+  const result = fetchAndCache();
   inFlight.set(key, { startedAt, result });
   return result;
 }

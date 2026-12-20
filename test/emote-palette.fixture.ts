@@ -11,6 +11,7 @@ import {
 import type { EmoteCatalog, EmoteCatalogSnapshot, EmoteSetStatus } from '@/entities/emote';
 import type { Emote } from '@/entities/emote';
 import type { TwitchEmoteSets } from '@/shared/lib/twitch';
+import { runFixture } from './browser-fixture';
 
 const image = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
@@ -457,12 +458,4 @@ async function exercisePicker(): Promise<void> {
 }
 
 const result = find<HTMLOutputElement>(document, '#result');
-void exercisePicker().then(
-  () => {
-    result.dataset.status = 'passed';
-  },
-  (error: unknown) => {
-    result.dataset.status = 'failed';
-    result.textContent = String(error);
-  },
-);
+void runFixture(result, exercisePicker);

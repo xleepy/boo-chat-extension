@@ -4,6 +4,7 @@ import type { Emote, EmoteCatalogSnapshot, EmoteProvider } from '@/entities/emot
 import { defaults } from '@/entities/settings';
 import { createLocaleStore } from '@/shared/i18n';
 import { EmoteComposer } from '@/widgets/chat-composer';
+import { runFixture } from './browser-fixture';
 
 const CDN = 'https://static-cdn.jtvnw.net/emoticons/v2/';
 const LIST_ID = 'tcl-emote-suggestions';
@@ -413,12 +414,4 @@ async function exerciseSuggestions(): Promise<void> {
 
 const result = document.querySelector<HTMLOutputElement>('#result');
 expect(result, 'Missing result element');
-void exerciseSuggestions().then(
-  () => {
-    result.dataset.status = 'passed';
-  },
-  (error: unknown) => {
-    result.dataset.status = 'failed';
-    result.textContent = String(error);
-  },
-);
+void runFixture(result, exerciseSuggestions);

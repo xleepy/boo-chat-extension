@@ -1,5 +1,6 @@
 import { readPreview } from '@/features/link-previews/model/preview-loader';
 import { allowedPreviewTask } from '@/features/link-previews/model/preview-policy';
+import { rejectionOf, runFixture } from './browser-fixture';
 
 function expect(condition: unknown, message: string): asserts condition {
   if (!condition) {
@@ -75,8 +76,11 @@ async function checkCancellation(): Promise<void> {
     expect(!decoder.hasAttribute('src'), 'Cancel the decoder immediately');
     expect(revoked.length === 1 && revoked[0] === source, 'Release the in-flight image URL');
     finish.resolve();
-    const outcome = await pending.catch((error: unknown) => error);
-    expect(outcome === controller.signal.reason, 'Discard a late decode after cancellation');
+    const failure = await rejectionOf(pending);
+    expect(
+      failure?.reason === controller.signal.reason,
+      'Discard a late decode after cancellation',
+    );
     expect(revoked.length === 1, 'Release the image URL once');
   } finally {
     controller.abort();
@@ -93,12 +97,4 @@ async function exercisePreview(): Promise<void> {
   await checkCancellation();
 }
 
-void exercisePreview().then(
-  () => {
-    result.dataset.status = 'passed';
-  },
-  (error: unknown) => {
-    result.dataset.status = 'failed';
-    result.textContent = String(error);
-  },
-);
+void runFixture(result, exercisePreview);

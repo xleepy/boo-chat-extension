@@ -1,4 +1,5 @@
 import { createLocaleStore } from '@/shared/i18n';
+import { runFixture } from './browser-fixture';
 
 async function waitFor(check: () => boolean, message: string): Promise<void> {
   const deadline = performance.now() + 600;
@@ -198,12 +199,4 @@ async function exerciseChatSettings(): Promise<void> {
 }
 
 const result = document.querySelector<HTMLOutputElement>('#result')!;
-void exerciseChatSettings().then(
-  () => {
-    result.dataset.status = 'passed';
-  },
-  (error: unknown) => {
-    result.dataset.status = 'failed';
-    result.textContent = String(error);
-  },
-);
+void runFixture(result, exerciseChatSettings);

@@ -9,6 +9,7 @@ import { defaults, normalizeSettings, saveSettings, watchSettings } from '@/enti
 import type { SettingKey, Settings } from '@/entities/settings';
 import { createLocaleStore } from '@/shared/i18n';
 import type { LocaleStore } from '@/shared/i18n';
+import type { WriteResult } from '@/shared/lib/worker-write';
 import { I18nProvider } from '@/shared/ui/i18n';
 
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
@@ -50,6 +51,14 @@ function writeControl(control: Control, value: Settings[SettingKey]): void {
     control.checked = Boolean(value);
   } else {
     control.value = String(value);
+  }
+}
+
+async function getSaveStatus(write: Promise<WriteResult>): Promise<WriteResult | 'saveFailed'> {
+  try {
+    return await write;
+  } catch {
+    return 'saveFailed';
   }
 }
 
@@ -147,7 +156,7 @@ export function mountSettingsPanel(
 
     const write = { value, confirmed: false };
     pendingWrites.set(key, write);
-    const result = await saveSettings(patch).catch(() => 'saveFailed' as const);
+    const result = await getSaveStatus(saveSettings(patch));
     if (signal?.aborted || pendingWrites.get(key) !== write) {
       return;
     }
@@ -178,7 +187,7 @@ export function mountSettingsPanel(
 
   async function saveSite(change: PreviewSiteChange): Promise<boolean> {
     const operation = ++writeId;
-    const result = await changePreviewSite(change).catch(() => 'saveFailed' as const);
+    const result = await getSaveStatus(changePreviewSite(change));
     if (result !== 'saved' && change.action === 'forget') {
       showStatus(operation, 'forgetFailed');
       return false;
