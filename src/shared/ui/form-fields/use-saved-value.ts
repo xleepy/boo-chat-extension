@@ -6,7 +6,7 @@ export function useSavedValue<T extends HTMLInputElement | HTMLSelectElement | H
   value: string,
 ) {
   const ref = useRef<T>(null);
-  const hasDraft = useRef(false);
+  const draft = useRef<{ deferred?: string } | undefined>(undefined);
   useLayoutEffect(() => {
     const control = ref.current;
     if (!control) {
@@ -14,8 +14,18 @@ export function useSavedValue<T extends HTMLInputElement | HTMLSelectElement | H
     }
     const lifetime = new AbortController();
     const trackDraft = (event: Event) => {
-      if (event.isTrusted) {
-        hasDraft.current = event.type === 'input';
+      if (!event.isTrusted) {
+        return;
+      }
+      if (event.type === 'input') {
+        draft.current ??= {};
+        return;
+      }
+      // Reverting all edits skips change. Only then can blur see a deferred value.
+      const deferred = draft.current?.deferred;
+      draft.current = undefined;
+      if (event.type === 'blur' && deferred !== undefined) {
+        control.value = deferred;
       }
     };
     for (const type of ['input', 'change', 'blur']) {
@@ -25,7 +35,9 @@ export function useSavedValue<T extends HTMLInputElement | HTMLSelectElement | H
   }, []);
   useLayoutEffect(() => {
     const control = ref.current;
-    if (control && !hasDraft.current && control.value !== value) {
+    if (draft.current) {
+      draft.current = { deferred: value };
+    } else if (control && control.value !== value) {
       control.value = value;
     }
   }, [value]);
