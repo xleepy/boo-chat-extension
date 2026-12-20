@@ -19,7 +19,11 @@ export const ROW = [
   '.thread-message__message',
 ].join(', ');
 export const PINNED_MESSAGE = [PINNED_ROW, '.pinned-chat__highlight-card'].join(', ');
-export const EDITOR = '[data-a-target="chat-input"]';
+// Twitch controls can share a parent with messages and Boo UI, but cannot be inside either.
+const NON_CONTROLS = `:is(${ROW}, .tcl-owned)`;
+const CHAT_CONTROL = `:not(${NON_CONTROLS}, ${NON_CONTROLS} *)`;
+export const EDITOR = '[data-a-target="chat-input"]' + CHAT_CONTROL;
+export const POINTS_SUMMARY = '[data-test-selector="community-points-summary"]' + CHAT_CONTROL;
 export const BODY = '[data-a-target="chat-line-message-body"], .video-chat__message-body';
 export const TEXT = '[data-a-target="chat-message-text"], .text-fragment';
 export const NATIVE_EMOTE = 'img.chat-line__message--emote, img[data-a-target="emote-name"]';
@@ -27,6 +31,30 @@ export const NATIVE_GIF = 'img[class*="gifImage"], img[src*=".giphy.com/"]';
 export const NOTICE = '.chat-line__message--deleted-notice, [data-a-target="chat-message-deleted"]';
 export const CHANNEL_REQUEST = 'twitch-7tv-lite:channel';
 export const CHANNEL_RESPONSE = 'twitch-7tv-lite:channel-data';
+
+// Each mutation describes an earlier edit. Only inspect controls still in this chat.
+export function chatControlCandidates(
+  root: HTMLElement,
+  records: readonly MutationRecord[],
+): HTMLElement[] {
+  const candidates = new Set<HTMLElement>();
+  for (const { attributeName, target, addedNodes } of records) {
+    if (
+      attributeName === 'data-a-target' &&
+      target instanceof HTMLElement &&
+      root.contains(target) &&
+      target.matches(EDITOR)
+    ) {
+      candidates.add(target);
+    }
+    for (const node of addedNodes) {
+      if (node instanceof HTMLElement && root.contains(node) && node.matches(CHAT_CONTROL)) {
+        candidates.add(node);
+      }
+    }
+  }
+  return [...candidates];
+}
 
 const excludedRoutes = new Set([
   'bits',

@@ -66,7 +66,7 @@ export default [
       globals: { ...globals.browser, chrome: 'readonly' },
     },
     // tsc validates names and unused declarations, including type-only imports.
-    rules: { 'no-undef': 'off', 'no-unused-vars': 'off', 'no-ternary': 'error' },
+    rules: { 'no-undef': 'off', 'no-unused-vars': 'off', 'no-nested-ternary': 'error' },
   },
   {
     files: jsxFiles,

@@ -1,1 +1,1 @@
-export { ChatRows, chatMutationTarget, OWNED } from './model/chat-rows';
+export { ChatRows } from './model/chat-rows';

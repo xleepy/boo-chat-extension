@@ -567,16 +567,12 @@ async function checkRecentEmoteHistory({ send, evaluate }) {
 async function checkEmoteReplacement(input) {
   const { evaluate } = input;
   await waitForRecentEmotes(evaluate);
+  const opener = 'document.querySelector("[data-a-target=emote-picker-button]")';
+  const tile = `document.getElementById('tcl-emote-menu').shadowRoot.querySelector('[data-group=sevenTV-recent] button.emote')`;
   for (const text of ['helloWorld', 'hello World']) {
     await evaluate(`recentEmotesFixture.reset('${text}', ${text.indexOf('World')})`);
-    await clickRecentEmoteTarget(
-      input,
-      'document.querySelector("[data-a-target=emote-picker-button]")',
-    );
-    await clickRecentEmoteTarget(
-      input,
-      `document.getElementById('tcl-emote-menu').shadowRoot.querySelector('[data-group=sevenTV-recent] button.emote')`,
-    );
+    await clickRecentEmoteTarget(input, opener);
+    await clickRecentEmoteTarget(input, tile);
     const result = await evaluate('recentEmotesFixture.read()');
     assert.equal(
       result.draft,
@@ -594,6 +590,26 @@ async function checkEmoteReplacement(input) {
   assert.deepEqual(newBlock, { text: 'FixtureWave ', start: 0, end: 5 });
   const inline = await evaluate("recentEmotesFixture.replaceEditableSelection(true, 'inline')");
   assert.deepEqual(inline, { text: ' FixtureWave ', start: 0, end: 5 });
+
+  await evaluate("recentEmotesFixture.reset('old draft', 4)");
+  await clickRecentEmoteTarget(input, opener);
+  await evaluate(`(() => {
+    const previous = document.querySelector('textarea');
+    const next = document.createElement('textarea');
+    next.dataset.aTarget = 'chat-input';
+    next.value = 'next';
+    previous.before(next);
+    previous.hidden = true;
+  })()`);
+  await clickRecentEmoteTarget(input, tile);
+  const drafts = await evaluate(
+    "Array.from(document.querySelectorAll('textarea'), input => input.value)",
+  );
+  assert.deepEqual(
+    drafts,
+    ['next ChannelAlias ', 'old draft'],
+    'Keep the old selection in the hidden editor',
+  );
 }
 
 testInBrowser(
@@ -744,6 +760,10 @@ testInBrowser(
   (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
 );
 testInBrowser(
+  'cached emote replies keep their deadline and survive the clock moving backwards',
+  'emote-cache.fixture.ts',
+);
+testInBrowser(
   'FrankerFaceZ catalogs respect channel and global availability and image variants',
   'frankerfacez.fixture.ts',
 );
@@ -780,14 +800,36 @@ testInBrowser(
   'i18n.fixture.ts',
 );
 testInBrowser(
-  'regular emote srcset updates preserve focus on the image preview button',
-  'chat-image-mutations.fixture.ts',
+  'suggestions and emote insertion follow the focused editor while the old draft stays mounted',
+  'chat-mutations.fixture.ts',
+  (launch) =>
+    withChromeInput(launch, async ({ send, evaluate }) => {
+      await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+      await checkRenderedFixtureOutput({ evaluate });
+    }),
+  { pathname: '/editor-switch' },
+);
+testInBrowser(
+  'chat updates preserve preview focus, refresh pinned rows and discover bonus controls',
+  'chat-mutations.fixture.ts',
   (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
   { pathname: '/emote-srcset-focus' },
 );
 testInBrowser(
+  'incoming messages and extension UI skip control searches',
+  'chat-mutations.fixture.ts',
+  (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
+  { pathname: '/control-search' },
+);
+testInBrowser(
+  'combined settings refresh the draft once with the updated provider status',
+  'chat-mutations.fixture.ts',
+  (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
+  { pathname: '/combined-settings' },
+);
+testInBrowser(
   'native GIF description updates preserve expansion and focus',
-  'chat-image-mutations.fixture.ts',
+  'chat-mutations.fixture.ts',
   (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
   { pathname: '/gif-description' },
 );

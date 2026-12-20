@@ -1,4 +1,5 @@
-const POINTS_SUMMARY = '[data-test-selector="community-points-summary"]';
+import { POINTS_SUMMARY } from '@/shared/lib/twitch';
+
 const BONUS_BUTTON = [
   'button[aria-label="Claim Bonus"]',
   'button[aria-label="Получить бонус"]',
@@ -18,18 +19,19 @@ export class ChannelPointCollector {
     this.observe(root?.querySelector<HTMLElement>(POINTS_SUMMARY) ?? undefined);
   }
 
-  discover(node: HTMLElement): void {
+  discover(controls: readonly HTMLElement[]): void {
     if (this.summary?.isConnected) {
       return;
     }
 
-    if (node.matches(POINTS_SUMMARY)) {
-      this.observe(node);
-      return;
-    }
-    const summary = node.querySelector<HTMLElement>(POINTS_SUMMARY);
-    if (summary) {
-      this.observe(summary);
+    for (const node of controls) {
+      const summary = node.matches(POINTS_SUMMARY)
+        ? node
+        : node.querySelector<HTMLElement>(POINTS_SUMMARY);
+      if (summary?.isConnected) {
+        this.observe(summary);
+        return;
+      }
     }
   }
 

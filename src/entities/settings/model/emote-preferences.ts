@@ -16,7 +16,3 @@ export const emotePreferences = [
   { key: 'preferEmotes', labelKey: 'settingsPreferEmotes' },
   { key: 'insertOnRightClick', labelKey: 'settingsInsertOnRightClick' },
 ] as const satisfies readonly { key: SettingKey; labelKey: MessageKey; step?: number }[];
-
-export const emoteSettingKeys: ReadonlySet<SettingKey> = new Set(
-  emotePreferences.map((preference) => preference.key),
-);

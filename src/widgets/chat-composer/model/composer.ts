@@ -12,204 +12,7 @@ import { EmoteSuggestions } from '@/features/emote-autocomplete';
 import { emoteSource, matchesEmoteImage, recordRecentEmote } from '@/entities/emote';
 import type { Settings } from '@/entities/settings';
 import type { LocaleStore } from '@/shared/i18n';
-
-const SLATE_TEXT = '[data-slate-string], [data-slate-zero-width]';
-
-type Caret = Range | { start: number; end: number };
-
-function contentCaret(editor: HTMLElement, selection: Selection): Range | undefined {
-  if (!selection.rangeCount) {
-    return;
-  }
-  const range = selection.getRangeAt(0);
-  if (editor.contains(range.commonAncestorContainer)) {
-    return range;
-  }
-}
-
-function readCaret(editor: HTMLElement): Caret | undefined {
-  if (editor instanceof HTMLTextAreaElement) {
-    return { start: editor.selectionStart, end: editor.selectionEnd };
-  }
-  const selection = getSelection();
-  if (selection) {
-    return contentCaret(editor, selection)?.cloneRange();
-  }
-}
-
-function restoreCaret(editor: HTMLElement, caret: Caret): void {
-  editor.focus({ preventScroll: true });
-  if (caret instanceof Range) {
-    if (!editor.contains(caret.commonAncestorContainer)) {
-      return;
-    }
-    const selection = getSelection();
-    selection?.removeAllRanges();
-    selection?.addRange(caret);
-  } else if (editor instanceof HTMLTextAreaElement) {
-    editor.setSelectionRange(caret.start, caret.end);
-  }
-}
-
-function canEdit(editor: HTMLElement): boolean {
-  if (editor instanceof HTMLTextAreaElement) {
-    return !editor.disabled && !editor.readOnly;
-  }
-  return editor.isContentEditable;
-}
-
-function textBeforeCaret(editor: HTMLElement): string {
-  if (editor instanceof HTMLTextAreaElement) {
-    if (editor.selectionStart !== editor.selectionEnd) {
-      return '';
-    }
-    return editor.value.slice(0, editor.selectionStart);
-  }
-  const selection = getSelection();
-  if (!selection?.isCollapsed) {
-    return '';
-  }
-  const { focusNode } = selection;
-  if (!focusNode || !editor.contains(focusNode)) {
-    return '';
-  }
-  if (focusNode.nodeType !== Node.TEXT_NODE) {
-    return '';
-  }
-  return focusNode.textContent?.slice(0, selection.focusOffset) ?? '';
-}
-
-function activeToken(editor: HTMLElement): string {
-  const token = textBeforeCaret(editor).match(/\S+$/u)?.[0] ?? '';
-  if (/^:[^@/\s\p{Cc}]{0,64}$/u.test(token) || /^[\p{L}\p{N}_-]{1,64}$/u.test(token)) {
-    return token;
-  }
-  return '';
-}
-
-function needsCaretAtEnd(editor: HTMLElement, range: Range | undefined, slate: boolean): boolean {
-  if (!range) {
-    return true;
-  }
-  if (!slate || !range.collapsed) {
-    return false;
-  }
-  return range.startContainer === editor;
-}
-
-function placeCaretAtEnd(editor: HTMLElement, selection: Selection, slate: boolean): boolean {
-  if (slate) {
-    const leaves = editor.querySelectorAll<HTMLElement>(SLATE_TEXT);
-    for (let index = leaves.length - 1; index >= 0; index--) {
-      const leaf = leaves[index];
-      const text = leaf.firstChild;
-      if (leaf.isContentEditable && text instanceof Text) {
-        selection.collapse(text, text.length);
-        return true;
-      }
-    }
-    return false;
-  }
-
-  selection.collapse(editor, editor.childNodes.length);
-  return true;
-}
-
-function insertSlateText(editor: HTMLElement, text: string, range: Range): boolean {
-  // Slate applies this edit to its value and history before rendering the DOM.
-  const targetRange = new StaticRange({
-    startContainer: range.startContainer,
-    startOffset: range.startOffset,
-    endContainer: range.endContainer,
-    endOffset: range.endOffset,
-  });
-  const input = new InputEvent('beforeinput', {
-    inputType: 'insertText',
-    data: text,
-    targetRanges: [targetRange],
-    bubbles: true,
-    cancelable: true,
-    composed: true,
-  });
-  return !editor.dispatchEvent(input);
-}
-
-function emoteText(code: string, prefix: string): string {
-  if (/\S$/u.test(prefix)) {
-    return ' ' + code + ' ';
-  }
-  return code + ' ';
-}
-
-function lineBeforeSelection(editor: HTMLElement, range: Range): string {
-  const prefix = range.cloneRange();
-  prefix.collapse(true);
-  prefix.setStart(editor, 0);
-  // Range.toString() joins text across line breaks and paragraph boundaries.
-  for (const boundary of editor.querySelectorAll('br, div, p')) {
-    if (!prefix.intersectsNode(boundary)) {
-      continue;
-    }
-    if (boundary.contains(prefix.endContainer)) {
-      prefix.setStart(boundary, 0);
-    } else {
-      prefix.setStartAfter(boundary);
-    }
-  }
-  return prefix.toString();
-}
-
-function insertEmoteCode(editor: HTMLElement, code: string, replaceLength: number): boolean {
-  if (!canEdit(editor)) {
-    return false;
-  }
-
-  editor.focus({ preventScroll: true });
-  if (editor instanceof HTMLTextAreaElement) {
-    const start = editor.selectionStart - replaceLength;
-    if (start < 0) {
-      return false;
-    }
-    const text = emoteText(code, editor.value.slice(0, start));
-    editor.setSelectionRange(start, editor.selectionEnd);
-    if (document.execCommand('insertText', false, text)) {
-      return true;
-    }
-    editor.setRangeText(text, editor.selectionStart, editor.selectionEnd, 'end');
-    editor.dispatchEvent(
-      new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }),
-    );
-    return true;
-  }
-
-  const selection = getSelection();
-  if (!selection) {
-    return false;
-  }
-  const slate = editor.hasAttribute('data-slate-editor');
-  const current = contentCaret(editor, selection);
-  if (replaceLength) {
-    const node = selection.focusNode;
-    const offset = selection.focusOffset;
-    if (!current?.collapsed || !(node instanceof Text)) {
-      return false;
-    }
-    if (offset < replaceLength) {
-      return false;
-    }
-    selection.setBaseAndExtent(node, offset - replaceLength, node, offset);
-  } else if (needsCaretAtEnd(editor, current, slate)) {
-    if (!placeCaretAtEnd(editor, selection, slate)) {
-      return false;
-    }
-  }
-  const range = selection.getRangeAt(0);
-  const text = emoteText(code, lineBeforeSelection(editor, range));
-  if (slate) {
-    return insertSlateText(editor, text, range);
-  }
-  return document.execCommand('insertText', false, text);
-}
+import { ChatEditor } from './chat-editor';
 
 interface ComposerOptions {
   settings: () => Settings;
@@ -218,107 +21,144 @@ interface ComposerOptions {
 }
 
 interface InsertionOptions {
+  editor: ChatEditor;
   replaceLength?: number;
-  caret?: Caret;
   recordHistory: boolean;
 }
 
+interface EditorSession {
+  editor: ChatEditor;
+  events: AbortController;
+  suggestions: EmoteSuggestions;
+}
+
+type RefreshTarget = 'catalog' | 'suggestions' | 'all';
+
+function findEditor(root: HTMLElement): HTMLElement | undefined {
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && root.contains(active) && active.matches(EDITOR)) {
+    return active;
+  }
+  return root.querySelector<HTMLElement>(EDITOR) ?? undefined;
+}
+
+function containsEditor(element: HTMLElement): boolean {
+  return element.matches(EDITOR) || element.querySelector(EDITOR) !== null;
+}
+
 export class EmoteComposer {
-  private editor?: HTMLElement;
   private root?: HTMLElement;
   private rootEvents?: AbortController;
-  private events?: AbortController;
-  private suggestions?: EmoteSuggestions;
-  private menuCaret?: Caret;
+  private session?: EditorSession;
+  private pendingRefresh?: RefreshTarget;
   private readonly menu: EmoteMenu;
 
   constructor(private readonly options: ComposerOptions) {
     this.menu = new EmoteMenu({
       ...options,
       insert: (emote) => {
-        const caret = this.menuCaret;
-        this.menuCaret = undefined;
+        const editor = this.editorForInsertion();
+        if (!editor) {
+          return;
+        }
+        editor.restoreSelection();
         // The picker forwards selections only after a trusted click.
-        this.insert(emote, { caret, recordHistory: true });
+        this.insert(emote, { editor, recordHistory: true });
       },
     });
   }
 
   mount(root: HTMLElement | undefined): void {
-    const editor = root?.querySelector<HTMLElement>(EDITOR);
-    const rootChanged = this.root !== root;
-    if (rootChanged) {
-      this.connectRoot(root);
-    } else if (root) {
-      this.menu.closeIfOpenerRemoved(root);
+    // Twitch can reuse the same editor for another channel. Retire the previous picker too.
+    this.rootEvents?.abort();
+    this.pendingRefresh = undefined;
+    this.root = root;
+    if (root) {
+      this.rootEvents = new AbortController();
+      this.connectRoot(root, this.rootEvents.signal);
     }
-    if (!rootChanged && this.editor === editor) {
-      if (!editor || this.suggestions?.isConnected) {
-        return;
-      }
-    }
+    this.connectEditor(root ? findEditor(root) : undefined);
+  }
 
-    this.events?.abort();
-    this.suggestions = undefined;
-    this.editor = undefined;
-    this.menuCaret = undefined;
-    if (!editor || !root) {
+  syncEditor(controls: readonly HTMLElement[]): void {
+    const { root, session } = this;
+    if (!root) {
       return;
     }
-    if (!editor.parentElement) {
+    this.menu.closeIfOpenerRemoved(root);
+    const current = session?.editor.element;
+    const removed = current && (!root.contains(current) || !current.matches(EDITOR));
+    const lostSuggestions = session && !session.suggestions.isConnected;
+    if (removed || lostSuggestions) {
+      this.connectEditor(findEditor(root));
+      return;
+    }
+    // Twitch may insert a replacement before retiring the previous editor.
+    if (current === document.activeElement || !controls.some(containsEditor)) {
+      return;
+    }
+    const next = findEditor(root);
+    if (next !== current) {
+      this.connectEditor(next);
+    }
+  }
+
+  private connectEditor(element: HTMLElement | undefined): void {
+    this.session?.events.abort();
+    this.session = undefined;
+    const root = this.root;
+    if (!root || !element?.parentElement) {
       return;
     }
 
-    this.editor = editor;
-    this.events = new AbortController();
-    const { signal } = this.events;
-    editor.addEventListener(
-      'focusout',
-      () => {
-        this.menuCaret = readCaret(editor) ?? this.menuCaret;
-      },
-      { signal },
-    );
+    const events = new AbortController();
+    const { signal } = events;
+    const editor = new ChatEditor(element, signal);
     const { settings, emotes, locale } = this.options;
-    connectTwitchDraftEmotes(editor, signal, (code) => {
+    connectTwitchDraftEmotes(element, signal, (code) => {
       const emote = emotes.current.catalog.byCode.get(code);
       if (emote) {
         return emoteSource(emote, settings().animatedEmotes);
       }
     });
-    this.suggestions = new EmoteSuggestions({
+    const suggestions = new EmoteSuggestions({
       settings,
       catalog: () => emotes.current.catalog,
       locale,
       root,
-      editor,
+      editor: element,
       signal,
-      readToken: () => activeToken(editor),
+      textBeforeCaret: editor.textBeforeCaret,
       insert: (emote, replaceLength, event) =>
-        this.insert(emote, { replaceLength, recordHistory: event.isTrusted }),
+        this.insert(emote, { editor, replaceLength, recordHistory: event.isTrusted }),
     });
 
+    this.session = { editor, events, suggestions };
     this.refresh();
   }
 
-  private connectRoot(root: HTMLElement | undefined): void {
-    this.rootEvents?.abort();
-    this.root = root;
-    if (!root) {
-      return;
-    }
-
-    this.rootEvents = new AbortController();
-    const { signal } = this.rootEvents;
+  private connectRoot(root: HTMLElement, signal: AbortSignal): void {
     this.menu.connect(root, signal);
+    root.addEventListener(
+      'focusin',
+      ({ target }) => {
+        if (!(target instanceof HTMLElement) || target === this.session?.editor.element) {
+          return;
+        }
+        if (target === document.activeElement && target.matches(EDITOR)) {
+          this.connectEditor(target);
+        }
+      },
+      { signal, capture: true },
+    );
     root.addEventListener(
       'pointerdown',
       (event) => {
-        if (!this.editor || !(event.target instanceof Element)) {
+        if (!(event.target instanceof Element)) {
           return;
         }
         if (event.target.closest(EMOTE_PICKER_BUTTON)) {
-          this.menuCaret = readCaret(this.editor);
+          this.session?.editor.saveSelection();
         }
       },
       { signal, capture: true },
@@ -326,22 +166,53 @@ export class EmoteComposer {
     root.addEventListener('contextmenu', (event) => this.handleRightClick(event), { signal });
   }
 
-  get needsRemount(): boolean {
-    return this.suggestions !== undefined && !this.suggestions.isConnected;
+  updateSettings(patch: Partial<Settings>): void {
+    if (patch.animatedEmotes !== undefined) {
+      this.scheduleRefresh('all');
+      return;
+    }
+    if (patch.emoteMenu !== undefined || patch.emoteDraftPreview !== undefined) {
+      this.scheduleRefresh('catalog');
+    }
+    if (patch.autocomplete !== undefined || patch.preferEmotes !== undefined) {
+      this.scheduleRefresh('suggestions');
+    }
   }
 
-  refresh(): void {
-    this.refreshCatalog();
-    this.suggestions?.refresh();
+  // A single settings patch can also publish a new catalog synchronously.
+  scheduleRefresh(target: RefreshTarget): void {
+    if (!this.root || this.pendingRefresh === target) {
+      return;
+    }
+    if (this.pendingRefresh) {
+      this.pendingRefresh = 'all';
+      return;
+    }
+    this.pendingRefresh = target;
+    queueMicrotask(() => {
+      if (this.pendingRefresh) {
+        this.refresh(this.pendingRefresh);
+      }
+    });
   }
 
-  refreshCatalog(): void {
-    if (this.editor) {
+  refresh(target: RefreshTarget = 'all'): void {
+    this.pendingRefresh = undefined;
+    if (target !== 'suggestions') {
+      this.refreshCatalog();
+    }
+    if (target !== 'catalog') {
+      this.session?.suggestions.refresh();
+    }
+  }
+
+  private refreshCatalog(): void {
+    if (this.session) {
       const { catalog, status } = this.options.emotes.current;
       const loadingProviders = catalog.groups
         .filter(({ provider, scope }) => status[provider][scope] === 'loading')
         .map(({ provider }) => provider);
-      refreshTwitchDraftEmotes(this.editor, {
+      refreshTwitchDraftEmotes(this.session.editor.element, {
         enabled: this.options.settings().emoteDraftPreview,
         loadingProviders,
       });
@@ -349,20 +220,38 @@ export class EmoteComposer {
     this.menu.refresh();
   }
 
+  private editorForInsertion(): ChatEditor | undefined {
+    const root = this.root;
+    if (!root) {
+      return;
+    }
+    // Twitch can hide the old editor after mounting its replacement, without moving focus.
+    const editor = this.session?.editor;
+    const current = editor?.element;
+    if (
+      current &&
+      root.contains(current) &&
+      current.matches(EDITOR) &&
+      ChatEditor.canInsert(current)
+    ) {
+      return editor;
+    }
+    const next = root.querySelectorAll<HTMLElement>(EDITOR).values().find(ChatEditor.canInsert);
+    if (next) {
+      this.connectEditor(next);
+      return this.session?.editor;
+    }
+  }
+
   private insert(
     emote: EmoteSelection,
-    { replaceLength = 0, caret, recordHistory }: InsertionOptions,
+    { editor, replaceLength, recordHistory }: InsertionOptions,
   ): boolean {
-    if (!this.editor?.isConnected) {
+    const session = this.session;
+    if (session?.editor !== editor || !editor.insert(emote.code, replaceLength)) {
       return false;
     }
-    if (caret) {
-      restoreCaret(this.editor, caret);
-    }
-    if (!insertEmoteCode(this.editor, emote.code, replaceLength)) {
-      return false;
-    }
-    this.suggestions?.dismiss();
+    session.suggestions.dismiss();
     if (!emote.provider) {
       return true;
     }
@@ -370,7 +259,7 @@ export class EmoteComposer {
     if (current?.provider !== emote.provider || current.id !== emote.id) {
       return true;
     }
-    previewTwitchDraftEmote(this.editor, emote.code);
+    previewTwitchDraftEmote(session.editor.element, emote.code);
     if (recordHistory && !current.hidden) {
       void recordRecentEmote(current).catch(() => {});
     }
@@ -390,6 +279,10 @@ export class EmoteComposer {
     if (!code) {
       return;
     }
+    const editor = this.editorForInsertion();
+    if (!editor) {
+      return;
+    }
     let selection: EmoteSelection = { code };
     if (external) {
       const emote = this.options.emotes.current.catalog.byCode.get(code);
@@ -397,7 +290,7 @@ export class EmoteComposer {
         selection = emote;
       }
     }
-    if (this.insert(selection, { recordHistory: event.isTrusted })) {
+    if (this.insert(selection, { editor, recordHistory: event.isTrusted })) {
       event.preventDefault();
     }
   }

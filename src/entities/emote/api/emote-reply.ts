@@ -1,6 +1,6 @@
 import { isRecord } from '@/shared/lib/validation';
-import type { Emote, EmoteProvider, EmoteSet, SevenTVChannel } from '../model/emotes';
-import { isEmoteDimension } from '../model/emotes';
+import type { CachedEmoteSet, Emote, EmoteProvider, SevenTVChannel } from '../model/emotes';
+import { isEmoteDimension, SET_REFRESH_MS } from '../model/emotes';
 import { hasEmoteCodeAndId } from '../model/emote-identity';
 import { isSevenTVId } from './seventv-format';
 
@@ -43,18 +43,33 @@ function isChannel(value: unknown): value is SevenTVChannel {
 }
 
 // Reject the whole snapshot on a malformed reply so the previous channel stays usable.
-export function readEmoteReply(reply: unknown, provider: EmoteProvider): EmoteSet | undefined {
+function readEmoteReply(reply: unknown, provider: EmoteProvider): CachedEmoteSet | undefined {
   if (!isRecord(reply) || reply.ok !== true || !isRecord(reply.value)) {
     return;
   }
-  const { emotes, sevenTVChannel } = reply.value;
+  const { emotes, sevenTVChannel, expiresAt } = reply.value;
+  if (typeof expiresAt !== 'number' || !Number.isSafeInteger(expiresAt)) {
+    return;
+  }
+  if (expiresAt <= 0 || expiresAt > Date.now() + SET_REFRESH_MS) {
+    return;
+  }
   if (!Array.isArray(emotes) || !emotes.every((entry) => isEmote(entry, provider))) {
     return;
   }
   if (sevenTVChannel === undefined) {
-    return { emotes };
+    return { emotes, expiresAt };
   }
   if (provider === 'sevenTV' && isChannel(sevenTVChannel)) {
-    return { emotes, sevenTVChannel };
+    return { emotes, sevenTVChannel, expiresAt };
   }
+}
+
+export async function requestEmoteSet(request: {
+  provider: EmoteProvider;
+  channelId?: string;
+  refreshAfter?: number;
+}): Promise<CachedEmoteSet | undefined> {
+  const reply: unknown = await chrome.runtime.sendMessage({ type: 'load-emotes', ...request });
+  return readEmoteReply(reply, request.provider);
 }

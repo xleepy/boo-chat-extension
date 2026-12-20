@@ -1,5 +1,6 @@
 import chatStyles from '../extension/chat.css';
-import type { Emote, EmoteProvider } from '@/entities/emote';
+import { createEmoteCatalog, mapEmoteProviders } from '@/entities/emote';
+import type { Emote, EmoteCatalogSnapshot, EmoteProvider } from '@/entities/emote';
 import { defaults } from '@/entities/settings';
 import { createLocaleStore } from '@/shared/i18n';
 import { EmoteComposer } from '@/widgets/chat-composer';
@@ -25,6 +26,14 @@ function externalEmote(provider: EmoteProvider, code: string): Emote {
     listed: true,
     overlay: false,
   };
+}
+
+function catalogWith(...emotes: Emote[]) {
+  const sets = mapEmoteProviders((provider) => ({
+    channel: { emotes: emotes.filter((emote) => emote.provider === provider) },
+    global: { emotes: [] },
+  }));
+  return createEmoteCatalog('fixture', sets, defaults);
 }
 
 function twitchOption(code: string, source?: string): HTMLButtonElement {
@@ -79,28 +88,16 @@ async function exerciseSuggestions(): Promise<void> {
   const betterTTV = externalEmote('betterTTV', 'FixtureClap');
   const ffz = externalEmote('ffz', 'CatBag');
   const secret = { ...externalEmote('ffz', 'ZrehplaR'), hidden: true };
-  const catalog = {
-    groups: [],
-    byCode: new Map([
-      [sevenTV.code, sevenTV],
-      [betterTTV.code, betterTTV],
-      [ffz.code, ffz],
-      [secret.code, secret],
-    ]),
-  };
+  const current = {
+    catalog: catalogWith(sevenTV, betterTTV, ffz, secret),
+    status: mapEmoteProviders(() => ({ channel: 'ready', global: 'ready' })),
+  } satisfies EmoteCatalogSnapshot;
   let settings = { ...defaults };
   const composer = new EmoteComposer({
     settings: () => settings,
     locale: createLocaleStore('en'),
     emotes: {
-      current: {
-        catalog,
-        status: {
-          sevenTV: { channel: 'ready', global: 'ready' },
-          betterTTV: { channel: 'ready', global: 'ready' },
-          ffz: { channel: 'ready', global: 'ready' },
-        },
-      },
+      current,
       retryFailed() {},
     },
   });
@@ -255,7 +252,16 @@ async function exerciseSuggestions(): Promise<void> {
       'Suppress repeat after inserting on Enter',
     );
 
+    let srcsetReads = 0;
+    const srcset = twitchImage.srcset;
+    Object.defineProperty(twitchImage, 'srcset', {
+      get() {
+        srcsetReads++;
+        return srcset;
+      },
+    });
     type(':missing');
+    expect(srcsetReads === 0, 'Skip image parsing for stale Twitch options');
     expect(
       !codes() && getComputedStyle(native).visibility === 'hidden',
       'Hide stale Twitch results with no match',
@@ -272,6 +278,7 @@ async function exerciseSuggestions(): Promise<void> {
     );
 
     type(':fi');
+    expect(srcsetReads > 0, 'Read the Twitch image when its code matches again');
     press('Escape');
     expect(!codes() && reachedTwitch, 'Close Boo and let Twitch clear its selection');
     expect(
@@ -286,11 +293,11 @@ async function exerciseSuggestions(): Promise<void> {
     const mention = document.createElement('button');
     mention.textContent = 'Native text suggestion';
     native.replaceChildren(mention);
-    for (const token of ['@fixture', '/help']) {
+    for (const token of ['@fixture', '/help', ':@fixture', ':/help', ':' + 'f'.repeat(65)]) {
       type(token);
       expect(
         !codes() && getComputedStyle(tray).visibility === 'visible',
-        'Keep the tray for mentions and commands',
+        'Keep the native tray for mentions, commands and invalid emote queries',
       );
       expect(
         !press('Tab').defaultPrevented && reachedTwitch,
@@ -350,6 +357,48 @@ async function exerciseSuggestions(): Promise<void> {
         );
       }
     }
+    const hiddenMatch = { ...externalEmote('sevenTV', 'LimitHidden'), hidden: true };
+    const visible = Array.from({ length: 9 }, (_, i) => externalEmote('sevenTV', 'Limit' + i));
+    current.catalog = catalogWith(hiddenMatch, ...visible, externalEmote('ffz', 'İstanbul'));
+    const nativeMatch = twitchOption('LimitTwitch', CDN + '3/default/dark/1.0');
+    let visibilityChecks = 0;
+    const checkVisibility = nativeMatch.checkVisibility.bind(nativeMatch);
+    nativeMatch.checkVisibility = (options) => {
+      visibilityChecks++;
+      return checkVisibility(options);
+    };
+    native.replaceChildren(
+      twitchOption('OtherLimit', CDN + '1/default/dark/1.0'),
+      twitchOption('Limit0', CDN + '2/default/dark/1.0'),
+      nativeMatch,
+    );
+    type(':LiM');
+    expect(
+      codes() === 'Limit0 LimitTwitch Limit1 Limit2 Limit3 Limit4 Limit5 Limit6',
+      'Limit the merged list to eight visible unique codes in priority order',
+    );
+    expect(visibilityChecks > 0, 'Check the native options when Twitch has priority');
+    visibilityChecks = 0;
+    settings = { ...settings, preferEmotes: true };
+    composer.refresh();
+    expect(
+      codes() === 'Limit0 Limit1 Limit2 Limit3 Limit4 Limit5 Limit6 Limit7',
+      'Fill the list from the preferred external catalog',
+    );
+    expect(visibilityChecks === 0, 'Skip native visibility checks when the preferred list is full');
+    native.replaceChildren();
+    type('before LiM');
+    expect(press('Tab').defaultPrevented && !reachedTwitch, 'Complete a plain word with Tab');
+    expect(String(editor.value) === 'before Limit0 ', 'Use the first visible external match');
+
+    // The lowercase form of İ takes two UTF-16 code units.
+    type('İs');
+    press('Tab');
+    expect(String(editor.value) === 'İstanbul ', 'Replace only the original word on Tab');
+    type('before  :İ');
+    press('Enter');
+    expect(String(editor.value) === 'before  İstanbul ', 'Replace the exact query on Enter');
+
     type(':fi');
     expect(historyWrites === 0, 'Script-driven completion must leave recent emotes unchanged');
   } finally {

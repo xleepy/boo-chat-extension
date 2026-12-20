@@ -64,8 +64,10 @@ async function exerciseCatalog(): Promise<void> {
     root.dispatchEvent(new CustomEvent(CHANNEL_RESPONSE, { detail: broadcaster }));
   });
 
-  const loader = new EmoteCatalogLoader(() => {});
-  loader.updateSettings({ ...defaults, betterTTV: false, ffz: false });
+  const updates: string[] = [];
+  const loader = new EmoteCatalogLoader((change) => updates.push(change));
+  const settings = { ...defaults, betterTTV: false, ffz: false };
+  loader.updateSettings(settings);
   const forChannel = (id?: string) => requests.filter((request) => request.channelId === id);
   const channelStatus = () => loader.current.status.sevenTV.channel;
   try {
@@ -83,7 +85,8 @@ async function exerciseCatalog(): Promise<void> {
       'The new channel should start loading before the global request completes',
     );
 
-    oldChannel.resolve({ ok: true, value: { emotes: [emote('OldChannel')] } });
+    const expiresAt = Date.now() + 60_000;
+    oldChannel.resolve({ ok: true, value: { emotes: [emote('OldChannel')], expiresAt } });
     forChannel('2')[0].resolve({ ok: false });
     await waitFor(() => channelStatus() === 'failed', 'A failed request should publish failure');
     expect(
@@ -104,24 +107,50 @@ async function exerciseCatalog(): Promise<void> {
       { emotes: [null] },
       { emotes: [{ ...emote('WrongProvider'), provider: 'ffz' }] },
       { emotes: [emote('InvalidChannel')], sevenTVChannel: { setId: 123 } },
+      { emotes: [], expiresAt: 'tomorrow' },
+      { emotes: [], expiresAt: Number.MAX_SAFE_INTEGER },
     ]) {
-      forChannel('2').at(-1)?.resolve({ ok: true, value });
+      forChannel('2')
+        .at(-1)
+        ?.resolve({ ok: true, value: { expiresAt, ...value } });
       await waitFor(() => channelStatus() === 'failed', 'Reject a malformed worker response');
       loader.retryFailed();
     }
     forChannel('2')
       .at(-1)
-      ?.resolve({ ok: true, value: { emotes: [] } });
+      ?.resolve({ ok: true, value: { emotes: [], expiresAt } });
     await waitFor(
       () => channelStatus() === 'ready',
       'An empty response should be a successful load',
     );
 
-    global.resolve({ ok: true, value: { emotes: [emote('Global')] } });
+    const shared = { ...emote('Global'), listed: false };
+    updates.length = 0;
+    global.resolve({ ok: true, value: { emotes: [shared], expiresAt: Date.now() + 100 } });
     await waitFor(
       () => loader.current.catalog.byCode.has('Global'),
       'The global set should survive navigation',
     );
+    expect(updates[0] === 'messages', 'Refresh chat when a new code is available');
+    await waitFor(() => forChannel().length === 2, 'Use the remaining life of a cached set');
+    expect(updates.at(-1) === 'status', 'Keep messages intact while refreshing the set');
+    forChannel()[1].resolve({
+      ok: true,
+      value: { emotes: [{ ...shared, hidden: true }], expiresAt },
+    });
+    await waitFor(
+      () => loader.current.catalog.byCode.get('Global')?.hidden,
+      'Publish the new visibility of an existing code',
+    );
+    expect(updates.at(-1) === 'selection', 'Update only selection when a code becomes hidden');
+
+    updates.length = 0;
+    const listedOnly = { ...settings, unlistedEmotes: false };
+    loader.updateSettings(listedOnly);
+    expect(!loader.current.catalog.byCode.has('Global'), 'Apply the listing filter to chat');
+    loader.updateSettings({ ...listedOnly });
+    expect(updates.join() === 'messages', 'Notify once when reapplying the same listing filter');
+    expect(forChannel().length === 2, 'Reuse the loaded set for listing changes');
   } finally {
     loader.mount(undefined, secondRoute);
     root.remove();

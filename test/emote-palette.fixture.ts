@@ -6,7 +6,7 @@ import {
   availableRecentEmotes,
   createEmoteCatalog,
   parseRecentSelection,
-  sameEmoteCatalog,
+  compareEmoteCatalog,
 } from '@/entities/emote';
 import type { EmoteCatalog, EmoteCatalogSnapshot, EmoteSetStatus } from '@/entities/emote';
 import type { Emote } from '@/entities/emote';
@@ -92,12 +92,16 @@ function checkRecentEmotes(sample: Emote): void {
 
   sets.sevenTV.global.emotes = [{ ...saved, id: 'b'.repeat(24) }];
   const renamed = createEmoteCatalog('fixture_channel', sets, settings);
-  expect(sameEmoteCatalog(catalog, renamed), 'Ignore changes to shadowed codes');
+  equal(compareEmoteCatalog(catalog, renamed), 'unchanged', 'Ignore changes to shadowed codes');
 
   sets.betterTTV.channel.emotes = [];
   sets.sevenTV.global.emotes = [saved];
   const unshadowed = createEmoteCatalog('fixture_channel', sets, settings);
-  expect(!sameEmoteCatalog(catalog, unshadowed), 'Detect a new winner for the saved code');
+  equal(
+    compareEmoteCatalog(catalog, unshadowed),
+    'messages',
+    'Detect a new winner for the saved code',
+  );
   equal(
     availableRecentEmotes(history, 'sevenTV', unshadowed)[0],
     saved,
@@ -155,14 +159,14 @@ function checkFrankerFaceZPriority(sample: Emote): void {
   sets.ffz.channel.emotes = [{ ...ffz, hidden: true }];
   const hidden = catalog();
   expect(hidden.byCode.has(sample.code), 'Render a hidden FFZ code in chat');
-  expect(!sameEmoteCatalog(visible, hidden), 'Refresh the menu when visibility changes');
+  equal(compareEmoteCatalog(visible, hidden), 'selection', 'Visibility only affects selection');
   equal(
     availableRecentEmotes(history, 'ffz', hidden).length,
     0,
     'Keep hidden FFZ codes out of history',
   );
   sets.ffz.channel.emotes = [{ ...ffz, hidden: true, image: 'changed' }];
-  expect(!sameEmoteCatalog(hidden, catalog()), 'Update hidden images in chat');
+  equal(compareEmoteCatalog(hidden, catalog()), 'messages', 'Update hidden images in chat');
 }
 
 async function exercisePicker(): Promise<void> {

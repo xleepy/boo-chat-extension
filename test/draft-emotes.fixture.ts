@@ -153,7 +153,7 @@ async function testCatalogRefresh(): Promise<void> {
   composer.refresh();
   expectImage(image);
   status.sevenTV.global = 'ready';
-  composer.refreshCatalog();
+  composer.refresh('catalog');
   check(
     !emotes().length && editor.string([]) === 'hey fallDamage ',
     'a missing code must become text after loading',

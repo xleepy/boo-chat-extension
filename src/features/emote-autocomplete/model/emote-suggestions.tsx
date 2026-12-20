@@ -4,19 +4,20 @@ import type { Root } from 'react-dom/client';
 import { createStore } from 'zustand/vanilla';
 import type { LocaleStore } from '@/shared/i18n';
 import { I18nProvider } from '@/shared/ui/i18n';
-import type { EmoteCatalog } from '@/entities/emote';
-import type { Emote, EmoteSelection } from '@/entities/emote';
+import type { EmoteCatalog, EmoteSelection } from '@/entities/emote';
 import type { Settings } from '@/entities/settings';
+import { completionQuery } from '../lib/completion-query';
+import type { CompletionQuery } from '../lib/completion-query';
 import {
   hasNativeCompletion,
   nativeCompletionChanged,
-  readTwitchEmoteMatches,
+  readTwitchMatches,
   setNativeCompletionSuppressed,
 } from '../lib/native-completion';
 import { SuggestionListView } from '../ui/suggestion-list';
+import { externalMatches, findSuggestions } from './matches';
 import type { Suggestion, SuggestionList, SuggestionState } from './suggestion';
 
-const LIMIT = 8;
 const LIST_ID = 'tcl-emote-suggestions';
 const OPTION_ID_PREFIX = LIST_ID + '-';
 const COMPLETION_KEYS = new Set(['ArrowDown', 'ArrowUp', 'Enter', 'Escape', 'Tab']);
@@ -28,7 +29,7 @@ interface SuggestionOptions {
   signal: AbortSignal;
   settings: () => Settings;
   catalog: () => EmoteCatalog;
-  readToken: () => string;
+  textBeforeCaret: () => string;
   insert: (
     emote: EmoteSelection,
     replaceLength: number,
@@ -195,6 +196,10 @@ export class EmoteSuggestions {
     return this.dock.isConnected;
   }
 
+  private get query(): CompletionQuery | undefined {
+    return completionQuery(this.options.textBeforeCaret());
+  }
+
   refresh(): void {
     const { editor } = this.options;
     const settings = this.options.settings();
@@ -205,10 +210,10 @@ export class EmoteSuggestions {
       return;
     }
 
-    const token = this.options.readToken();
-    const emoteQuery = token.startsWith(':');
+    const query = this.query;
+    const emoteQuery = query?.kind === 'emote';
     setNativeCompletionSuppressed(this.scope, emoteQuery);
-    const dismissed = token === this.dismissedToken;
+    const dismissed = query?.token === this.dismissedToken;
     if (!dismissed) {
       this.dismissedToken = undefined;
     }
@@ -218,17 +223,21 @@ export class EmoteSuggestions {
       return;
     }
 
-    const items = this.matches(token.slice(1).toLowerCase(), settings.preferEmotes);
+    const items = findSuggestions({
+      external: externalMatches(this.options.catalog(), query.prefix),
+      twitch: readTwitchMatches(this.scope, query.prefix),
+      preferEmotes: settings.preferEmotes,
+    });
     if (!items.length) {
       this.hideList();
       return;
     }
 
-    this.show(token, items, settings.animatedEmotes);
+    this.show(query.token, items, settings.animatedEmotes);
   }
 
   dismiss(): void {
-    this.dismissedToken = this.store.getState().shown?.token ?? this.options.readToken();
+    this.dismissedToken = this.store.getState().shown?.token ?? this.query?.token;
     this.hideList();
   }
 
@@ -240,50 +249,6 @@ export class EmoteSuggestions {
       this.frame = 0;
       this.refresh();
     });
-  }
-
-  private externalMatches(prefix: string): Emote[] {
-    const items: Emote[] = [];
-    for (const emote of this.options.catalog().byCode.values()) {
-      if (emote.hidden) {
-        continue;
-      }
-      if (emote.code.toLowerCase().startsWith(prefix)) {
-        items.push(emote);
-        if (items.length === LIMIT) {
-          break;
-        }
-      }
-    }
-    return items;
-  }
-
-  private matches(prefix: string, preferEmotes: boolean): Suggestion[] {
-    const twitch = readTwitchEmoteMatches(this.scope, prefix);
-    const twitchPrefixMatches = twitch.filter((emote) =>
-      emote.code.toLowerCase().startsWith(prefix),
-    );
-    const twitchSubstringMatches = twitch.filter(
-      (emote) => !emote.code.toLowerCase().startsWith(prefix),
-    );
-    const external = this.externalMatches(prefix);
-    let sources = [twitchPrefixMatches, external, twitchSubstringMatches];
-    if (preferEmotes) {
-      sources = [external, twitchPrefixMatches, twitchSubstringMatches];
-    }
-
-    const matches = new Map<string, Suggestion>();
-    for (const source of sources) {
-      for (const emote of source) {
-        if (!matches.has(emote.code)) {
-          matches.set(emote.code, emote);
-        }
-        if (matches.size === LIMIT) {
-          return [...matches.values()];
-        }
-      }
-    }
-    return [...matches.values()];
   }
 
   private show(token: string, items: readonly Suggestion[], animated: boolean): void {
@@ -377,7 +342,7 @@ export class EmoteSuggestions {
 
   private readonly accept = (item: Suggestion, event: MouseEvent | KeyboardEvent): void => {
     const token = this.store.getState().shown?.token;
-    if (!token || token !== this.options.readToken()) {
+    if (!token || token !== this.query?.token) {
       return this.dismiss();
     }
     if (!this.options.insert(item, token.length, event)) {
@@ -410,16 +375,18 @@ export class EmoteSuggestions {
     if (!settings.autocomplete) {
       return;
     }
-    const token = this.options.readToken();
-    if (!token.startsWith(':')) {
-      const pressedTab = event.key === 'Tab' && !event.shiftKey;
-      if (pressedTab && token.length >= 2) {
-        this.completeWord(event, token, settings);
-      }
+    const query = this.query;
+    if (!query) {
       return;
     }
-
-    this.handleEmoteKey(event, token);
+    if (query.kind === 'emote') {
+      this.handleEmoteKey(event, query.token);
+      return;
+    }
+    const pressedTab = event.key === 'Tab' && !event.shiftKey;
+    if (pressedTab && query.token.length >= 2) {
+      this.completeWord(event, query, settings);
+    }
   };
 
   private handleEmoteKey(event: KeyboardEvent, token: string): void {
@@ -460,24 +427,21 @@ export class EmoteSuggestions {
       return;
     }
     consume(event);
-    let step = -1;
-    if (key === 'ArrowDown') {
-      step = 1;
-    }
+    const step = key === 'ArrowDown' ? 1 : -1;
     const selected = (shown.selected + step + shown.items.length) % shown.items.length;
     this.keyboardSelectedCode = shown.items[selected].code;
     this.commitSelection({ ...shown, selected });
   }
 
-  private completeWord(event: KeyboardEvent, token: string, settings: Settings): void {
+  private completeWord(event: KeyboardEvent, query: CompletionQuery, settings: Settings): void {
     if (!settings.preferEmotes && hasNativeCompletion(this.scope)) {
       return;
     }
-    const [first] = this.externalMatches(token.toLowerCase());
+    const [first] = externalMatches(this.options.catalog(), query.prefix);
     if (!first) {
       return;
     }
-    if (this.options.insert(first, token.length, event)) {
+    if (this.options.insert(first, query.token.length, event)) {
       consume(event);
     }
   }

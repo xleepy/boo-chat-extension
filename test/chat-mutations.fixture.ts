@@ -1,0 +1,534 @@
+import chatStyles from '../extension/chat.css';
+
+type StorageListener = (changes: Record<string, chrome.storage.StorageChange>) => void;
+const storageListeners = new Set<StorageListener>();
+
+function changeSetting(key: string, value: boolean | string): void {
+  for (const listener of storageListeners) {
+    listener({ [key]: { newValue: value } });
+  }
+}
+
+const gif = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+const regularEmote =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAANSURBVBhXY2Bg+P8fAAMCAf/Jsq3uAAAAAElFTkSuQmCC';
+
+function expect(condition: unknown, message: string): asserts condition {
+  if (!condition) {
+    throw new Error(message);
+  }
+}
+
+function nextFrame(): Promise<void> {
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+}
+
+async function waitFor<T>(read: () => T, message: string): Promise<NonNullable<T>> {
+  const deadline = performance.now() + 2_500;
+  let value = read();
+  while (!value && performance.now() < deadline) {
+    await nextFrame();
+    value = read();
+  }
+  expect(value, message);
+  return value;
+}
+
+function appendRow(root: HTMLElement, message: string) {
+  const row = root.appendChild(document.createElement('div'));
+  row.dataset.aTarget = 'chat-line-message';
+  const body = row.appendChild(document.createElement('div'));
+  body.dataset.aTarget = 'chat-line-message-body';
+  const fragment = body.appendChild(document.createElement('span'));
+  fragment.className = 'text-fragment';
+  const text = fragment.appendChild(document.createTextNode(message));
+  return { row, body, text };
+}
+
+async function startChat(): Promise<void> {
+  const { startTwitchChat } = await import('@/pages/twitch-chat');
+  await startTwitchChat();
+}
+
+async function exercisePreviewFocus(root: HTMLElement): Promise<void> {
+  const { row, body, text } = appendRow(root, 'https://example.com/picture.png');
+  const image = body.appendChild(new Image(28, 28));
+  image.className = 'chat-line__message--emote';
+  image.alt = 'Kappa';
+  image.src = regularEmote;
+
+  await startChat();
+  const previewButton = () => row.querySelector<HTMLButtonElement>('.tcl-preview button');
+  const button = await waitFor(previewButton, 'The link should have an image preview button');
+  button.focus();
+  expect(document.activeElement === button, 'Focus the preview button before updating srcset');
+
+  image.srcset = regularEmote + ' 1x';
+  // Let both the chat MutationObserver and the row's scheduled render run.
+  await nextFrame();
+  await nextFrame();
+
+  expect(
+    previewButton() === button && document.activeElement === button,
+    'Keep focus on the preview button after an ordinary emote updates its srcset',
+  );
+
+  image.src = gif;
+  await nextFrame();
+  await nextFrame();
+  expect(
+    previewButton() === button && document.activeElement === button,
+    'Keep preview focus when Twitch updates the source of a nearby emote',
+  );
+
+  const replacement = new Text(text.data);
+  text.replaceWith(replacement);
+  await nextFrame();
+  await nextFrame();
+  expect(
+    previewButton() === button && document.activeElement === button,
+    'Keep preview focus when Twitch renders the same URL again',
+  );
+
+  replacement.data = 'https://example.com/other.png';
+  const next = await waitFor(() => {
+    const current = previewButton();
+    if (current !== button) {
+      return current;
+    }
+  }, 'Offer a new preview when a different message reuses the row');
+  expect(document.activeElement !== next, 'Do not transfer focus to a different preview');
+}
+
+async function exerciseControlFocus(root: HTMLElement): Promise<void> {
+  const { row, body, text } = appendRow(root, 'https://example.com/first');
+  const quote = document.createElement('p');
+  quote.className = 'reply-line';
+  quote.textContent = '@author: Previous message';
+  quote.title = 'Previous message';
+  body.before(quote);
+  const readLink = () => row.querySelector<HTMLAnchorElement>('.tcl-chat-link');
+  const link = await waitFor(readLink, 'Render a link in the reply');
+  expect(quote.hasAttribute('data-tcl-reply-hint'), 'Attach the reply tooltip');
+  link.focus();
+  expect(document.activeElement === link, 'Focus the generated link');
+
+  changeSetting('copyMessages', true);
+  await waitFor(() => row.querySelector('.tcl-copy'), 'Enable copying the visible message');
+  expect(document.activeElement === link, 'Keep link focus when enabling copying');
+  changeSetting('showReplies', false);
+  await waitFor(() => quote.title === 'Previous message', 'Restore the original reply title');
+  expect(document.activeElement === link, 'Keep link focus when disabling replies');
+
+  // A control update must not replace a content change queued by the mutation observer.
+  text.data = 'https://example.com/second';
+  await Promise.resolve();
+  changeSetting('copyMessages', false);
+  await waitFor(() => readLink()?.href === text.data, 'Render the edited link in the same frame');
+  expect(!row.querySelector('.tcl-copy'), 'Remove the copy action from the edited message');
+
+  changeSetting('hideRules', '!' + text.data);
+  await waitFor(() => row.classList.contains('tcl-row-hidden'), 'Filter out the edited message');
+  changeSetting('copyMessages', true);
+  changeSetting('showReplies', true);
+  await nextFrame();
+  expect(!row.querySelector('.tcl-copy'), 'Keep copying unavailable on a hidden message');
+  expect(!quote.hasAttribute('data-tcl-reply-hint'), 'Keep the hidden reply tooltip disabled');
+  changeSetting('hideRules', '');
+  changeSetting('copyMessages', false);
+}
+
+async function exerciseBonusDiscovery(root: HTMLElement): Promise<void> {
+  const { row, body } = appendRow(root, 'Message');
+  const summary = document.createElement('div');
+  summary.dataset.testSelector = 'community-points-summary';
+  const button = summary.appendChild(document.createElement('button'));
+  button.setAttribute('aria-label', 'Claim Bonus');
+  let claimed = false;
+  button.addEventListener('click', () => {
+    claimed = true;
+  });
+  body.append(summary);
+  await nextFrame();
+  expect(!claimed, 'Ignore a bonus button inside a chat message');
+
+  const toolbar = document.createElement('div');
+  toolbar.append(summary);
+  changeSetting('autoClaimBonus', false);
+  root.append(toolbar);
+  await nextFrame();
+  expect(!claimed, 'Respect disabled bonus collection when a toolbar is added');
+  toolbar.remove();
+  changeSetting('autoClaimBonus', true);
+  const stale = summary.cloneNode(false);
+  root.append(stale);
+  root.replaceChild(toolbar, stale);
+  await nextFrame();
+  expect(claimed, 'Discover the replacement summary when both arrive in one batch');
+  claimed = false;
+  const later = document.createElement('button');
+  later.setAttribute('aria-label', 'Claim Bonus');
+  later.addEventListener('click', () => {
+    claimed = true;
+  });
+  button.replaceWith(later);
+  await nextFrame();
+  expect(claimed, 'Keep observing the replacement summary for later bonuses');
+  toolbar.remove();
+  row.remove();
+}
+
+async function exerciseControlSearches(root: HTMLElement): Promise<void> {
+  const input = root.appendChild(document.createElement('textarea'));
+  input.dataset.aTarget = 'chat-input';
+  await startChat();
+  await nextFrame();
+  const original = Element.prototype.querySelector;
+  let searches = 0;
+  Element.prototype.querySelector = new Proxy(original, {
+    apply(target, element: Element, args: [string]) {
+      const [selector] = args;
+      if (selector.includes('community-points-summary') || selector.includes('chat-input')) {
+        searches++;
+      }
+      return Reflect.apply(target, element, args);
+    },
+  });
+  try {
+    const { row, body } = appendRow(root, 'https://example.com/message');
+    await waitFor(() => row.querySelector('.tcl-chat-link'), 'Render the incoming message');
+    body.appendChild(document.createElement('span')).textContent = 'More text';
+    root.appendChild(document.createElement('div')).className = 'tcl-owned';
+    await nextFrame();
+    expect(
+      searches === 0,
+      'Skip control searches in chat messages and extension UI, got ' + searches,
+    );
+  } finally {
+    Element.prototype.querySelector = original;
+  }
+}
+
+async function exerciseCombinedSettings(root: HTMLElement): Promise<void> {
+  const input = root.appendChild(document.createElement('textarea'));
+  input.dataset.aTarget = 'chat-input';
+  // Keep the provider request pending so its reply cannot trigger another refresh.
+  Object.assign(chrome.runtime, { sendMessage: () => new Promise(() => {}) });
+  await startChat();
+  await nextFrame();
+  const updates: string[][] = [];
+  input.addEventListener('twitch-7tv-lite:refresh-draft-emotes', (event) => {
+    const { loadingProviders } = (event as CustomEvent<{ loadingProviders: string[] }>).detail;
+    updates.push(loadingProviders);
+  });
+  for (const listener of storageListeners) {
+    listener({ ffz: { newValue: true }, animatedEmotes: { newValue: false } });
+  }
+  await nextFrame();
+  expect(
+    updates.length === 1,
+    'Refresh the draft once for one settings patch, got ' + updates.length,
+  );
+  expect(updates[0].includes('ffz'), 'Use the updated provider status in the draft');
+  updates.length = 0;
+  changeSetting('animatedEmotes', true);
+  await nextFrame();
+  expect(updates.length === 1, 'Refresh the draft for a standalone animation change');
+}
+
+async function exerciseEditorRole(root: HTMLElement): Promise<void> {
+  const input = root.appendChild(document.createElement('textarea'));
+  await nextFrame();
+  input.dataset.aTarget = 'chat-input';
+  const dock = await waitFor(
+    () => root.querySelector('.tcl-composer'),
+    'Connect to an existing element when it becomes the editor',
+  );
+  const { row } = appendRow(root, 'Temporary message');
+  await nextFrame();
+  row.remove();
+  await nextFrame();
+  expect(dock.isConnected, 'Keep the same editor when Twitch removes old messages');
+
+  dock.remove();
+  const replacement = await waitFor(
+    () => root.querySelector('.tcl-composer'),
+    'Reattach suggestions if Twitch replaces the controls around the editor',
+  );
+  delete input.dataset.aTarget;
+  await nextFrame();
+  expect(!replacement.isConnected, 'Disconnect when the element loses its editor role');
+  input.remove();
+}
+
+async function exerciseEditorSwitch(root: HTMLElement): Promise<void> {
+  changeSetting('insertOnRightClick', true);
+  const { row, body } = appendRow(root, '');
+  const emote = body.appendChild(new Image(28, 28));
+  emote.className = 'chat-line__message--emote';
+  emote.alt = 'Kappa';
+  emote.src = regularEmote;
+  const native = root.appendChild(document.createElement('div'));
+  native.className = 'autocomplete-match-list';
+  const option = native.appendChild(document.createElement('button'));
+  const preview = option.appendChild(new Image());
+  preview.alt = 'Kappa';
+  preview.src = 'https://static-cdn.jtvnw.net/emoticons/v2/1/default/dark/1.0';
+
+  function insertKappa(editor: HTMLTextAreaElement, expected: string): void {
+    emote.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    expect(document.activeElement === editor, 'Keep focus on the active editor after insertion');
+    expect(editor.value === expected, 'Insert the emote into the active draft');
+  }
+
+  const first = root.appendChild(document.createElement('textarea'));
+  first.dataset.aTarget = 'chat-input';
+  first.value = 'draft';
+  await waitFor(
+    () => first.previousElementSibling?.matches('.tcl-composer'),
+    'Attach the first editor',
+  );
+  // A new container can include messages and extension UI alongside native controls.
+  const container = document.createElement('div');
+  const nested = appendRow(container, 'Message');
+  const embedded = nested.body.appendChild(document.createElement('textarea'));
+  embedded.dataset.aTarget = 'chat-input';
+  const owned = container.appendChild(document.createElement('div'));
+  owned.className = 'tcl-owned';
+  const extensionInput = owned.appendChild(document.createElement('textarea'));
+  extensionInput.dataset.aTarget = 'chat-input';
+  root.prepend(container);
+  await nextFrame();
+  expect(
+    !container.querySelector('.tcl-composer'),
+    'Ignore editors nested inside messages and extension UI',
+  );
+  embedded.focus();
+  extensionInput.focus();
+  expect(
+    first.previousElementSibling?.matches('.tcl-composer'),
+    'Keep the chat editor when nested controls take focus',
+  );
+  first.hidden = true;
+  const second = document.createElement('textarea');
+  second.dataset.aTarget = 'chat-input';
+  root.prepend(second);
+  await waitFor(
+    () => second.previousElementSibling?.matches('.tcl-composer'),
+    'Attach the new first editor while the previous draft remains in the chat',
+  );
+  second.focus();
+  second.value = ':Kap';
+  second.dispatchEvent(new Event('input', { bubbles: true }));
+  await waitFor(
+    () => second.getAttribute('aria-controls') === 'tcl-emote-suggestions',
+    'Offer emotes on the replacement editor',
+  );
+  second.value = '';
+  insertKappa(second, 'Kappa ');
+  expect(first.value === 'draft', 'Preserve the previous draft');
+
+  first.hidden = false;
+  first.focus();
+  first.setSelectionRange(first.value.length, first.value.length);
+  insertKappa(first, 'draft Kappa ');
+  const previousDraft = first.value;
+  expect(second.value === 'Kappa ', 'Leave the replacement draft intact when focus returns');
+
+  // Twitch can mount a replacement before hiding the focused editor.
+  second.hidden = true;
+  first.select();
+  const replacement = document.createElement('textarea');
+  replacement.dataset.aTarget = 'chat-input';
+  replacement.value = 'next';
+  root.prepend(replacement);
+  await nextFrame();
+  expect(document.activeElement === first, 'Keep the focused editor while it is still visible');
+  first.hidden = true;
+  await waitFor(() => document.activeElement !== first, 'Release focus from the hidden editor');
+  insertKappa(replacement, 'next Kappa ');
+  expect(first.value === previousDraft, 'Leave the hidden selection and draft untouched');
+  expect(root.querySelectorAll('.tcl-composer').length === 1, 'Keep only one suggestion list');
+
+  replacement.hidden = true;
+  await nextFrame();
+  const click = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+  emote.dispatchEvent(click);
+  expect(!click.defaultPrevented, 'Leave right click to Twitch when no editor is visible');
+  expect(replacement.value === 'next Kappa ', 'Skip insertion when all editors are hidden');
+  expect(!embedded.value && !extensionInput.value, 'Do not fall back to a nested input');
+  container.remove();
+  replacement.remove();
+  first.remove();
+  second.remove();
+  native.remove();
+  row.remove();
+  changeSetting('insertOnRightClick', false);
+}
+
+async function exercisePinnedUpdates(root: HTMLElement): Promise<void> {
+  const pin = document.createElement('div');
+  pin.className = 'pinned-chat__message';
+  const nested = appendRow(pin, 'https://example.com/first.png');
+  root.append(pin);
+  const pinnedLink = () => pin.querySelector<HTMLAnchorElement>('.tcl-chat-link');
+  await waitFor(pinnedLink, 'Render a nested pin added after mounting the chat');
+  nested.text.data = 'https://example.com/second.png';
+  await waitFor(() => pinnedLink()?.href === nested.text.data, 'Refresh the link inside a pin');
+  expect(pin.querySelectorAll('.tcl-chat-link').length === 1, 'Update the pinned link only once');
+
+  delete nested.row.dataset.aTarget;
+  nested.text.data = 'https://example.com/flat.png';
+  await waitFor(() => pinnedLink()?.href === nested.text.data, 'Move the link to the flat pin');
+  expect(pin.querySelectorAll('.tcl-chat-link').length === 1, 'Retire the previous nested owner');
+  nested.row.dataset.aTarget = 'chat-line-message';
+  nested.text.data = 'https://example.com/nested.png';
+  await waitFor(() => pinnedLink()?.href === nested.text.data, 'Return the link to the inner row');
+  expect(pin.querySelectorAll('.tcl-chat-link').length === 1, 'Retire the previous flat owner');
+  expect(pin.innerText === nested.text.data, 'Show the nested link only once');
+
+  delete nested.row.dataset.aTarget;
+  nested.text.data = 'https://example.com/flat-again.png';
+  await waitFor(() => pinnedLink()?.href === nested.text.data, 'Restore a flat pin');
+  // Both mutation records see the final DOM, even when the text changed first.
+  nested.text.data = 'https://example.com/text-first.png';
+  nested.row.dataset.aTarget = 'chat-line-message';
+  await waitFor(() => pinnedLink()?.href === nested.text.data, 'Update the text before the role');
+  await nextFrame();
+  expect(pin.innerText === nested.text.data, 'Do not reveal the original text below the link');
+}
+
+async function exerciseGifDescription(root: HTMLElement): Promise<void> {
+  const { row, body, text } = appendRow(root, 'Original message ');
+  let image = body.appendChild(new Image(28, 28));
+  image.className = 'gifImage';
+  image.alt = 'Original description';
+  image.src = gif;
+
+  await startChat();
+  function gifToggle(expanded: boolean, label: string) {
+    return waitFor(() => {
+      const button = row.querySelector<HTMLButtonElement>('.tcl-native-gif-toggle');
+      if (
+        button?.textContent === label &&
+        button.getAttribute('aria-expanded') === String(expanded)
+      ) {
+        return button;
+      }
+    }, `The GIF should show "${label}" with aria-expanded=${expanded}`);
+  }
+
+  const button = await gifToggle(false, image.alt);
+  button.focus();
+  button.click();
+  await gifToggle(true, image.alt);
+  expect(!image.classList.contains('tcl-source-hidden'), 'Show the expanded GIF');
+
+  image.alt = 'Updated description';
+  const updated = await waitFor(() => {
+    const current = row.querySelector<HTMLButtonElement>('.tcl-native-gif-toggle');
+    if (current?.textContent === image.alt) {
+      return current;
+    }
+  }, 'Update the GIF button label after alt changes');
+  expect(updated === button, 'Keep the same button when the GIF description changes');
+  expect(document.activeElement === button, 'Keep focus when the GIF description changes');
+  expect(
+    updated.getAttribute('aria-expanded') === 'true',
+    'Keep the GIF expanded after relabelling',
+  );
+  expect(!image.classList.contains('tcl-source-hidden'), 'Keep the GIF visible after relabelling');
+
+  text.data = 'Recycled message ';
+  const recycled = await gifToggle(false, image.alt);
+  expect(image.classList.contains('tcl-source-hidden'), 'Collapse the same GIF in a recycled row');
+  recycled.click();
+  await gifToggle(true, image.alt);
+
+  image.srcset = gif + ' 1x';
+  const changedSource = await gifToggle(false, image.alt);
+  expect(
+    image.classList.contains('tcl-source-hidden'),
+    'Collapse the GIF after its srcset changes',
+  );
+  changedSource.click();
+  await gifToggle(true, image.alt);
+
+  const replacement = new Image(28, 28);
+  replacement.className = image.className;
+  replacement.alt = image.alt;
+  replacement.src = image.src;
+  replacement.srcset = image.srcset;
+  image.replaceWith(replacement);
+  image = replacement;
+  const replaced = await gifToggle(false, image.alt);
+  expect(replaced !== changedSource, 'Create a GIF control for the replacement image');
+  expect(image.classList.contains('tcl-source-hidden'), 'Collapse a replacement GIF node');
+}
+
+async function exercise(): Promise<void> {
+  const settings = {
+    language: 'en',
+    sevenTV: false,
+    betterTTV: false,
+    ffz: false,
+    hideNativeGifs: true,
+  };
+  Object.assign(globalThis, {
+    chrome: {
+      i18n: { getMessage: () => 'en' },
+      runtime: { getManifest: () => ({ name: 'Boo Chat Extension' }) },
+      storage: {
+        local: {
+          get: async (keys: unknown) => {
+            if (Array.isArray(keys)) {
+              return settings;
+            }
+            return {};
+          },
+          onChanged: {
+            addListener(listener: StorageListener) {
+              storageListeners.add(listener);
+            },
+          },
+        },
+      },
+    },
+  });
+
+  document.head.appendChild(document.createElement('style')).textContent = chatStyles;
+  const root = document.body.appendChild(document.createElement('main'));
+  root.className = 'chat-room';
+  try {
+    if (location.pathname === '/editor-switch') {
+      await waitFor(() => document.hasFocus(), 'Focus the chat before switching inputs');
+      await startChat();
+      await exerciseEditorRole(root);
+      await exerciseEditorSwitch(root);
+    } else if (location.pathname === '/control-search') {
+      await exerciseControlSearches(root);
+    } else if (location.pathname === '/combined-settings') {
+      await exerciseCombinedSettings(root);
+    } else if (location.pathname === '/emote-srcset-focus') {
+      await exercisePreviewFocus(root);
+      await exerciseControlFocus(root);
+      await exerciseBonusDiscovery(root);
+      await exercisePinnedUpdates(root);
+    } else {
+      await exerciseGifDescription(root);
+    }
+  } finally {
+    root.remove();
+  }
+}
+
+const result = document.querySelector<HTMLOutputElement>('#result')!;
+void exercise().then(
+  () => {
+    result.dataset.status = 'passed';
+  },
+  (error: unknown) => {
+    result.dataset.status = 'failed';
+    result.textContent = String(error);
+  },
+);

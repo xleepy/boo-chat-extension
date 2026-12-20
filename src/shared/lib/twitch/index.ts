@@ -8,8 +8,10 @@ export {
   NATIVE_GIF,
   NOTICE,
   PINNED_MESSAGE,
+  POINTS_SUMMARY,
   ROW,
   TEXT,
+  chatControlCandidates,
   chatRoute,
   getChatChannel,
 } from './twitch-dom';

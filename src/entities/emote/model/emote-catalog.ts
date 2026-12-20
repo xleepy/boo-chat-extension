@@ -42,10 +42,7 @@ export function createEmoteCatalog(
 
   // Channel aliases take priority over globals across all providers.
   for (const scope of emoteScopes) {
-    let groupLogin: string | undefined;
-    if (scope === 'channel') {
-      groupLogin = channelLogin;
-    }
+    const groupLogin = scope === 'channel' ? channelLogin : undefined;
     for (const provider of emoteProviders) {
       if (!settings[provider]) {
         continue;
@@ -76,7 +73,7 @@ export function createEmoteCatalog(
   return { byCode, groups };
 }
 
-function sameEmote(first: Emote, second: Emote): boolean {
+function sameChatEmote(first: Emote, second: Emote): boolean {
   if (first === second) {
     return true;
   }
@@ -95,24 +92,35 @@ function sameEmote(first: Emote, second: Emote): boolean {
   return first.overlay === second.overlay;
 }
 
-export function sameEmoteCatalog(previous: EmoteCatalog, next: EmoteCatalog): boolean {
-  if (previous.groups.length !== next.groups.length || previous.byCode.size !== next.byCode.size) {
-    return false;
+// Ordering and visibility affect selection. Only a change to a resolved code affects chat.
+export function compareEmoteCatalog(
+  previous: EmoteCatalog,
+  next: EmoteCatalog,
+): 'unchanged' | 'selection' | 'messages' {
+  if (previous.byCode.size !== next.byCode.size) {
+    return 'messages';
   }
   for (const [code, emote] of previous.byCode) {
     const other = next.byCode.get(code);
-    if (!other || !sameEmote(emote, other)) {
-      return false;
+    if (!other || !sameChatEmote(emote, other)) {
+      return 'messages';
     }
   }
-  return previous.groups.every((group, index) => {
-    const other = next.groups[index];
-    if (group.id !== other.id || group.channelLogin !== other.channelLogin) {
-      return false;
-    }
-    if (group.emotes.length !== other.emotes.length) {
-      return false;
-    }
-    return group.emotes.every((emote, emoteIndex) => emote.code === other.emotes[emoteIndex].code);
-  });
+  if (previous.groups.length !== next.groups.length) {
+    return 'selection';
+  }
+  const sameSelection = previous.groups.every((group, index) =>
+    sameGroup(group, next.groups[index]),
+  );
+  return sameSelection ? 'unchanged' : 'selection';
+}
+
+function sameGroup(first: EmoteGroup, second: EmoteGroup): boolean {
+  if (first.id !== second.id || first.channelLogin !== second.channelLogin) {
+    return false;
+  }
+  if (first.emotes.length !== second.emotes.length) {
+    return false;
+  }
+  return first.emotes.every((emote, index) => emote.code === second.emotes[index].code);
 }
