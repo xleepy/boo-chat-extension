@@ -6,16 +6,10 @@ import { defaults } from '@/entities/settings';
 import { createLocaleStore } from '@/shared/i18n';
 import { chatRoute, watchTwitchChatRewards } from '@/shared/lib/twitch';
 import { ChatRows } from '@/widgets/chat-messages';
-import { runFixture } from './browser-fixture';
+import { expect, runFixture } from './browser-fixture';
 
 const pixel = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 const id = '01FAK3YXRR00093YGWG35GBM88';
-
-function expect(condition: unknown, message: string): asserts condition {
-  if (!condition) {
-    throw new Error(message);
-  }
-}
 
 function emote(code: string, options: Partial<Emote> = {}): Emote {
   return {

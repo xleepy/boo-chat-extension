@@ -9,7 +9,7 @@ import {
   readLegacySettings,
   saveSettings,
 } from '@/entities/settings';
-import { runFixture } from './browser-fixture';
+import { expect, runFixture } from './browser-fixture';
 
 const extensionId = 'fixture-extension';
 const optionsPage = 'chrome-extension://' + extensionId + '/options.html';
@@ -75,12 +75,6 @@ function storage(publish: (changes: Changes) => void, initial: Record<string, un
       notify({ [key]: { oldValue } });
     },
   };
-}
-
-function expect(condition: unknown, message: string): asserts condition {
-  if (!condition) {
-    throw new Error(message);
-  }
 }
 
 async function waitFor<Value>(

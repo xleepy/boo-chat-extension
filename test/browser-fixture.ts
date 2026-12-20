@@ -1,3 +1,9 @@
+export function expect(condition: unknown, message: string): asserts condition {
+  if (!condition) {
+    throw new Error(message);
+  }
+}
+
 export async function runFixture(
   result: HTMLOutputElement,
   exercise: () => Promise<void>,

@@ -1,5 +1,5 @@
 import { largeEmoteImage, loadEmotes } from '@/entities/emote';
-import { rejectionOf, runFixture } from './browser-fixture';
+import { expect, rejectionOf, runFixture } from './browser-fixture';
 
 const api = 'https://api.frankerfacez.com/v1';
 const cdn = 'https://cdn.frankerfacez.com/emote/';
@@ -11,12 +11,6 @@ const cat = {
   public: false,
   urls: { 1: cdn + '25927/1', 2: cdn + '25927/2', 4: cdn + '25927/4' },
 };
-
-function expect(condition: unknown, message: string): asserts condition {
-  if (!condition) {
-    throw new Error(message);
-  }
-}
 
 function respond(path: string, body: unknown, status = 200): void {
   globalThis.fetch = async (input, init) => {

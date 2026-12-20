@@ -4,16 +4,10 @@ import type { Emote, EmoteCatalogSnapshot, EmoteProvider } from '@/entities/emot
 import { defaults } from '@/entities/settings';
 import { createLocaleStore } from '@/shared/i18n';
 import { EmoteComposer } from '@/widgets/chat-composer';
-import { runFixture } from './browser-fixture';
+import { expect, runFixture } from './browser-fixture';
 
 const CDN = 'https://static-cdn.jtvnw.net/emoticons/v2/';
 const LIST_ID = 'tcl-emote-suggestions';
-
-function expect(condition: unknown, message: string): asserts condition {
-  if (!condition) {
-    throw new Error(message);
-  }
-}
 
 function externalEmote(provider: EmoteProvider, code: string): Emote {
   return {

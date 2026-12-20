@@ -93,6 +93,7 @@ export class ChatRows {
   private readonly isPreviewSiteAllowed = (purpose: PreviewSitePurpose, site: string): boolean =>
     this.previewSites[purpose].has(site);
   private frame = 0;
+  private fullScanPending = false;
   private hideRules = readRules('');
   private highlightRules = readRules('');
 
@@ -104,6 +105,7 @@ export class ChatRows {
   mount(root: HTMLElement | undefined): void {
     cancelAnimationFrame(this.frame);
     this.frame = 0;
+    this.fullScanPending = false;
     for (const row of this.rowStates.keys()) {
       this.releaseRow(row);
     }
@@ -154,6 +156,7 @@ export class ChatRows {
         }
       }
     }
+    this.requestFrame();
   }
 
   releaseRemoved(container: Element): void {
@@ -223,13 +226,15 @@ export class ChatRows {
     for (const row of container.querySelectorAll<HTMLElement>(ROW)) {
       this.queue.set(row, 'message');
     }
-    this.requestFrame();
   }
 
   invalidate(): void {
-    if (this.root) {
-      this.enqueueWithin(this.root);
+    if (!this.root) {
+      return;
     }
+    // Mounting the chat and publishing its catalog can both request a scan in the same frame.
+    this.fullScanPending = true;
+    this.requestFrame();
   }
 
   updateReplyTooltip(row: HTMLElement, showReplies = this.context().settings.showReplies): void {
@@ -246,7 +251,8 @@ export class ChatRows {
   }
 
   private requestFrame(): void {
-    if (!this.frame && this.queue.size) {
+    const hasWork = this.fullScanPending || this.queue.size > 0;
+    if (!this.frame && hasWork) {
       this.frame = requestAnimationFrame(() => this.flushRows());
     }
   }
@@ -254,6 +260,10 @@ export class ChatRows {
   private flushRows(): void {
     this.frame = 0;
     const deadline = performance.now() + FRAME_BUDGET;
+    if (this.fullScanPending && this.root) {
+      this.fullScanPending = false;
+      this.enqueueWithin(this.root);
+    }
     const context = this.context();
     for (const [row, update] of this.queue) {
       this.queue.delete(row);

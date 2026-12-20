@@ -38,7 +38,7 @@ export async function loadTwitchEmoteSets(
     }
   }
 
-  const request = readFromChat(root, opener);
+  const request = readFromChat(root, opener, signal);
   pendingReads.set(root, request);
   try {
     return await request;
@@ -50,6 +50,7 @@ export async function loadTwitchEmoteSets(
 async function readFromChat(
   root: HTMLElement,
   opener: HTMLButtonElement,
+  signal: AbortSignal,
 ): Promise<TwitchEmoteSets> {
   if (!opener.isConnected || visibleTwitchPicker(root)) {
     throw new Error('Twitch picker unavailable');
@@ -74,6 +75,8 @@ async function readFromChat(
       picker ??= [...root.querySelectorAll(TWITCH_PICKER)].find(
         (element) => element.getClientRects().length,
       );
+      // Remember a picker mounted since the last poll so finally can close it on cancellation.
+      signal.throwIfAborted();
       if (picker) {
         if (!root.contains(picker)) {
           break;

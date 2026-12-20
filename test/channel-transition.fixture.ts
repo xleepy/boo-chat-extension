@@ -5,9 +5,11 @@ import {
   CHANNEL_REQUEST,
   CHANNEL_RESPONSE,
   chatRoute,
+  installTwitchEmoteReader,
   loadChannelAvatar,
+  loadTwitchEmoteSets,
 } from '@/shared/lib/twitch';
-import { runFixture } from './browser-fixture';
+import { expect, rejectionOf, runFixture } from './browser-fixture';
 
 interface SetRequest {
   provider: EmoteProvider;
@@ -16,12 +18,6 @@ interface SetRequest {
 }
 
 const cdn = 'https://static-cdn.jtvnw.net/jtv_user_pictures/';
-
-function expect(condition: unknown, message: string): asserts condition {
-  if (!condition) {
-    throw new Error(message);
-  }
-}
 
 async function waitFor(check: () => unknown, message: string): Promise<void> {
   const deadline = performance.now() + 800;
@@ -205,9 +201,65 @@ async function exerciseAvatar(): Promise<void> {
   }
 }
 
+async function exercisePickerReopen(): Promise<void> {
+  installTwitchEmoteReader();
+  const root = document.body.appendChild(document.createElement('div'));
+  const opener = root.appendChild(document.createElement('button'));
+  const picker = document.createElement('div');
+  picker.dataset.aTarget = 'chat-emote-picker';
+  const close = picker.appendChild(document.createElement('button'));
+  close.dataset.aTarget = 'emote-picker-close';
+  close.onclick = () => {
+    window.setTimeout(() => picker.remove(), 16);
+  };
+  let opens = 0;
+  opener.onclick = () => {
+    opens++;
+    // Twitch can mount the native picker after the menu has already closed.
+    queueMicrotask(() => root.append(picker));
+    if (opens === 2) {
+      Object.assign(picker, {
+        __reactFiber$fixture: {
+          memoizedProps: {
+            channelLogin: chatRoute(location.pathname).login,
+            frequentlyUsedEmotes: [],
+            globalEmotes: [{ id: '1', token: 'Ready' }],
+            sortedChannelEmotes: [],
+          },
+        },
+      });
+    }
+  };
+
+  try {
+    const first = new AbortController();
+    const cancelled = rejectionOf(loadTwitchEmoteSets(root, opener, first.signal));
+    first.abort();
+    const reopened = loadTwitchEmoteSets(root, opener, new AbortController().signal);
+    await waitFor(() => opens === 2, 'Reopening should not wait for the cancelled catalog timeout');
+    const [failure, sets] = await Promise.all([cancelled, reopened]);
+    expect(
+      failure?.reason === first.signal.reason,
+      'The cancelled read should reject with its reason',
+    );
+    expect(
+      sets.global[0]?.code === 'Ready',
+      'Read the new catalog after the previous picker closes',
+    );
+    expect(!picker.isConnected, 'Close the native picker after reading the catalog');
+    expect(
+      !root.classList.contains('tcl-reading-twitch-emotes'),
+      'Restore native picker visibility',
+    );
+  } finally {
+    root.remove();
+  }
+}
+
 const result = document.querySelector<HTMLOutputElement>('#result');
 expect(result, 'Missing result element');
 void runFixture(result, async () => {
   await exerciseCatalog();
   await exerciseAvatar();
+  await exercisePickerReopen();
 });

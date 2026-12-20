@@ -1,12 +1,6 @@
 import { readPreview } from '@/features/link-previews/model/preview-loader';
 import { allowedPreviewTask } from '@/features/link-previews/model/preview-policy';
-import { rejectionOf, runFixture } from './browser-fixture';
-
-function expect(condition: unknown, message: string): asserts condition {
-  if (!condition) {
-    throw new Error(message);
-  }
-}
+import { expect, rejectionOf, runFixture } from './browser-fixture';
 
 function checkPolicy(): void {
   const link = {

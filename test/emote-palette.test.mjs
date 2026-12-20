@@ -828,6 +828,12 @@ testInBrowser(
   { pathname: '/control-search' },
 );
 testInBrowser(
+  'chat rows are scanned once per mount, channel switch or root replacement',
+  'chat-mutations.fixture.ts',
+  (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
+  { pathname: '/first' },
+);
+testInBrowser(
   'combined settings refresh the draft once with the updated provider status',
   'chat-mutations.fixture.ts',
   (launch) => withChromeInput(launch, checkRenderedFixtureOutput),

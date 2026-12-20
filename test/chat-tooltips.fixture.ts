@@ -5,15 +5,9 @@ import { defaults } from '@/entities/settings';
 import { applyAppearance } from '@/features/chat-appearance';
 import { createLocaleStore } from '@/shared/i18n';
 import { ChatRows } from '@/widgets/chat-messages';
-import { runFixture } from './browser-fixture';
+import { expect, runFixture } from './browser-fixture';
 
 type Dimensions = Pick<Emote, 'width' | 'height'>;
-
-function expect(condition: unknown, message: string): asserts condition {
-  if (!condition) {
-    throw new Error(message);
-  }
-}
 
 function makeEmote(code: string, provider: EmoteProvider, { width, height }: Dimensions): Emote {
   let id = '54fa8f1401e468494b85b537';
