@@ -3,7 +3,7 @@ import type { EmoteSet } from '@/entities/emote';
 import { defaults } from '@/entities/settings';
 import { EmoteCatalogLoader } from '@/pages/twitch-chat/model/emote-catalog-loader';
 import { CHANNEL_REQUEST, CHANNEL_RESPONSE, chatRoute } from '@/shared/lib/twitch';
-import { rejectionOf, runFixture } from './browser-fixture';
+import { expect, rejectionOf, runFixture } from './browser-fixture';
 
 const channelId = '89057996';
 const userId = '01H215QB2G0000RZ6N0QXF6Z2H';
@@ -87,12 +87,6 @@ function refreshSevenTV(refreshAfter: number): Promise<{ ok: boolean; value?: Em
     channelId,
     refreshAfter,
   });
-}
-
-function expect(condition: unknown, message: string): asserts condition {
-  if (!condition) {
-    throw new Error(message);
-  }
 }
 
 async function waitFor<Value>(read: () => Value | undefined, message: string): Promise<Value> {

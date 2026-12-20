@@ -6,6 +6,7 @@ const CLOSE_PICKER =
 const READING_CLASS = 'tcl-reading-twitch-emotes';
 const LOAD_TIMEOUT_MS = 2000;
 const CHECK_INTERVAL_MS = 50;
+const PICKER_TRANSITION_MS = 250;
 const pendingReads = new WeakMap<HTMLElement, Promise<TwitchEmoteSets>>();
 
 function delay(ms: number): Promise<void> {
@@ -38,7 +39,7 @@ export async function loadTwitchEmoteSets(
     }
   }
 
-  const request = readFromChat(root, opener);
+  const request = readFromChat(root, opener, signal);
   pendingReads.set(root, request);
   try {
     return await request;
@@ -50,6 +51,7 @@ export async function loadTwitchEmoteSets(
 async function readFromChat(
   root: HTMLElement,
   opener: HTMLButtonElement,
+  signal: AbortSignal,
 ): Promise<TwitchEmoteSets> {
   if (!opener.isConnected || visibleTwitchPicker(root)) {
     throw new Error('Twitch picker unavailable');
@@ -70,10 +72,18 @@ async function readFromChat(
   try {
     opener.click();
     const deadline = performance.now() + LOAD_TIMEOUT_MS;
+    let mountDeadline: number | undefined;
     while (root.isConnected && opener.isConnected && performance.now() < deadline) {
       picker ??= [...root.querySelectorAll(TWITCH_PICKER)].find(
         (element) => element.getClientRects().length,
       );
+      if (signal.aborted) {
+        // Twitch may still be mounting the dialog. Give finally a chance to close it.
+        mountDeadline ??= performance.now() + PICKER_TRANSITION_MS;
+        if (picker || performance.now() >= mountDeadline) {
+          break;
+        }
+      }
       if (picker) {
         if (!root.contains(picker)) {
           break;
@@ -85,6 +95,7 @@ async function readFromChat(
       }
       await delay(CHECK_INTERVAL_MS);
     }
+    signal.throwIfAborted();
     throw new Error('Twitch emote catalog unavailable');
   } finally {
     await finishPickerRead(root, opener, picker);
@@ -104,7 +115,7 @@ async function finishPickerRead(
     const close = picker.querySelector<HTMLButtonElement>(CLOSE_PICKER) ?? opener;
     close.click();
     // Let React commit the dismissal before making the native dialog visible again.
-    const deadline = performance.now() + 250;
+    const deadline = performance.now() + PICKER_TRANSITION_MS;
     while (picker.getClientRects().length && performance.now() < deadline) {
       await delay(16);
     }

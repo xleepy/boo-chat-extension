@@ -1,5 +1,6 @@
+import { ROW } from '@/shared/lib/twitch';
 import chatStyles from '../extension/chat.css';
-import { runFixture } from './browser-fixture';
+import { expect, runFixture } from './browser-fixture';
 
 type StorageListener = (changes: Record<string, chrome.storage.StorageChange>) => void;
 const storageListeners = new Set<StorageListener>();
@@ -13,12 +14,6 @@ function changeSetting(key: string, value: boolean | string): void {
 const gif = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 const regularEmote =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAANSURBVBhXY2Bg+P8fAAMCAf/Jsq3uAAAAAElFTkSuQmCC';
-
-function expect(condition: unknown, message: string): asserts condition {
-  if (!condition) {
-    throw new Error(message);
-  }
-}
 
 function nextFrame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));
@@ -207,6 +202,53 @@ async function exerciseControlSearches(root: HTMLElement): Promise<void> {
     );
   } finally {
     Element.prototype.querySelector = original;
+  }
+}
+
+async function exerciseChatMount(root: HTMLElement): Promise<void> {
+  const message = 'https://example.com/row';
+  const { row } = appendRow(root, message);
+  const replacement = document.createElement('main');
+  replacement.className = root.className;
+  const next = appendRow(replacement, message);
+
+  let scans = 0;
+  // Only count full row searches on the two fixture roots, not reads inside individual rows.
+  root.querySelectorAll = new Proxy(root.querySelectorAll, {
+    apply(target, element: Element, args: [string]) {
+      if (args[0] === ROW) {
+        scans++;
+      }
+      return Reflect.apply(target, element, args);
+    },
+  });
+  replacement.querySelectorAll = root.querySelectorAll;
+
+  function expectOneScan(step: string): void {
+    expect(scans === 1, `Expected one chat scan on ${step}, got ${scans}`);
+  }
+
+  try {
+    await startChat();
+    await waitFor(() => row.querySelector('.tcl-chat-link'), 'Render the initial chat');
+    expectOneScan('initial mount');
+
+    changeSetting('hideRules', '[second] !' + message);
+    await nextFrame();
+    scans = 0;
+    history.pushState(null, '', '/second');
+    await waitFor(() => row.classList.contains('tcl-row-hidden'), 'Apply the new channel filter');
+    expectOneScan('channel switch');
+
+    scans = 0;
+    root.replaceWith(replacement);
+    await waitFor(
+      () => next.row.classList.contains('tcl-row-hidden'),
+      'Apply the same filter to the replacement chat',
+    );
+    expectOneScan('root replacement');
+  } finally {
+    replacement.remove();
   }
 }
 
@@ -487,6 +529,8 @@ function runScenario(root: HTMLElement): Promise<void> {
       return exerciseEditorChanges(root);
     case '/control-search':
       return exerciseControlSearches(root);
+    case '/first':
+      return exerciseChatMount(root);
     case '/combined-settings':
       return exerciseCombinedSettings(root);
     case '/emote-srcset-focus':

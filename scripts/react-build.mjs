@@ -3,6 +3,9 @@ import { dirname, sep } from 'node:path';
 import { transformAsync } from '@babel/core';
 import reactCompiler from 'babel-plugin-react-compiler';
 
+const manifestText = await readFile(new URL('../extension/manifest.json', import.meta.url), 'utf8');
+const manifest = JSON.parse(manifestText);
+
 const compiler = {
   name: 'react-compiler',
   setup(build) {
@@ -33,7 +36,7 @@ const compiler = {
 export const reactBuildOptions = {
   bundle: true,
   format: 'iife',
-  target: 'chrome148',
+  target: `chrome${manifest.minimum_chrome_version}`,
   jsx: 'automatic',
   define: { 'process.env.NODE_ENV': '"production"' },
   loader: { '.css': 'text' },

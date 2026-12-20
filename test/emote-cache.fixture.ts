@@ -1,11 +1,5 @@
 import { loadEmotes, requestEmoteSet } from '@/entities/emote';
-import { rejectionOf, runFixture } from './browser-fixture';
-
-function expect(condition: unknown, message: string): asserts condition {
-  if (!condition) {
-    throw new Error(message);
-  }
-}
+import { expect, rejectionOf, runFixture } from './browser-fixture';
 
 async function checkChannelRefresh(timing: 'pending' | 'cached'): Promise<void> {
   let now = Date.now();

@@ -3,13 +3,7 @@ import { createLocaleStore } from '@/shared/i18n';
 import english from '@/shared/i18n/locales/en.json';
 import ukrainian from '@/shared/i18n/locales/uk.json';
 import { ChatRows } from '@/widgets/chat-messages';
-import { runFixture } from './browser-fixture';
-
-function expect(condition: unknown, message: string): asserts condition {
-  if (!condition) {
-    throw new Error(message);
-  }
-}
+import { expect, runFixture } from './browser-fixture';
 
 function chatRow(message: string) {
   const row = document.createElement('div');

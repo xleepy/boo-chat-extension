@@ -25,7 +25,7 @@ import {
   MessageChanges,
   MessageRenderer,
 } from '../src/widgets/chat-messages/model/message-content';
-import { rejectionOf, runFixture } from './browser-fixture';
+import { expect, rejectionOf, runFixture } from './browser-fixture';
 
 // Two-frame, 4×4 APNG and GIF samples.
 const samples = {
@@ -47,12 +47,6 @@ function canvasImage(type: string, width = 4, height = 4): Uint8Array<ArrayBuffe
   const [metadata, data] = canvas.toDataURL(type).split(',', 2);
   expect(metadata === 'data:' + type + ';base64', 'Canvas could not create ' + type);
   return readBytes(data);
-}
-
-function expect(condition: unknown, message: string): asserts condition {
-  if (!condition) {
-    throw new Error(message);
-  }
 }
 
 async function checkPreviewDownloads(jpeg: Uint8Array<ArrayBuffer>): Promise<void> {
