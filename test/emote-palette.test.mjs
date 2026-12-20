@@ -757,7 +757,7 @@ testInBrowser(
   'emote-palette.fixture.ts',
 );
 testInBrowser(
-  'channel emotes and avatars recover while a Twitch navigation is settling',
+  'channel emotes and avatars recover on navigation and Twitch picker reads cancel on close',
   'channel-transition.fixture.ts',
 );
 testInBrowser(

@@ -201,7 +201,7 @@ async function exerciseAvatar(): Promise<void> {
   }
 }
 
-async function exercisePickerReopen(): Promise<void> {
+async function exercisePickerCancellation(): Promise<void> {
   installTwitchEmoteReader();
   const root = document.body.appendChild(document.createElement('div'));
   const opener = root.appendChild(document.createElement('button'));
@@ -212,11 +212,18 @@ async function exercisePickerReopen(): Promise<void> {
   close.onclick = () => {
     window.setTimeout(() => picker.remove(), 16);
   };
+  async function cancelRead(): Promise<void> {
+    const menu = new AbortController();
+    const read = loadTwitchEmoteSets(root, opener, menu.signal);
+    menu.abort();
+    const failure = await rejectionOf(read);
+    expect(failure?.reason === menu.signal.reason, 'Reject the cancelled read with its reason');
+  }
+
   let opens = 0;
   opener.onclick = () => {
     opens++;
-    // Twitch can mount the native picker after the menu has already closed.
-    queueMicrotask(() => root.append(picker));
+    root.append(picker);
     if (opens === 2) {
       Object.assign(picker, {
         __reactFiber$fixture: {
@@ -232,16 +239,10 @@ async function exercisePickerReopen(): Promise<void> {
   };
 
   try {
-    const first = new AbortController();
-    const cancelled = rejectionOf(loadTwitchEmoteSets(root, opener, first.signal));
-    first.abort();
+    const cancelled = cancelRead();
     const reopened = loadTwitchEmoteSets(root, opener, new AbortController().signal);
     await waitFor(() => opens === 2, 'Reopening should not wait for the cancelled catalog timeout');
-    const [failure, sets] = await Promise.all([cancelled, reopened]);
-    expect(
-      failure?.reason === first.signal.reason,
-      'The cancelled read should reject with its reason',
-    );
+    const [, sets] = await Promise.all([cancelled, reopened]);
     expect(
       sets.global[0]?.code === 'Ready',
       'Read the new catalog after the previous picker closes',
@@ -251,6 +252,25 @@ async function exercisePickerReopen(): Promise<void> {
       !root.classList.contains('tcl-reading-twitch-emotes'),
       'Restore native picker visibility',
     );
+
+    // Twitch can mount the dialog after the first poll, even if Boo has already closed.
+    const mounted = Promise.withResolvers<void>();
+    opener.onclick = () => {
+      window.setTimeout(() => {
+        root.append(picker);
+        mounted.resolve();
+      }, 100);
+    };
+    await Promise.all([cancelRead(), mounted.promise]);
+    expect(!picker.isConnected, 'Close a late Twitch dialog even if Boo is never reopened');
+
+    opener.onclick = null;
+    const missingRead = cancelRead();
+    await waitFor(
+      () => !root.classList.contains('tcl-reading-twitch-emotes'),
+      'A missing dialog should not hold the next read until the catalog timeout',
+    );
+    await missingRead;
   } finally {
     root.remove();
   }
@@ -261,5 +281,5 @@ expect(result, 'Missing result element');
 void runFixture(result, async () => {
   await exerciseCatalog();
   await exerciseAvatar();
-  await exercisePickerReopen();
+  await exercisePickerCancellation();
 });
