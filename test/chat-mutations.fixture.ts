@@ -134,16 +134,22 @@ async function exerciseControlFocus(root: HTMLElement): Promise<void> {
   changeSetting('copyMessages', false);
 }
 
+function bonusButton(onClaim: () => void): HTMLButtonElement {
+  const button = document.createElement('button');
+  button.setAttribute('aria-label', 'Claim Bonus');
+  button.addEventListener('click', onClaim);
+  return button;
+}
+
 async function exerciseBonusDiscovery(root: HTMLElement): Promise<void> {
   const { row, body } = appendRow(root, 'Message');
   const summary = document.createElement('div');
   summary.dataset.testSelector = 'community-points-summary';
-  const button = summary.appendChild(document.createElement('button'));
-  button.setAttribute('aria-label', 'Claim Bonus');
   let claimed = false;
-  button.addEventListener('click', () => {
+  const onClaim = () => {
     claimed = true;
-  });
+  };
+  const button = summary.appendChild(bonusButton(onClaim));
   body.append(summary);
   await nextFrame();
   expect(!claimed, 'Ignore a bonus button inside a chat message');
@@ -162,12 +168,7 @@ async function exerciseBonusDiscovery(root: HTMLElement): Promise<void> {
   await nextFrame();
   expect(claimed, 'Discover the replacement summary when both arrive in one batch');
   claimed = false;
-  const later = document.createElement('button');
-  later.setAttribute('aria-label', 'Claim Bonus');
-  later.addEventListener('click', () => {
-    claimed = true;
-  });
-  button.replaceWith(later);
+  button.replaceWith(bonusButton(onClaim));
   await nextFrame();
   expect(claimed, 'Keep observing the replacement summary for later bonuses');
   const nextSummary = root.appendChild(summary.cloneNode(false));
@@ -175,15 +176,22 @@ async function exerciseBonusDiscovery(root: HTMLElement): Promise<void> {
   toolbar.remove();
   await nextFrame();
   let claims = 0;
-  const bonus = document.createElement('button');
-  bonus.setAttribute('aria-label', 'Claim Bonus');
-  bonus.addEventListener('click', () => {
+  const countClaim = () => {
     claims++;
-  });
-  nextSummary.appendChild(bonus);
+  };
+  nextSummary.appendChild(bonusButton(countClaim));
   await nextFrame();
   expect(claims === 1, 'Find a panel mounted one frame before the previous panel disappears');
-  nextSummary.remove();
+  root.append(toolbar);
+  await nextFrame();
+  body.append(nextSummary);
+  nextSummary.appendChild(bonusButton(countClaim));
+  claimed = false;
+  summary.append(bonusButton(onClaim));
+  await nextFrame();
+  expect(claims === 1, 'Stop claiming from a panel moved into a message');
+  expect(claimed, 'Observe the replacement toolbar after a move');
+  toolbar.remove();
   row.remove();
 }
 
@@ -312,10 +320,21 @@ async function exerciseDeletedMessages(root: HTMLElement): Promise<void> {
   await waitFor(() => original.row.classList.contains('tcl-row-deleted'), 'Process a retained row');
   expect(!restored(), 'The old channel still owns a retained message');
 
+  original.body.replaceChildren('Text before navigation');
+  await waitFor(copy, 'Render the retained line again');
+  history.pushState(null, '', '/second');
+  await waitFor(copy, 'Read the retained line on its original channel');
+  original.body.replaceChildren(notice);
+  await waitFor(() => original.row.classList.contains('tcl-row-deleted'), 'Delete after returning');
+  expect(restored()?.textContent === 'Text before navigation', 'Restore on the original channel');
+
   props.message = { id: 'fourth' };
   delete original.row.dataset.aUser;
   original.body.replaceChildren('Unknown author');
-  await waitFor(copy, 'Render an anonymous row');
+  await waitFor(
+    () => !original.row.classList.contains('tcl-row-deleted'),
+    'Render an anonymous row',
+  );
   original.body.replaceChildren(notice);
   await waitFor(
     () => original.row.classList.contains('tcl-row-deleted'),

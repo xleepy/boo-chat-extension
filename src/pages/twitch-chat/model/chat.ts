@@ -118,7 +118,7 @@ class Chat {
     this.chatObserver.disconnect();
     this.root = next;
     this.route = route;
-    this.rows.mount(this.root);
+    this.rows.mount(this.root, route.key);
     this.composer.mount(this.root);
     this.points.mount(this.root, this.settings.autoClaimBonus);
     if (this.root) {

@@ -23,7 +23,7 @@ export class ChannelPointCollector {
     }
     if (this.summary) {
       // The replacement can arrive before Twitch removes the old summary.
-      if (!this.root.contains(this.summary)) {
+      if (!this.isCurrent(this.summary)) {
         this.observe(this.root.querySelector<HTMLElement>(POINTS_SUMMARY) ?? undefined);
       }
       return;
@@ -38,6 +38,10 @@ export class ChannelPointCollector {
         return;
       }
     }
+  }
+
+  private isCurrent(summary: HTMLElement): boolean {
+    return Boolean(this.root?.contains(summary) && summary.matches(POINTS_SUMMARY));
   }
 
   private observe(summary: HTMLElement | undefined): void {
@@ -60,7 +64,7 @@ export class ChannelPointCollector {
   }
 
   private claim(): void {
-    if (!this.summary?.isConnected || !this.root?.contains(this.summary)) {
+    if (!this.summary?.isConnected || !this.isCurrent(this.summary)) {
       return;
     }
 

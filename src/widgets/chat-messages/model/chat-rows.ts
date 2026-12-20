@@ -84,12 +84,13 @@ function restoreDeletedMessage(notice: HTMLElement, message: string, changes: Me
 
 export class ChatRows {
   private root?: HTMLElement;
+  private routeKey = '';
   private copyActions?: CopyActions;
   private tooltips?: ChatTooltips;
   // Update these private maps per row to avoid copying the whole chat on every DOM change.
   // Releasing a row disposes its controls and drops any queued render.
   private readonly rowStates = new Map<HTMLElement, RowState>();
-  private readonly previousChannelIds = new WeakMap<HTMLElement, string>();
+  private readonly retainedMessages = new WeakMap<HTMLElement, { id: string; routeKey: string }>();
   private readonly queue = new Map<HTMLElement, 'message' | 'controls'>();
   private previewSites: PreviewSites = {
     image: new Set(),
@@ -109,21 +110,22 @@ export class ChatRows {
     private readonly context: () => RowRenderContext,
   ) {}
 
-  mount(root: HTMLElement | undefined): void {
+  mount(root: HTMLElement | undefined, routeKey = ''): void {
     cancelAnimationFrame(this.frame);
     this.frame = 0;
     this.fullScanPending = false;
     for (const [row, state] of this.rowStates) {
       // On navigation Twitch can leave the old text in place through the next scan.
-      // Keep just its ID so that scan cannot adopt the message into the new channel.
-      if (root === this.root && state.snapshot) {
-        this.previousChannelIds.set(row, state.snapshot.id);
+      // Remember the owner without carrying the text over to another channel.
+      if (state.snapshot) {
+        this.retainedMessages.set(row, { id: state.snapshot.id, routeKey: this.routeKey });
       }
       this.releaseRow(row);
     }
     this.tooltips?.dispose();
     this.queue.clear();
     this.root = root;
+    this.routeKey = routeKey;
     if (!root) {
       this.copyActions = undefined;
       this.tooltips = undefined;
@@ -362,7 +364,11 @@ export class ChatRows {
       return;
     }
     const id = getTwitchMessageId(row);
-    if (!id || id === this.previousChannelIds.get(row)) {
+    if (!id) {
+      return;
+    }
+    const retained = this.retainedMessages.get(row);
+    if (retained?.id === id && retained.routeKey !== this.routeKey) {
       return;
     }
     if (!notice && message.text) {
