@@ -1,8 +1,11 @@
+import chatStyles from '../extension/chat.css';
 import { createLocaleStore } from '@/shared/i18n';
+import { installTwitchChatPause } from '@/shared/lib/twitch';
+import { chatPauseControl } from '../src/widgets/settings-panel/model/chat-pause';
 import { runFixture } from './browser-fixture';
 
-async function waitFor(check: () => boolean, message: string): Promise<void> {
-  const deadline = performance.now() + 600;
+async function waitFor(check: () => boolean, message: string, timeout = 600): Promise<void> {
+  const deadline = performance.now() + timeout;
   while (!check()) {
     if (performance.now() >= deadline) {
       throw new Error(message);
@@ -27,6 +30,56 @@ function openDialogAndGetShadow(openDialog: () => void): ShadowRoot {
     throw new Error('Expected the settings dialog to use a closed shadow root');
   }
   return shadow;
+}
+
+async function exerciseChatPause(
+  openDialog: () => void,
+  changes: readonly string[],
+  props: { chatPauseSetting: string },
+): Promise<void> {
+  const shadow = openDialogAndGetShadow(openDialog);
+  const dialog = shadow.querySelector('dialog');
+  if (!dialog?.open) {
+    throw new Error('Expected the settings dialog to open');
+  }
+  try {
+    dialog.querySelector<HTMLButtonElement>('#tab-chat')?.click();
+    const pauseField = () =>
+      dialog.querySelector<HTMLSelectElement>('#chat select[name="chatPauseSetting"]');
+    await waitFor(() => pauseField()?.disabled === false, 'Expected the chat pause selector');
+    const field = pauseField()!;
+    const modes = Array.from(field.options, (option) => option.value);
+    if (modes.join(' ') !== 'SCROLL_ONLY MOUSEOVER ALTKEY MOUSEOVER_ALTKEY') {
+      throw new Error('Expected all four Twitch pause modes');
+    }
+    if (field.value !== 'MOUSEOVER') {
+      throw new Error('Expected the current Twitch mode on open');
+    }
+    field.value = 'SCROLL_ONLY';
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+    field.value = 'MOUSEOVER';
+    if (changes.length) {
+      throw new Error('Opening settings or dispatching a synthetic change wrote to Twitch');
+    }
+
+    field.focus();
+    result.dataset.pause = 'ready';
+    await waitFor(() => changes.length > 0, 'Expected ArrowDown to update Twitch');
+    if (changes.join(' ') !== 'ALTKEY') {
+      throw new Error('Expected a single change to Hold Alt Key');
+    }
+    props.chatPauseSetting = 'MOUSEOVER';
+    await waitFor(() => field.value === 'MOUSEOVER', 'Follow a rollback by Twitch', 1800);
+    props.chatPauseSetting = 'UNKNOWN';
+    dialog.querySelector<HTMLButtonElement>('#tab-filters')?.click();
+    dialog.querySelector<HTMLButtonElement>('#tab-chat')?.click();
+    if (pauseField() || changes.join(' ') !== 'ALTKEY') {
+      throw new Error('An unknown Twitch mode should leave the choice to the native menu');
+    }
+  } finally {
+    dialog.close();
+    await waitFor(() => !dialog.isConnected, 'Expected the pause dialog to unmount');
+  }
 }
 
 async function exerciseDialogDismissal(
@@ -134,14 +187,29 @@ async function exerciseChatSettings(): Promise<void> {
   const { installChatSettingsEntry } = await import('@/widgets/settings-panel');
   const { openSettingsDialog } = await import('../src/widgets/settings-panel/lib/settings-dialog');
   const locale = createLocaleStore('en');
+  document.head.appendChild(document.createElement('style')).textContent = chatStyles;
+  installTwitchChatPause();
   installChatSettingsEntry(locale);
 
+  const room = document.createElement('div');
+  room.className = 'chat-room';
+  const messages = document.createElement('div');
+  messages.className = 'chat-scrollable-area__message-container';
+  const props = { chatPauseSetting: 'MOUSEOVER' };
+  Object.assign(messages, {
+    __reactFiber$test: { return: { stateNode: { props } } },
+  });
   const opener = document.createElement('button');
   opener.dataset.aTarget = 'chat-settings';
+  room.append(messages, opener);
   const popup = document.createElement('div');
   popup.dataset.aTarget = 'chat-settings-balloon';
   const content = document.createElement('div');
   content.className = 'chat-settings__content';
+  const pauseRow = content.appendChild(document.createElement('div'));
+  const nativePause = pauseRow.appendChild(document.createElement('button'));
+  nativePause.dataset.aTarget = 'chat-pause-menu';
+  nativePause.textContent = 'Pause Chat';
   popup.append(content);
   const backgroundButton = document.createElement('button');
   backgroundButton.id = 'settings-background-button';
@@ -160,15 +228,25 @@ async function exerciseChatSettings(): Promise<void> {
       result.dataset.backgroundClicks = String(backgroundClicks);
     }
   });
-  document.body.append(opener, popup, backgroundButton);
+  document.body.append(room, popup, backgroundButton);
 
   try {
     const hasButton = () => content.querySelector('.tcl-chat-options') !== null;
     opener.click();
     await waitFor(hasButton, 'Expected the Boo settings button on first open');
+    if (!nativePause.checkVisibility()) {
+      throw new Error('Keep the Twitch menu item when the pause setter is missing');
+    }
 
     popup.remove();
     await waitFor(() => !hasButton(), 'Expected the button to unmount after closing the menu');
+    const changes: string[] = [];
+    Object.assign(props, {
+      setChatPauseSetting(mode: string) {
+        changes.push(mode);
+        props.chatPauseSetting = mode;
+      },
+    });
     document.body.append(popup);
     opener.click();
     await waitFor(hasButton, 'Expected the Boo settings button when Twitch reuses the same menu');
@@ -179,6 +257,16 @@ async function exerciseChatSettings(): Promise<void> {
     if (!booButton) {
       throw new Error('Expected the Boo settings button');
     }
+    await waitFor(() => !nativePause.checkVisibility(), 'Expected the Twitch item to be hidden');
+    const pause = chatPauseControl(opener, booButton.parentElement!);
+    const openDialog = () => openSettingsDialog(opener, locale, pause);
+    await exerciseChatPause(openDialog, changes, props);
+    if (!nativePause.checkVisibility()) {
+      throw new Error('Restore the original menu item if the Twitch mode is no longer supported');
+    }
+    if (Object.hasOwn(saved, 'chatPauseSetting')) {
+      throw new Error('The Twitch mode must stay out of Boo storage');
+    }
     for (const dismiss of ['escape', 'backdrop', 'right-click-then-escape', 'touch'] as const) {
       // Chrome restores focus to the element that was focused before showModal().
       booButton.focus();
@@ -187,13 +275,13 @@ async function exerciseChatSettings(): Promise<void> {
           'Expected the Boo settings button to receive focus before opening the dialog',
         );
       }
-      await exerciseDialogDismissal(opener, () => openSettingsDialog(opener, locale), dismiss);
+      await exerciseDialogDismissal(opener, openDialog, dismiss);
       if (saved.highlightRules !== dismiss) {
         throw new Error('Expected the last filter edit to be saved on ' + dismiss);
       }
     }
   } finally {
-    opener.remove();
+    room.remove();
     popup.remove();
   }
 }

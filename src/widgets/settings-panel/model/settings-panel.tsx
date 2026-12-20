@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { SettingsForm } from '../ui/settings-form';
 import type { SettingsNotice, SettingsTab } from './form';
 import { createSettingsPanelStore } from './settings-panel-store';
+import { watchChatPause } from './chat-pause';
+import type { ChatPauseControl } from './chat-pause';
 import { changePreviewSite, previewSite, watchPreviewSites } from '@/entities/preview-site';
 import type { PreviewSiteChange, PreviewSites } from '@/entities/preview-site';
 import { defaults, normalizeSettings, saveSettings, watchSettings } from '@/entities/settings';
@@ -20,6 +22,7 @@ interface PendingWrite {
 }
 
 interface PanelOptions {
+  pause?: ChatPauseControl;
   locale?: LocaleStore;
   signal?: AbortSignal;
   dismiss?: () => void;
@@ -66,6 +69,7 @@ export function mountSettingsPanel(
   container: HTMLElement,
   {
     locale: chatLocale,
+    pause,
     signal,
     dismiss,
     languageRoot = container,
@@ -78,6 +82,9 @@ export function mountSettingsPanel(
 
   const root = createRoot(container);
   const store = createSettingsPanelStore(signal);
+  if (pause && signal) {
+    watchChatPause(pause, store, signal);
+  }
   const locale = chatLocale ?? createLocaleStore(defaults.language);
   let unsubscribeLanguage: (() => void) | undefined;
   if (!chatLocale) {
@@ -124,7 +131,7 @@ export function mountSettingsPanel(
 
   async function onChange(event: Event): Promise<void> {
     const { settings, unconfirmed } = store.getState();
-    if (!event.isTrusted || !settings || signal?.aborted) {
+    if (!event.isTrusted || signal?.aborted) {
       return;
     }
     const control = event.target;
@@ -135,7 +142,12 @@ export function mountSettingsPanel(
     )) {
       return;
     }
-    if (!Object.hasOwn(defaults, control.name)) {
+    if (control instanceof HTMLSelectElement && control.name === 'chatPauseSetting' && pause) {
+      const chatPause = pause.change(control.value);
+      store.setState({ chatPause });
+      return;
+    }
+    if (!settings || !Object.hasOwn(defaults, control.name)) {
       return;
     }
 

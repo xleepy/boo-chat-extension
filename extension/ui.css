@@ -39,6 +39,17 @@ h1 { font-size: 19px; letter-spacing: -0.025em; margin: 0; }
   border-radius: 5px;
   padding: 4px 6px;
 }
+@media (forced-colors: none) {
+  /* Chrome positions the native arrow inside the border, independently of padding. */
+  .boo-field select:not([multiple], [size]) {
+    border-color: transparent;
+    border-inline-end-width: 8px;
+  }
+  .boo-field select:not([multiple], [size], :focus-visible) {
+    outline: 1px solid var(--line);
+    outline-offset: -1px;
+  }
+}
 .boo-field input[type="number"] { width: 64px; }
 .boo-field input[type="color"] { width: 30px; height: 25px; padding: 2px; border: 1px solid var(--line); }
 .boo-field input[type="checkbox"] {

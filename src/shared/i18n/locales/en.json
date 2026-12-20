@@ -216,6 +216,24 @@
   "settingsMessages": {
     "message": "Messages"
   },
+  "settingsChatPause": {
+    "message": "Pause Chat"
+  },
+  "settingsPauseScroll": {
+    "message": "Scroll Only"
+  },
+  "settingsPauseHover": {
+    "message": "Mouseover"
+  },
+  "settingsPauseAlt": {
+    "message": "Hold Alt Key"
+  },
+  "settingsPauseHoverAlt": {
+    "message": "Mouseover or Hold Alt Key"
+  },
+  "settingsPauseHint": {
+    "message": "To change how chat pauses, open Boo settings in Twitch chat."
+  },
   "settingsReplies": {
     "message": "Replies"
   },

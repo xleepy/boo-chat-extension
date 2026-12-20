@@ -1,6 +1,7 @@
 import { use } from 'react';
 import { defaults } from '@/entities/settings';
 import type { Settings } from '@/entities/settings';
+import type { ChatPauseFieldValue } from '../model/chat-pause';
 import type { SettingsTab } from '../model/form';
 import { ChatFields } from './chat-fields';
 import { EmoteFields } from './emote-fields';
@@ -20,12 +21,16 @@ export function SettingsTabFields({
   tab,
   initialSettings,
   settings,
+  chatPause,
 }: {
   tab: Exclude<SettingsTab, 'about'>;
   initialSettings: Promise<Settings | undefined>;
   settings?: Settings;
+  chatPause: ChatPauseFieldValue;
 }) {
   const saved = use(initialSettings);
   const Fields = tabFields[tab];
-  return <Fields settings={settings ?? saved ?? defaults} disabled={!saved} />;
+  return (
+    <Fields settings={settings ?? saved ?? defaults} disabled={!saved} chatPause={chatPause} />
+  );
 }

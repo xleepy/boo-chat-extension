@@ -16,6 +16,8 @@ export {
   getChatChannel,
 } from './twitch-dom';
 export type { ChatChannel, ChatRoute } from './twitch-dom';
+export { changeChatPause, installTwitchChatPause, readChatPause } from './chat-pause';
+export type { ChatPauseMode } from './chat-pause';
 export { installTwitchEmoteReader, twitchEmoteSections } from './twitch-emote-data';
 export type { TwitchEmoteSection, TwitchEmoteSets } from './twitch-emote-data';
 export { loadChannelAvatar } from './channel-avatar';

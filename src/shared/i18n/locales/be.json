@@ -213,6 +213,24 @@
   "settingsMessages": {
     "message": "Паведамленні"
   },
+  "settingsChatPause": {
+    "message": "Прыпыненне чата"
+  },
+  "settingsPauseScroll": {
+    "message": "Толькі пракрутка"
+  },
+  "settingsPauseHover": {
+    "message": "Пры навядзенні курсора"
+  },
+  "settingsPauseAlt": {
+    "message": "Пры ўтрыманні Alt"
+  },
+  "settingsPauseHoverAlt": {
+    "message": "Пры навядзенні або ўтрыманні Alt"
+  },
+  "settingsPauseHint": {
+    "message": "Каб змяніць рэжым прыпынення чата, адкрый налады Boo ў чаце Twitch."
+  },
   "settingsReplies": {
     "message": "Адказы"
   },
