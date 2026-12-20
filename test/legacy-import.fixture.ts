@@ -129,6 +129,8 @@ function checkSettingsValidation(): void {
   expect(twitch.fontSize === 0 && twitch.chatWidth === 0, 'Keep Twitch sizing at zero');
   const invalid = normalizeSettings({
     copyMessages: 1,
+    emoteScale: '1',
+    chatWidth: false,
     emoteMargin: NaN,
     fontSize: Infinity,
     imageWidth: 801,

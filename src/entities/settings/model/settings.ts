@@ -70,60 +70,65 @@ const choices: Partial<Record<SettingKey, readonly string[]>> = {
   deletedMode: ['twitch', 'show', 'highlight', 'hide'],
 };
 
-function isValidNumber(key: SettingKey, value: number): boolean {
+function normalizeNumberSetting(key: SettingKey, input: number): number | undefined {
   const limits: Partial<Record<SettingKey, [number, number]>> = ranges;
   const range = limits[key];
   if (!range) {
-    return false;
+    return;
   }
   const [min, max] = range;
-  return value >= min && value <= max;
+  const inRange = input >= min && input <= max;
+  if (!inRange) {
+    return;
+  }
+
+  // Zero uses Twitch's own size. Keep older saved values at their rendered size.
+  if (input === 0) {
+    return 0;
+  }
+  switch (key) {
+    case 'fontSize':
+      return Math.max(8, input);
+    case 'chatWidth':
+      return Math.max(220, input);
+    default:
+      return input;
+  }
 }
 
-function isValidString(key: SettingKey, input: string): boolean {
+function normalizeStringSetting(key: SettingKey, input: string): string | undefined {
   const allowed = choices[key];
   if (allowed) {
-    return allowed.includes(input);
+    return allowed.includes(input) ? input : undefined;
   }
-  if (key === 'stripeColor' && input === '') {
-    return true;
+  switch (key) {
+    case 'stripeColor':
+    case 'highlightColor':
+      if (key === 'stripeColor' && input === '') {
+        return '';
+      }
+      return /^#[\da-f]{6}$/i.test(input) ? input : undefined;
+    case 'fontFamily': {
+      const valid = input.length <= 80 && /^[\p{L}\p{N} ._-]*$/u.test(input);
+      return valid ? input.trim() : undefined;
+    }
+    default:
+      return input.length <= 12000 ? input : undefined;
   }
-  if (key === 'highlightColor' || key === 'stripeColor') {
-    return /^#[\da-f]{6}$/i.test(input);
-  }
-  if (key === 'fontFamily') {
-    return input.length <= 80 && /^[\p{L}\p{N} ._-]*$/u.test(input);
-  }
-  return input.length <= 12000;
 }
 
 function normalizeSetting(key: SettingKey, input: unknown): Settings[SettingKey] | undefined {
   if (typeof input !== typeof defaults[key]) {
     return;
   }
-  if (typeof input === 'boolean') {
-    return input;
+  switch (typeof input) {
+    case 'boolean':
+      return input;
+    case 'number':
+      return normalizeNumberSetting(key, input);
+    case 'string':
+      return normalizeStringSetting(key, input);
   }
-  if (typeof input === 'number' && isValidNumber(key, input)) {
-    // Zero uses Twitch's own size. Keep older saved values at their rendered size.
-    if (input === 0) {
-      return 0;
-    }
-    if (key === 'fontSize') {
-      return Math.max(8, input);
-    }
-    if (key === 'chatWidth') {
-      return Math.max(220, input);
-    }
-    return input;
-  }
-  if (typeof input !== 'string' || !isValidString(key, input)) {
-    return;
-  }
-  if (key === 'fontFamily') {
-    return input.trim();
-  }
-  return input;
 }
 
 export function normalizeSettings(value: unknown): Partial<Settings> {
