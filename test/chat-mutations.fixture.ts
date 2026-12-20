@@ -558,11 +558,73 @@ async function exerciseGifDescription(root: HTMLElement): Promise<void> {
   expect(image.classList.contains('tcl-source-hidden'), 'Collapse a replacement GIF node');
 }
 
+async function exerciseMovedEditor(root: HTMLElement): Promise<void> {
+  const first = root.appendChild(document.createElement('div'));
+  const second = root.appendChild(document.createElement('div'));
+  first.className = 'chat-input';
+  second.className = 'chat-input';
+  const editor = first.appendChild(document.createElement('textarea'));
+  editor.dataset.aTarget = 'chat-input';
+  const id = '100000000000000000000001';
+  const emote = {
+    provider: 'sevenTV',
+    id,
+    code: 'KappaSmile',
+    page: 'https://7tv.app/emotes/' + id,
+    image: 'https://cdn.7tv.app/emote/' + id + '/2x.webp',
+    width: 28,
+    height: 28,
+    listed: true,
+    overlay: false,
+  };
+  Object.assign(chrome.runtime, {
+    sendMessage: async () => ({
+      ok: true,
+      value: { emotes: [emote], expiresAt: Date.now() + 60_000 },
+    }),
+  });
+  changeSetting('sevenTV', true);
+  editor.focus();
+  editor.value = ':Kap';
+  editor.dispatchEvent(new Event('input', { bubbles: true }));
+  const selected = '.tcl-composer [aria-selected="true"]';
+  await waitFor(() => first.querySelector(selected), 'Offer the external emote before moving');
+
+  const box = second.appendChild(document.createElement('div'));
+  box.className = 'chat-wysiwyg-input-box';
+  box.append(editor);
+  first.hidden = true;
+  editor.focus();
+  editor.dispatchEvent(new Event('input', { bubbles: true }));
+  await nextFrame();
+  const suggestion = root.querySelector(selected);
+  expect(suggestion?.checkVisibility(), 'Show the suggestion beside the moved editor');
+  expect(box.previousElementSibling?.contains(suggestion), 'Anchor suggestions to the new box');
+  expect(!first.querySelector('.tcl-composer'), 'Remove the old suggestion list');
+  const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+  editor.dispatchEvent(enter);
+  expect(enter.defaultPrevented && editor.value === 'KappaSmile ', 'Accept the visible emote');
+
+  editor.value = ':Kap';
+  editor.dispatchEvent(new Event('input', { bubbles: true }));
+  const native = second.appendChild(document.createElement('div'));
+  native.className = 'autocomplete-match-list';
+  const preview = native.appendChild(document.createElement('button')).appendChild(new Image());
+  preview.alt = 'Kappa';
+  preview.src = 'https://static-cdn.jtvnw.net/emoticons/v2/1/default/dark/1.0';
+  await waitFor(
+    () => second.querySelector(selected)?.getAttribute('aria-label') === 'Kappa',
+    'Observe Twitch suggestions in the new panel',
+  );
+  expect(getComputedStyle(native).visibility === 'hidden', 'Suppress the new native list');
+}
+
 async function exerciseEditorChanges(root: HTMLElement): Promise<void> {
   await waitFor(() => document.hasFocus(), 'Focus the chat before switching inputs');
   await startChat();
   await exerciseEditorRole(root);
   await exerciseEditorSwitch(root);
+  await exerciseMovedEditor(root);
 }
 
 async function exerciseChatUpdates(root: HTMLElement): Promise<void> {

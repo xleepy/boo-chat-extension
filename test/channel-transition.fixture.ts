@@ -254,17 +254,43 @@ async function exercisePickerCancellation(): Promise<void> {
     );
 
     // Twitch can mount the dialog after the first poll, even if Boo has already closed.
-    const mounted = Promise.withResolvers<void>();
-    opener.onclick = () => {
-      window.setTimeout(() => {
-        root.append(picker);
-        mounted.resolve();
-      }, 100);
-    };
-    await Promise.all([cancelRead(), mounted.promise]);
-    expect(!picker.isConnected, 'Close a late Twitch dialog even if Boo is never reopened');
+    let lateReads = 0;
+    picker.addEventListener('twitch-7tv-lite:twitch-emotes', () => lateReads++);
+    for (const replaceButton of [false, true]) {
+      const mounted = Promise.withResolvers<void>();
+      opener.onclick = () => {
+        window.setTimeout(() => {
+          root.append(picker);
+          mounted.resolve();
+        }, 100);
+      };
+      const read = cancelRead();
+      const replacement = document.createElement('button');
+      if (replaceButton) {
+        opener.replaceWith(replacement);
+      }
+      await Promise.all([read, mounted.promise]);
+      expect(!picker.isConnected, 'Close a late Twitch dialog even after replacing the opener');
+      expect(lateReads === 0, 'Do not read a delayed catalog after cancellation');
+      if (replaceButton) {
+        replacement.replaceWith(opener);
+      }
+    }
 
     opener.onclick = null;
+    const url = location.href;
+    try {
+      const previousChannel = cancelRead();
+      history.replaceState(null, '', '/nextchannel');
+      root.append(picker);
+      await previousChannel;
+      expect(picker.isConnected, 'Leave the new channel’s native picker open');
+      expect(!root.classList.contains('tcl-reading-twitch-emotes'), 'Reveal the new picker');
+    } finally {
+      picker.remove();
+      history.replaceState(null, '', url);
+    }
+
     const missingRead = cancelRead();
     await waitFor(
       () => !root.classList.contains('tcl-reading-twitch-emotes'),
