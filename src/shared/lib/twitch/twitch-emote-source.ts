@@ -1,3 +1,4 @@
+import { chatRoute } from './twitch-dom';
 import { requestTwitchEmoteSets, TWITCH_PICKER } from './twitch-emote-data';
 import type { TwitchEmoteSets } from './twitch-emote-data';
 
@@ -67,24 +68,28 @@ async function readFromChat(
   }
 
   // Mount Twitch's own catalog briefly. The hidden dialog never owns the keyboard focus.
+  const route = chatRoute(location.pathname);
   root.classList.add(READING_CLASS);
   let picker: Element | undefined;
   try {
     opener.click();
     const deadline = performance.now() + LOAD_TIMEOUT_MS;
     let mountDeadline: number | undefined;
-    while (root.isConnected && opener.isConnected && performance.now() < deadline) {
+    while (root.isConnected && performance.now() < deadline) {
+      // The next channel can open its own picker in the same container.
+      if (chatRoute(location.pathname).key !== route.key) {
+        break;
+      }
       picker ??= [...root.querySelectorAll(TWITCH_PICKER)].find(
         (element) => element.getClientRects().length,
       );
-      if (signal.aborted) {
-        // Twitch may still be mounting the dialog. Give finally a chance to close it.
+      if (signal.aborted || !root.contains(opener)) {
+        // Twitch can replace the opener before mounting the dialog we need to close.
         mountDeadline ??= performance.now() + PICKER_TRANSITION_MS;
         if (picker || performance.now() >= mountDeadline) {
           break;
         }
-      }
-      if (picker) {
+      } else if (picker) {
         if (!root.contains(picker)) {
           break;
         }
