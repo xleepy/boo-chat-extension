@@ -160,10 +160,80 @@ async function exerciseBonusDiscovery(root: HTMLElement): Promise<void> {
   expect(!claimed, 'Respect disabled bonus collection when a toolbar is added');
   toolbar.remove();
   changeSetting('autoClaimBonus', true);
-  root.append(toolbar);
-  await waitFor(() => claimed, 'Discover a bonus button in new chat controls');
+  const stale = summary.cloneNode(false);
+  root.append(stale);
+  root.replaceChild(toolbar, stale);
+  await nextFrame();
+  expect(claimed, 'Discover the replacement summary when both arrive in one batch');
+  claimed = false;
+  const later = document.createElement('button');
+  later.setAttribute('aria-label', 'Claim Bonus');
+  later.addEventListener('click', () => {
+    claimed = true;
+  });
+  button.replaceWith(later);
+  await nextFrame();
+  expect(claimed, 'Keep observing the replacement summary for later bonuses');
   toolbar.remove();
   row.remove();
+}
+
+async function exerciseControlSearches(root: HTMLElement): Promise<void> {
+  const input = root.appendChild(document.createElement('textarea'));
+  input.dataset.aTarget = 'chat-input';
+  await startChat();
+  await nextFrame();
+  const original = Element.prototype.querySelector;
+  let searches = 0;
+  Element.prototype.querySelector = new Proxy(original, {
+    apply(target, element: Element, args: [string]) {
+      const [selector] = args;
+      if (selector.includes('community-points-summary') || selector.includes('chat-input')) {
+        searches++;
+      }
+      return Reflect.apply(target, element, args);
+    },
+  });
+  try {
+    const { row, body } = appendRow(root, 'https://example.com/message');
+    await waitFor(() => row.querySelector('.tcl-chat-link'), 'Render the incoming message');
+    body.appendChild(document.createElement('span')).textContent = 'More text';
+    root.appendChild(document.createElement('div')).className = 'tcl-owned';
+    await nextFrame();
+    expect(
+      searches === 0,
+      'Skip control searches in chat messages and extension UI, got ' + searches,
+    );
+  } finally {
+    Element.prototype.querySelector = original;
+  }
+}
+
+async function exerciseCombinedSettings(root: HTMLElement): Promise<void> {
+  const input = root.appendChild(document.createElement('textarea'));
+  input.dataset.aTarget = 'chat-input';
+  // Keep the provider request pending so its reply cannot trigger another refresh.
+  Object.assign(chrome.runtime, { sendMessage: () => new Promise(() => {}) });
+  await startChat();
+  await nextFrame();
+  const updates: string[][] = [];
+  input.addEventListener('twitch-7tv-lite:refresh-draft-emotes', (event) => {
+    const { loadingProviders } = (event as CustomEvent<{ loadingProviders: string[] }>).detail;
+    updates.push(loadingProviders);
+  });
+  for (const listener of storageListeners) {
+    listener({ ffz: { newValue: true }, animatedEmotes: { newValue: false } });
+  }
+  await nextFrame();
+  expect(
+    updates.length === 1,
+    'Refresh the draft once for one settings patch, got ' + updates.length,
+  );
+  expect(updates[0].includes('ffz'), 'Use the updated provider status in the draft');
+  updates.length = 0;
+  changeSetting('animatedEmotes', true);
+  await nextFrame();
+  expect(updates.length === 1, 'Refresh the draft for a standalone animation change');
 }
 
 async function exerciseEditorRole(root: HTMLElement): Promise<void> {
@@ -241,8 +311,31 @@ async function exerciseEditorSwitch(root: HTMLElement): Promise<void> {
   first.focus();
   first.setSelectionRange(first.value.length, first.value.length);
   insertKappa(first, 'draft Kappa ');
+  const previousDraft = first.value;
   expect(second.value === 'Kappa ', 'Leave the replacement draft intact when focus returns');
+
+  // Twitch can mount a replacement before hiding the focused editor.
+  second.hidden = true;
+  first.select();
+  const replacement = document.createElement('textarea');
+  replacement.dataset.aTarget = 'chat-input';
+  replacement.value = 'next';
+  root.prepend(replacement);
+  await nextFrame();
+  expect(document.activeElement === first, 'Keep the focused editor while it is still visible');
+  first.hidden = true;
+  await waitFor(() => document.activeElement !== first, 'Release focus from the hidden editor');
+  insertKappa(replacement, 'next Kappa ');
+  expect(first.value === previousDraft, 'Leave the hidden selection and draft untouched');
   expect(root.querySelectorAll('.tcl-composer').length === 1, 'Keep only one suggestion list');
+
+  replacement.hidden = true;
+  await nextFrame();
+  const click = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+  emote.dispatchEvent(click);
+  expect(!click.defaultPrevented, 'Leave right click to Twitch when no editor is visible');
+  expect(replacement.value === 'next Kappa ', 'Skip insertion when all editors are hidden');
+  replacement.remove();
   first.remove();
   second.remove();
   native.remove();
@@ -389,6 +482,10 @@ async function exercise(): Promise<void> {
       await startChat();
       await exerciseEditorRole(root);
       await exerciseEditorSwitch(root);
+    } else if (location.pathname === '/control-search') {
+      await exerciseControlSearches(root);
+    } else if (location.pathname === '/combined-settings') {
+      await exerciseCombinedSettings(root);
     } else if (location.pathname === '/emote-srcset-focus') {
       await exercisePreviewFocus(root);
       await exerciseControlFocus(root);

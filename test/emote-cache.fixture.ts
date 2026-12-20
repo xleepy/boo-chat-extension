@@ -6,6 +6,41 @@ function expect(condition: unknown, message: string): asserts condition {
   }
 }
 
+async function checkChannelRefresh(timing: 'pending' | 'cached'): Promise<void> {
+  let now = Date.now();
+  Date.now = () => now;
+  let reads = 0;
+  globalThis.fetch = async () => {
+    reads++;
+    const code = reads === 1 ? 'Old' : 'New';
+    return Response.json({
+      channelEmotes: [{ id: '5f1b0186cf6d2144653d2970', code }],
+      sharedEmotes: [],
+    });
+  };
+  const channelId = timing === 'pending' ? '101' : '102';
+  const read = (refreshAfter?: number) =>
+    requestEmoteSet({ provider: 'betterTTV', channelId, refreshAfter });
+
+  const first = read();
+  // The change happened after this request began, despite its earlier wall-clock time.
+  now -= 60_000;
+  const changedAt = now;
+  now += 1_000;
+  if (timing === 'cached') {
+    await first;
+  }
+  const [original, refreshed, otherTab] = await Promise.all([
+    first,
+    read(changedAt),
+    read(changedAt),
+  ]);
+  expect(original?.emotes[0]?.code === 'Old', 'Return the original snapshot to its caller');
+  expect(refreshed?.emotes[0]?.code === 'New', 'Refresh the ' + timing + ' set after rollback');
+  expect(otherTab?.emotes[0]?.code === 'New', 'Share the refreshed snapshot with other tabs');
+  expect(reads === 2, 'Read the new set only once per notification');
+}
+
 async function exercise(): Promise<void> {
   const start = Date.now();
   let now = start;
@@ -49,6 +84,9 @@ async function exercise(): Promise<void> {
   const reused = await read();
   expect(reused?.expiresAt === delayed.expiresAt, 'Keep the adjusted deadline for other tabs');
   expectReads(3, 'Reuse the adjusted entry');
+
+  await checkChannelRefresh('pending');
+  await checkChannelRefresh('cached');
 }
 
 const result = document.querySelector<HTMLOutputElement>('#result')!;

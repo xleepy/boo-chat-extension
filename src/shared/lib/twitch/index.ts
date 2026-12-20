@@ -10,6 +10,7 @@ export {
   PINNED_MESSAGE,
   ROW,
   TEXT,
+  chatControlCandidates,
   chatRoute,
   getChatChannel,
 } from './twitch-dom';

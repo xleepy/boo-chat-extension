@@ -28,6 +28,34 @@ export const NOTICE = '.chat-line__message--deleted-notice, [data-a-target="chat
 export const CHANNEL_REQUEST = 'twitch-7tv-lite:channel';
 export const CHANNEL_RESPONSE = 'twitch-7tv-lite:channel-data';
 
+const NON_CONTROLS = ROW + ', .tcl-owned';
+
+// Each mutation describes an earlier edit. Only inspect controls still in this chat.
+export function chatControlCandidates(
+  root: HTMLElement,
+  records: readonly MutationRecord[],
+): HTMLElement[] {
+  const candidates = new Set<HTMLElement>();
+  function add(node: Node): void {
+    if (node instanceof HTMLElement && root.contains(node) && !node.closest(NON_CONTROLS)) {
+      candidates.add(node);
+    }
+  }
+  for (const { attributeName, target, addedNodes } of records) {
+    if (
+      attributeName === 'data-a-target' &&
+      target instanceof HTMLElement &&
+      target.matches(EDITOR)
+    ) {
+      add(target);
+    }
+    for (const node of addedNodes) {
+      add(node);
+    }
+  }
+  return [...candidates];
+}
+
 const excludedRoutes = new Set([
   'bits',
   'dashboard',

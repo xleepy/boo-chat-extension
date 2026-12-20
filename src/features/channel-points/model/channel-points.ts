@@ -21,23 +21,18 @@ export class ChannelPointCollector {
     this.observe(root?.querySelector<HTMLElement>(POINTS_SUMMARY) ?? undefined);
   }
 
-  discover(records: readonly MutationRecord[]): void {
+  discover(controls: readonly HTMLElement[]): void {
     if (this.summary?.isConnected) {
       return;
     }
 
-    for (const { addedNodes } of records) {
-      for (const node of addedNodes) {
-        if (!(node instanceof HTMLElement)) {
-          continue;
-        }
-        const summary = node.matches(POINTS_SUMMARY)
-          ? node
-          : node.querySelector<HTMLElement>(POINTS_SUMMARY);
-        if (summary) {
-          this.observe(summary);
-          return;
-        }
+    for (const node of controls) {
+      const summary = node.matches(POINTS_SUMMARY)
+        ? node
+        : node.querySelector<HTMLElement>(POINTS_SUMMARY);
+      if (summary?.isConnected) {
+        this.observe(summary);
+        return;
       }
     }
   }

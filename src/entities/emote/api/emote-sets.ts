@@ -10,14 +10,17 @@ const sources = {
   ffz: fetchFrankerFaceZEmotes,
 } satisfies Record<EmoteProvider, (channelId?: string) => Promise<EmoteSet>>;
 
-const cache = new Map<string, { startedAt: number; value: CachedEmoteSet }>();
+const cache = new Map<string, { startedAt?: number; value: CachedEmoteSet }>();
 const inFlight = new Map<
   string,
   { startedAt: number; result: Promise<CachedEmoteSet>; followUp?: Promise<CachedEmoteSet> }
 >();
 
-function coversRefresh(startedAt: number, refreshAfter: number | undefined): boolean {
-  return refreshAfter === undefined || startedAt > refreshAfter;
+function coversRefresh(startedAt: number | undefined, refreshAfter: number | undefined): boolean {
+  if (refreshAfter === undefined) {
+    return true;
+  }
+  return startedAt !== undefined && startedAt > refreshAfter;
 }
 
 export function loadEmotes(
@@ -25,25 +28,29 @@ export function loadEmotes(
   { channelId, refreshAfter }: { channelId?: string; refreshAfter?: number },
 ): Promise<CachedEmoteSet> {
   const key = provider + ':' + (channelId ?? 'global');
+  const startedAt = Date.now();
   const pending = inFlight.get(key);
   if (pending) {
-    if (coversRefresh(pending.startedAt, refreshAfter)) {
+    const pendingStart = pending.startedAt <= startedAt ? pending.startedAt : undefined;
+    if (coversRefresh(pendingStart, refreshAfter)) {
       return pending.result;
     }
     // All notifications received while this read is pending can share the next read.
     if (!pending.followUp) {
-      const readAgain = () => loadEmotes(provider, { channelId, refreshAfter });
+      const readAgain = () => {
+        cache.delete(key);
+        return loadEmotes(provider, { channelId });
+      };
       pending.followUp = pending.result.then(readAgain, readAgain);
     }
     return pending.followUp;
   }
 
-  const startedAt = Date.now();
   const cached = cache.get(key);
   if (
     cached &&
-    cached.startedAt <= startedAt &&
     cached.value.expiresAt > startedAt &&
+    cached.value.expiresAt <= startedAt + SET_REFRESH_MS &&
     coversRefresh(cached.startedAt, refreshAfter)
   ) {
     return Promise.resolve(cached.value);
@@ -52,10 +59,12 @@ export function loadEmotes(
 
   const result = sources[provider](channelId)
     .then((emoteSet) => {
-      // A clock adjustment during the fetch must not give other tabs a future start time.
-      const cacheStart = Math.min(startedAt, Date.now());
-      const value = { ...emoteSet, expiresAt: cacheStart + SET_REFRESH_MS };
-      cache.set(key, { startedAt: cacheStart, value });
+      // After a rollback the reply is reusable, but its start can't prove it covers a live event.
+      const finishedAt = Date.now();
+      const reliableStart = startedAt <= finishedAt ? startedAt : undefined;
+      const expiresAt = (reliableStart ?? finishedAt) + SET_REFRESH_MS;
+      const value = { ...emoteSet, expiresAt };
+      cache.set(key, { startedAt: reliableStart, value });
       if (cache.size > 24) {
         const oldest = cache.keys().next().value;
         if (oldest !== undefined) {

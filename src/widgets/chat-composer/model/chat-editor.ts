@@ -33,12 +33,24 @@ export class ChatEditor {
 
   readonly textBeforeCaret = (): string => textBeforeCaret(this.element);
 
+  static canInsert(editor: HTMLElement): boolean {
+    return (
+      editor.isConnected &&
+      canEdit(editor) &&
+      !editor.closest('[hidden], [inert], [aria-hidden="true"]') &&
+      editor.checkVisibility({ visibilityProperty: true, opacityProperty: true })
+    );
+  }
+
   insert(code: string, replaceLength = 0): boolean {
     const editor = this.element;
-    if (!editor.isConnected || !canEdit(editor)) {
+    if (!ChatEditor.canInsert(editor)) {
       return false;
     }
     editor.focus({ preventScroll: true });
+    if (document.activeElement !== editor) {
+      return false;
+    }
     if (editor instanceof HTMLTextAreaElement) {
       return insertIntoTextarea(editor, code, replaceLength);
     }

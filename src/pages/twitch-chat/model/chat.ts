@@ -8,7 +8,12 @@ import { defaults, readLegacySettings, watchSettings } from '@/entities/settings
 import type { Settings } from '@/entities/settings';
 import { watchPreviewSites } from '@/entities/preview-site';
 import { createLocaleStore } from '@/shared/i18n';
-import { CHAT_ROOT, chatRoute, watchTwitchChatRewards } from '@/shared/lib/twitch';
+import {
+  CHAT_ROOT,
+  chatControlCandidates,
+  chatRoute,
+  watchTwitchChatRewards,
+} from '@/shared/lib/twitch';
 import type { ChatRoute } from '@/shared/lib/twitch';
 
 function containsChatRoot(node: Node): boolean {
@@ -24,11 +29,7 @@ class Chat {
   private settings = defaults;
   private readonly locale = createLocaleStore(defaults.language);
   private readonly catalog = new EmoteCatalogLoader((change) => {
-    if (change === 'status') {
-      this.composer.refreshCatalog();
-      return;
-    }
-    this.composer.refresh();
+    this.composer.scheduleRefresh(change === 'status' ? 'catalog' : 'all');
     if (change === 'messages') {
       this.rows.invalidate();
     }
@@ -50,10 +51,14 @@ class Chat {
     }
   });
   private readonly chatObserver = new MutationObserver((records) => {
-    this.composer.syncEditor(records);
+    if (!this.root) {
+      return;
+    }
+    const controls = chatControlCandidates(this.root, records);
+    this.composer.syncEditor(controls);
     this.rows.handleMutations(records);
     if (this.settings.autoClaimBonus) {
-      this.points.discover(records);
+      this.points.discover(controls);
     }
   });
 

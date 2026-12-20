@@ -21,6 +21,7 @@ interface ComposerOptions {
 }
 
 interface InsertionOptions {
+  editor: ChatEditor;
   replaceLength?: number;
   recordHistory: boolean;
 }
@@ -31,6 +32,8 @@ interface EditorSession {
   suggestions: EmoteSuggestions;
 }
 
+type RefreshTarget = 'catalog' | 'suggestions' | 'all';
+
 function findEditor(root: HTMLElement): HTMLElement | undefined {
   const active = document.activeElement;
   if (active instanceof HTMLElement && root.contains(active) && active.matches(EDITOR)) {
@@ -39,31 +42,28 @@ function findEditor(root: HTMLElement): HTMLElement | undefined {
   return root.querySelector<HTMLElement>(EDITOR) ?? undefined;
 }
 
-function addsEditor(record: MutationRecord): boolean {
-  if (record.attributeName === 'data-a-target') {
-    return record.target instanceof HTMLElement && record.target.matches(EDITOR);
-  }
-  return record.addedNodes.values().some((node) => {
-    if (!(node instanceof HTMLElement)) {
-      return false;
-    }
-    return node.matches(EDITOR) || node.querySelector(EDITOR) !== null;
-  });
+function containsEditor(element: HTMLElement): boolean {
+  return element.matches(EDITOR) || element.querySelector(EDITOR) !== null;
 }
 
 export class EmoteComposer {
   private root?: HTMLElement;
   private rootEvents?: AbortController;
   private session?: EditorSession;
+  private pendingRefresh?: RefreshTarget;
   private readonly menu: EmoteMenu;
 
   constructor(private readonly options: ComposerOptions) {
     this.menu = new EmoteMenu({
       ...options,
       insert: (emote) => {
-        this.session?.editor.restoreSelection();
+        const editor = this.editorForInsertion();
+        if (!editor) {
+          return;
+        }
+        editor.restoreSelection();
         // The picker forwards selections only after a trusted click.
-        this.insert(emote, { recordHistory: true });
+        this.insert(emote, { editor, recordHistory: true });
       },
     });
   }
@@ -71,6 +71,7 @@ export class EmoteComposer {
   mount(root: HTMLElement | undefined): void {
     // Twitch can reuse the same editor for another channel. Retire the previous picker too.
     this.rootEvents?.abort();
+    this.pendingRefresh = undefined;
     this.root = root;
     if (root) {
       this.rootEvents = new AbortController();
@@ -79,7 +80,7 @@ export class EmoteComposer {
     this.connectEditor(root ? findEditor(root) : undefined);
   }
 
-  syncEditor(records: readonly MutationRecord[]): void {
+  syncEditor(controls: readonly HTMLElement[]): void {
     const { root, session } = this;
     if (!root) {
       return;
@@ -93,7 +94,7 @@ export class EmoteComposer {
       return;
     }
     // Twitch may insert a replacement before retiring the previous editor.
-    if (current === document.activeElement || !records.some(addsEditor)) {
+    if (current === document.activeElement || !controls.some(containsEditor)) {
       return;
     }
     const next = findEditor(root);
@@ -129,7 +130,7 @@ export class EmoteComposer {
       signal,
       textBeforeCaret: editor.textBeforeCaret,
       insert: (emote, replaceLength, event) =>
-        this.insert(emote, { replaceLength, recordHistory: event.isTrusted }),
+        this.insert(emote, { editor, replaceLength, recordHistory: event.isTrusted }),
     });
 
     this.session = { editor, events, suggestions };
@@ -167,23 +168,45 @@ export class EmoteComposer {
 
   updateSettings(patch: Partial<Settings>): void {
     if (patch.animatedEmotes !== undefined) {
-      this.refresh();
+      this.scheduleRefresh('all');
       return;
     }
     if (patch.emoteMenu !== undefined || patch.emoteDraftPreview !== undefined) {
-      this.refreshCatalog();
+      this.scheduleRefresh('catalog');
     }
     if (patch.autocomplete !== undefined || patch.preferEmotes !== undefined) {
+      this.scheduleRefresh('suggestions');
+    }
+  }
+
+  // A single settings patch can also publish a new catalog synchronously.
+  scheduleRefresh(target: RefreshTarget): void {
+    if (!this.root || this.pendingRefresh === target) {
+      return;
+    }
+    if (this.pendingRefresh) {
+      this.pendingRefresh = 'all';
+      return;
+    }
+    this.pendingRefresh = target;
+    queueMicrotask(() => {
+      if (this.pendingRefresh) {
+        this.refresh(this.pendingRefresh);
+      }
+    });
+  }
+
+  refresh(target: RefreshTarget = 'all'): void {
+    this.pendingRefresh = undefined;
+    if (target !== 'suggestions') {
+      this.refreshCatalog();
+    }
+    if (target !== 'catalog') {
       this.session?.suggestions.refresh();
     }
   }
 
-  refresh(): void {
-    this.refreshCatalog();
-    this.session?.suggestions.refresh();
-  }
-
-  refreshCatalog(): void {
+  private refreshCatalog(): void {
     if (this.session) {
       const { catalog, status } = this.options.emotes.current;
       const loadingProviders = catalog.groups
@@ -197,12 +220,35 @@ export class EmoteComposer {
     this.menu.refresh();
   }
 
+  private editorForInsertion(): ChatEditor | undefined {
+    const root = this.root;
+    if (!root) {
+      return;
+    }
+    // Twitch can hide the old editor after mounting its replacement, without moving focus.
+    const editor = this.session?.editor;
+    const current = editor?.element;
+    if (
+      current &&
+      root.contains(current) &&
+      current.matches(EDITOR) &&
+      ChatEditor.canInsert(current)
+    ) {
+      return editor;
+    }
+    const next = root.querySelectorAll<HTMLElement>(EDITOR).values().find(ChatEditor.canInsert);
+    if (next) {
+      this.connectEditor(next);
+      return this.session?.editor;
+    }
+  }
+
   private insert(
     emote: EmoteSelection,
-    { replaceLength, recordHistory }: InsertionOptions,
+    { editor, replaceLength, recordHistory }: InsertionOptions,
   ): boolean {
     const session = this.session;
-    if (!session?.editor.insert(emote.code, replaceLength)) {
+    if (session?.editor !== editor || !editor.insert(emote.code, replaceLength)) {
       return false;
     }
     session.suggestions.dismiss();
@@ -233,6 +279,10 @@ export class EmoteComposer {
     if (!code) {
       return;
     }
+    const editor = this.editorForInsertion();
+    if (!editor) {
+      return;
+    }
     let selection: EmoteSelection = { code };
     if (external) {
       const emote = this.options.emotes.current.catalog.byCode.get(code);
@@ -240,7 +290,7 @@ export class EmoteComposer {
         selection = emote;
       }
     }
-    if (this.insert(selection, { recordHistory: event.isTrusted })) {
+    if (this.insert(selection, { editor, recordHistory: event.isTrusted })) {
       event.preventDefault();
     }
   }
