@@ -759,6 +759,14 @@ testInBrowser(
 testInBrowser(
   'channel emotes and avatars recover on navigation and Twitch picker reads cancel on close',
   'channel-transition.fixture.ts',
+  checkFixtureOutput,
+  { pathname: '/alpha' },
+);
+testInBrowser(
+  'the Twitch bridge follows the committed channel when React reuses the chat root',
+  'channel-identity.fixture.tsx',
+  checkFixtureOutput,
+  { pathname: '/alpha' },
 );
 testInBrowser(
   'channel emotes update through 7TV and BetterTTV events without reloading chat',
@@ -832,6 +840,12 @@ testInBrowser(
   'chat-mutations.fixture.ts',
   (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
   { pathname: '/first' },
+);
+testInBrowser(
+  'deleted messages restore only the original message in the same channel',
+  'chat-mutations.fixture.ts',
+  (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
+  { pathname: '/original' },
 );
 testInBrowser(
   'combined settings refresh the draft once with the updated provider status',

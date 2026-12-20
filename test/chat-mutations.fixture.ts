@@ -170,7 +170,20 @@ async function exerciseBonusDiscovery(root: HTMLElement): Promise<void> {
   button.replaceWith(later);
   await nextFrame();
   expect(claimed, 'Keep observing the replacement summary for later bonuses');
+  const nextSummary = root.appendChild(summary.cloneNode(false));
+  await nextFrame();
   toolbar.remove();
+  await nextFrame();
+  let claims = 0;
+  const bonus = document.createElement('button');
+  bonus.setAttribute('aria-label', 'Claim Bonus');
+  bonus.addEventListener('click', () => {
+    claims++;
+  });
+  nextSummary.appendChild(bonus);
+  await nextFrame();
+  expect(claims === 1, 'Find a panel mounted one frame before the previous panel disappears');
+  nextSummary.remove();
   row.remove();
 }
 
@@ -250,6 +263,42 @@ async function exerciseChatMount(root: HTMLElement): Promise<void> {
   } finally {
     replacement.remove();
   }
+}
+
+async function exerciseDeletedMessages(root: HTMLElement): Promise<void> {
+  await import('@/app/entrypoints/twitch-channel');
+  await startChat();
+  changeSetting('deletedMode', 'show');
+  changeSetting('copyMessages', true);
+  const original = appendRow(root, 'First message');
+  original.row.dataset.aUser = 'sam';
+  const props = { message: { id: 'first' } };
+  Object.assign(original.row, { __reactFiber$fixture: { memoizedProps: props } });
+  const copy = () => original.row.querySelector('.tcl-copy');
+  await waitFor(copy, 'Read the first message');
+
+  history.pushState(null, '', '/second');
+  await waitFor(copy, 'Render the old line while the new channel is mounting');
+  props.message = { id: 'second' };
+  const notice = document.createElement('span');
+  notice.dataset.aTarget = 'chat-message-deleted';
+  original.body.replaceChildren(notice);
+  const restored = () => original.row.querySelector('.tcl-deleted-copy');
+  await waitFor(() => original.row.classList.contains('tcl-row-deleted'), 'Process deletion');
+  expect(!restored() && !copy(), 'Never restore or copy another message by the same author');
+
+  original.body.replaceChildren('Second message');
+  await waitFor(copy, 'Read the new message before deletion');
+  original.body.replaceChildren(notice);
+  await waitFor(restored, 'Restore a known message');
+  expect(restored()?.textContent === 'Second message', 'Restore the matching text');
+
+  delete original.row.dataset.aUser;
+  original.body.replaceChildren('Unknown author');
+  await waitFor(() => !restored(), 'Render an anonymous row');
+  original.body.replaceChildren(notice);
+  await waitFor(() => original.row.classList.contains('tcl-row-deleted'), 'Process anonymous deletion');
+  expect(!restored(), 'Empty author names cannot identify a deleted message');
 }
 
 async function exerciseCombinedSettings(root: HTMLElement): Promise<void> {
@@ -531,6 +580,8 @@ function runScenario(root: HTMLElement): Promise<void> {
       return exerciseControlSearches(root);
     case '/first':
       return exerciseChatMount(root);
+    case '/original':
+      return exerciseDeletedMessages(root);
     case '/combined-settings':
       return exerciseCombinedSettings(root);
     case '/emote-srcset-focus':
