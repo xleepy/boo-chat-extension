@@ -1,12 +1,13 @@
 import {
   connectTwitchDraftEmotes,
   EDITOR,
+  EMOTE_PICKER_BUTTON,
   NATIVE_EMOTE,
   previewTwitchDraftEmote,
   ROW,
   refreshTwitchDraftEmotes,
 } from '@/shared/lib/twitch';
-import { EMOTE_PICKER_BUTTON, EmoteMenu } from '@/features/emote-picker';
+import { EmoteMenu } from '@/features/emote-picker';
 import type { EmoteCatalogSource, EmoteSelection } from '@/entities/emote';
 import { EmoteSuggestions } from '@/features/emote-autocomplete';
 import { emoteSource, matchesEmoteImage, recordRecentEmote } from '@/entities/emote';

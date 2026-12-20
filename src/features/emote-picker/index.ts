@@ -1,1 +1,1 @@
-export { EmoteMenu, EMOTE_PICKER_BUTTON } from './model/emote-menu';
+export { EmoteMenu } from './model/emote-menu';
