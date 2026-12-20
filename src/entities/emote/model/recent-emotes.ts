@@ -8,7 +8,7 @@ const STORAGE_KEY = 'recentEmotes';
 const LIMIT = 12;
 
 type RecentEmote = Pick<EmoteIdentity, 'id' | 'code'>;
-export type RecentEmotes = Record<EmoteProvider, readonly RecentEmote[]>;
+export type RecentEmotes = Readonly<Record<EmoteProvider, readonly RecentEmote[]>>;
 export const emptyRecentEmotes: RecentEmotes = mapEmoteProviders(() => []);
 
 function parseEntry(provider: EmoteProvider, raw: unknown): RecentEmote | undefined {

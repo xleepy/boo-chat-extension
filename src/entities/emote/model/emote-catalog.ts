@@ -1,22 +1,22 @@
 import { emoteProviders, emoteScopes } from './emotes';
-import type { Emote, EmoteProvider, EmoteScope, EmoteSets } from './emotes';
+import type { Emote, EmoteProvider, EmoteScope, EmoteSet, EmoteSets } from './emotes';
 
 export interface EmoteGroup {
-  id: EmoteProviderAndScope;
-  provider: EmoteProvider;
-  scope: EmoteScope;
-  channelLogin?: string;
+  readonly id: EmoteProviderAndScope;
+  readonly provider: EmoteProvider;
+  readonly scope: EmoteScope;
+  readonly channelLogin?: string;
   // Each code resolves to this emote in the catalog.
-  emotes: readonly Emote[];
+  readonly emotes: readonly Emote[];
 }
 
 type EmoteProviderAndScope = `${EmoteProvider}-${EmoteScope}`;
 export type EmoteCatalogSettings = Record<EmoteProvider | 'unlistedEmotes', boolean>;
 
 export interface EmoteCatalog {
-  byCode: ReadonlyMap<string, Emote>;
+  readonly byCode: ReadonlyMap<string, Emote>;
   // Only codes that can be offered in the picker, in display order.
-  groups: readonly EmoteGroup[];
+  readonly groups: readonly EmoteGroup[];
 }
 
 export type EmoteSetStatus = 'loading' | 'ready' | 'failed';
@@ -34,7 +34,7 @@ export interface EmoteCatalogSource {
 
 export function createEmoteCatalog(
   channelLogin: string | undefined,
-  sets: EmoteSets<{ emotes: readonly Emote[] }>,
+  sets: EmoteSets<EmoteSet>,
   settings: EmoteCatalogSettings,
 ): EmoteCatalog {
   const byCode = new Map<string, Emote>();

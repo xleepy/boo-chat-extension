@@ -62,7 +62,7 @@ export class EmoteSuggestions {
   private readonly scope: HTMLElement;
   private dismissedToken?: string;
   private keyboardSelectedCode?: string;
-  private previousAria?: { controls: string | null; active: string | null };
+  private previousAria?: { readonly controls: string | null; readonly active: string | null };
   private composing = false;
   private acceptedEnter = false;
   private frame = 0;
@@ -290,13 +290,16 @@ export class EmoteSuggestions {
     const { editor } = this.options;
     const controls = editor.getAttribute('aria-controls');
     const active = editor.getAttribute('aria-activedescendant');
-    this.previousAria ??= { controls, active };
-    if (controls !== LIST_ID) {
-      this.previousAria.controls = controls;
-      editor.setAttribute('aria-controls', LIST_ID);
+    // Twitch can update either attribute while our list is open.
+    const previous = this.previousAria;
+    const savedControls = previous && controls === LIST_ID ? previous.controls : controls;
+    const savedActive = previous && active?.startsWith(OPTION_ID_PREFIX) ? previous.active : active;
+    if (previous?.controls !== savedControls || previous?.active !== savedActive) {
+      this.previousAria = { controls: savedControls, active: savedActive };
     }
-    if (!active?.startsWith(OPTION_ID_PREFIX)) {
-      this.previousAria.active = active;
+
+    if (controls !== LIST_ID) {
+      editor.setAttribute('aria-controls', LIST_ID);
     }
     const expected = OPTION_ID_PREFIX + selected;
     if (active !== expected) {

@@ -50,6 +50,8 @@ function renderAction(action: CopyAction, { language, message }: Locale): void {
 }
 
 export class CopyActions {
+  // Both indexes and pending clipboard writes share one action per row. Clearing
+  // its token on edit or removal keeps late feedback off a reused button.
   private readonly actions = new Map<HTMLElement, CopyAction>();
   private readonly actionsByButton = new WeakMap<Element, CopyAction>();
   private events?: AbortController;

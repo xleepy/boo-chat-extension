@@ -14,6 +14,8 @@ interface GifAction {
 }
 
 export class GifToggles {
+  // Each image keeps one action so toggle callbacks see source changes immediately.
+  // React receives the expanded flag by value, and removing the image unmounts its root.
   private readonly actions = new Map<HTMLImageElement, GifAction>();
 
   constructor(

@@ -1,8 +1,10 @@
 import russian from '@/shared/i18n/locales/ru.json';
 import { matchRule, readRules } from '@/widgets/chat-messages/lib/filters';
+import { createSettingsPanelStore } from '@/widgets/settings-panel/model/settings-panel-store';
 import {
   applyLegacyImport,
   approveLegacyImport,
+  defaults,
   normalizeSettings,
   readLegacySettings,
   saveSettings,
@@ -145,6 +147,37 @@ function checkSettingsValidation(): void {
     unknown: true,
   });
   expect(Object.keys(invalid).length === 0, 'Reject invalid values and unknown keys');
+}
+
+function checkSavedSettingsSnapshots(): void {
+  const store = createSettingsPanelStore();
+  const { applySavedSettings } = store.getState();
+  applySavedSettings({ fontSize: defaults.fontSize });
+  const initial = store.getState();
+  expect(initial.settings?.chatWidth === defaults.chatWidth, 'Fill defaults on the first update');
+
+  const pending = { fontSize: 15, chatWidth: 350 };
+  store.setState({ unconfirmed: pending });
+  applySavedSettings({ copyMessages: true });
+  const saved = store.getState();
+  expect(saved.settings?.copyMessages, 'Apply a changed value');
+  expect(!initial.settings.copyMessages, 'Keep prior settings intact');
+  expect(saved.unconfirmed === pending, 'Keep unrelated pending settings by reference');
+
+  let notifications = 0;
+  const unsubscribe = store.subscribe(() => {
+    notifications++;
+  });
+  applySavedSettings({ copyMessages: true });
+  unsubscribe();
+  expect(store.getState() === saved && notifications === 0, 'Ignore a repeated storage event');
+
+  applySavedSettings({ fontSize: defaults.fontSize });
+  const confirmed = store.getState();
+  expect(confirmed.settings === saved.settings, 'Keep the settings when confirming a saved value');
+  expect(!Object.hasOwn(confirmed.unconfirmed, 'fontSize'), 'Clear the confirmed key');
+  expect(pending.fontSize === 15, 'Keep the previous pending values intact');
+  expect(confirmed.unconfirmed.chatWidth === 350, 'Keep the other pending value');
 }
 
 function readRteSettings(source: Record<string, unknown>) {
@@ -345,6 +378,7 @@ async function checkStorageAcknowledgement(local: ReturnType<typeof storage>): P
 
 async function exerciseImport(): Promise<void> {
   checkSettingsValidation();
+  checkSavedSettingsSnapshots();
   checkLegacyFilters();
   checkFilterSyntax();
   checkLegacyModes();

@@ -685,7 +685,7 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
   const settingsPanel = document.createElement('div');
   const settingsLifetime = new AbortController();
 
-  const sites: PreviewSites = {
+  let sites: PreviewSites = {
     image: new Set(),
     link: new Set(),
     headers: new Set(),
@@ -694,7 +694,7 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
   const locale = createLocaleStore('en');
   const previews = new MessagePreviews((purpose, site) => sites[purpose].has(site), locale);
   const unwatchSites = watchPreviewSites((patch) => {
-    Object.assign(sites, patch);
+    sites = { ...sites, ...patch };
     previews.sync();
   });
   const changes = new MessageChanges();
@@ -947,7 +947,7 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
       () => imagePreview(imageLink)?.naturalWidth === 4,
       'Automatically download the image',
     );
-    await checkForgetSite(settingsPanel, sites);
+    await checkForgetSite(settingsPanel, () => sites);
   } finally {
     settingsLifetime.abort();
     settingsPanel.remove();
@@ -960,9 +960,10 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
   }
 }
 
-async function checkForgetSite(panel: HTMLElement, sites: PreviewSites): Promise<void> {
+async function checkForgetSite(panel: HTMLElement, getSites: () => PreviewSites): Promise<void> {
   const origin = 'https://grouped.example.test';
   const otherPort = origin + ':8443';
+  const sites = getSites();
   chromePreviewGrants.add(origin + '/*');
   await chrome.storage.local.set({
     previewSites: [...sites.image, origin, otherPort],
@@ -991,12 +992,13 @@ async function checkForgetSite(panel: HTMLElement, sites: PreviewSites): Promise
     result.dataset.previewConsent = 'forget-all';
     await waitFor(() => !siteRow(panel, origin), 'Forget the entire site');
     expect(updates.length === 1 && updates[0].length === 4, 'Revoke all choices in one update');
+    const remaining = getSites();
     expect(
-      Object.values(sites).every((set) => !set.has(origin)),
+      Object.values(remaining).every((set) => !set.has(origin)),
       'Clear every saved choice',
     );
     expect(!chromePreviewGrants.has(origin + '/*'), 'Remove the optional browser grant');
-    expect(sites.image.has(otherPort), 'Keep the other port');
+    expect(remaining.image.has(otherPort), 'Keep the other port');
     expect(siteRow(panel, otherPort)?.contains(document.activeElement), 'Focus the adjacent host');
   } finally {
     chrome.storage.local.onChanged.removeListener(record);

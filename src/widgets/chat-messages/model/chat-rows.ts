@@ -80,9 +80,11 @@ export class ChatRows {
   private root?: HTMLElement;
   private copyActions?: CopyActions;
   private tooltips?: ChatTooltips;
+  // Update these private maps per row to avoid copying the whole chat on every DOM change.
+  // Releasing a row disposes its controls and drops any queued render.
   private readonly rowStates = new Map<HTMLElement, RowState>();
   private readonly queue = new Map<HTMLElement, 'message' | 'controls'>();
-  private readonly previewSites: PreviewSites = {
+  private previewSites: PreviewSites = {
     image: new Set(),
     link: new Set(),
     headers: new Set(),
@@ -118,7 +120,7 @@ export class ChatRows {
   }
 
   updatePreviewSites(patch: Partial<PreviewSites>): void {
-    Object.assign(this.previewSites, patch);
+    this.previewSites = { ...this.previewSites, ...patch };
     for (const { previews } of this.rowStates.values()) {
       previews.sync();
     }

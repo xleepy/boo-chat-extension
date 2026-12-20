@@ -10,7 +10,8 @@ const storageKeys = {
 } as const;
 
 export type PreviewSitePurpose = keyof typeof storageKeys;
-export type PreviewSites = Record<PreviewSitePurpose, ReadonlySet<string>>;
+type SiteLists = Record<PreviewSitePurpose, ReadonlySet<string>>;
+export type PreviewSites = Readonly<SiteLists>;
 type PreviewPermissions = Readonly<Partial<Record<PreviewSitePurpose, boolean>>>;
 
 const linkModePermissions = {
@@ -111,7 +112,7 @@ export async function refreshPreviewSites(): Promise<void> {
 }
 
 export function watchPreviewSites(onChange: (patch: Partial<PreviewSites>) => void): () => void {
-  let pending: Partial<PreviewSites> | undefined;
+  let pending: Partial<SiteLists> | undefined;
   let reading: Promise<void> | undefined;
   let initialized = false;
   let stopped = false;
@@ -120,7 +121,7 @@ export function watchPreviewSites(onChange: (patch: Partial<PreviewSites>) => vo
     if (stopped) {
       return;
     }
-    const patch: Partial<PreviewSites> = {};
+    const patch: Partial<SiteLists> = {};
     for (const purpose of purposes) {
       const change = changes[storageKeys[purpose]];
       if (change) {

@@ -6,7 +6,6 @@ import {
   compareEmoteCatalog,
   createEmoteCatalog,
   emoteProviders,
-  emoteScopes,
   hasEmoteProvider,
   mapEmoteProviders,
   requestEmoteSet,
@@ -272,8 +271,8 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
     return this.channel?.login ?? this.route.login;
   }
 
-  private readStatus(): EmoteSets<EmoteSetStatus> {
-    return mapEmoteProviders((provider) => {
+  private readStatus(previous?: EmoteSets<EmoteSetStatus>): EmoteSets<EmoteSetStatus> {
+    const status = mapEmoteProviders((provider) => {
       const slots = this.slots[provider];
       let channel = slots.channel.status;
       if (!this.route.key) {
@@ -281,8 +280,17 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
       } else if (!this.channel) {
         channel = this.channelLookup.status;
       }
-      return { channel, global: slots.global.status };
+      const global = slots.global.status;
+      const current = previous?.[provider];
+      if (current?.channel === channel && current.global === global) {
+        return current;
+      }
+      return { channel, global };
     });
+    if (previous && emoteProviders.every((provider) => status[provider] === previous[provider])) {
+      return previous;
+    }
+    return status;
   }
 
   private publishCatalog(): void {
@@ -297,17 +305,14 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
       this.publishStatus();
       return;
     }
-    this.snapshot = { catalog, status: this.readStatus(), channelLogin };
+    this.snapshot = { catalog, status: this.readStatus(this.snapshot.status), channelLogin };
     this.onUpdate(change);
   }
 
   private publishStatus(): void {
     const previous = this.snapshot.status;
-    const status = this.readStatus();
-    const statusChanged = emoteProviders.some((provider) =>
-      emoteScopes.some((scope) => status[provider][scope] !== previous[provider][scope]),
-    );
-    if (statusChanged) {
+    const status = this.readStatus(previous);
+    if (status !== previous) {
       this.snapshot = { ...this.snapshot, status };
       this.onUpdate('status');
     }

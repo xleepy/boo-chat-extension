@@ -99,6 +99,7 @@ async function pruneBackgroundPreviewAccess(): Promise<void> {
   }
 }
 
+// Tabs share one permission prompt per origin until its request clears the entry in finally.
 const pendingPreviewAccess = new Map<string, Promise<boolean>>();
 
 async function savePreviewAccess(

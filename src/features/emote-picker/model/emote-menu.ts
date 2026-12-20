@@ -93,6 +93,8 @@ export class EmoteMenu {
       return;
     }
 
+    // Keep the latest login on the open menu so earlier requests can discard
+    // stale avatars. Closing the menu aborts any remaining requests.
     menu.avatarLogin = login;
     const { signal } = menu.events;
     const avatar = await loadChannelAvatar(login, signal);

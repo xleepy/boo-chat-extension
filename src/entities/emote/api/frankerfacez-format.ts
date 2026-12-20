@@ -65,9 +65,8 @@ export function normalizeFrankerFaceZEmote(value: unknown): Emote | undefined {
     hidden: value.hidden === true,
     overlay: false,
   };
-  if (animated) {
-    emote.stillImage = still.image;
-    emote.largeStillImage = still.largeImage;
+  if (!animated) {
+    return emote;
   }
-  return emote;
+  return { ...emote, stillImage: still.image, largeStillImage: still.largeImage };
 }
