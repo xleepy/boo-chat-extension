@@ -42,6 +42,7 @@ export function loadEmotes(
   const cached = cache.get(key);
   if (
     cached &&
+    cached.startedAt <= startedAt &&
     cached.value.expiresAt > startedAt &&
     coversRefresh(cached.startedAt, refreshAfter)
   ) {
@@ -51,9 +52,10 @@ export function loadEmotes(
 
   const result = sources[provider](channelId)
     .then((emoteSet) => {
-      // All tabs share the original expiry, even when the worker serves a cache hit.
-      const value = { ...emoteSet, expiresAt: startedAt + SET_REFRESH_MS };
-      cache.set(key, { startedAt, value });
+      // A clock adjustment during the fetch must not give other tabs a future start time.
+      const cacheStart = Math.min(startedAt, Date.now());
+      const value = { ...emoteSet, expiresAt: cacheStart + SET_REFRESH_MS };
+      cache.set(key, { startedAt: cacheStart, value });
       if (cache.size > 24) {
         const oldest = cache.keys().next().value;
         if (oldest !== undefined) {

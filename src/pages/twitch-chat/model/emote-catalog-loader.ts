@@ -102,7 +102,7 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
     this.refresh();
   }
 
-  updateSettings(settings: EmoteCatalogSettings): boolean {
+  updateSettings(settings: EmoteCatalogSettings): void {
     const previous = this.settings;
     const neededChannel = this.needsChannel;
     this.settings = settings;
@@ -110,17 +110,16 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
       (provider) => previous[provider] !== settings[provider],
     );
     if (!providersChanged && previous.unlistedEmotes === settings.unlistedEmotes) {
-      return false;
+      return;
     }
     const startLookup = !neededChannel && this.needsChannel;
     if (startLookup && !this.channel) {
       this.channelLookup = startChannelLookup();
     }
-    const catalogChanged = this.publishCatalog();
+    this.publishCatalog();
     if (providersChanged) {
       this.refresh();
     }
-    return catalogChanged;
   }
 
   retryFailed(): void {
@@ -282,7 +281,7 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
     });
   }
 
-  private publishCatalog(): boolean {
+  private publishCatalog(): void {
     const channelLogin = this.channelLogin;
     const catalog = createEmoteCatalog(channelLogin, this.emoteSets.current, this.settings);
     // Channel-specific filters also apply when all emote providers are disabled.
@@ -292,11 +291,10 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
       : compareEmoteCatalog(this.snapshot.catalog, catalog);
     if (change === 'unchanged') {
       this.publishStatus();
-      return false;
+      return;
     }
     this.snapshot = { catalog, status: this.readStatus(), channelLogin };
     this.onUpdate(change);
-    return true;
   }
 
   private publishStatus(): void {

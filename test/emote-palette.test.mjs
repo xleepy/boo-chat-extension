@@ -744,6 +744,10 @@ testInBrowser(
   (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
 );
 testInBrowser(
+  'cached emote replies keep their deadline and survive the clock moving backwards',
+  'emote-cache.fixture.ts',
+);
+testInBrowser(
   'FrankerFaceZ catalogs respect channel and global availability and image variants',
   'frankerfacez.fixture.ts',
 );
@@ -780,14 +784,24 @@ testInBrowser(
   'i18n.fixture.ts',
 );
 testInBrowser(
-  'regular emote srcset updates preserve focus on the image preview button',
-  'chat-image-mutations.fixture.ts',
+  'suggestions and emote insertion follow the focused editor while the old draft stays mounted',
+  'chat-mutations.fixture.ts',
+  (launch) =>
+    withChromeInput(launch, async ({ send, evaluate }) => {
+      await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+      await checkRenderedFixtureOutput({ evaluate });
+    }),
+  { pathname: '/editor-switch' },
+);
+testInBrowser(
+  'chat updates preserve preview focus, refresh pinned rows and discover bonus controls',
+  'chat-mutations.fixture.ts',
   (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
   { pathname: '/emote-srcset-focus' },
 );
 testInBrowser(
   'native GIF description updates preserve expansion and focus',
-  'chat-image-mutations.fixture.ts',
+  'chat-mutations.fixture.ts',
   (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
   { pathname: '/gif-description' },
 );

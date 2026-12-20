@@ -1,6 +1,6 @@
 import { applyAppearance } from '@/features/chat-appearance';
 import { ChannelPointCollector } from '@/features/channel-points';
-import { ChatRows, chatMutationTarget, OWNED } from '@/widgets/chat-messages';
+import { ChatRows } from '@/widgets/chat-messages';
 import { EmoteComposer } from '@/widgets/chat-composer';
 import { EmoteCatalogLoader } from './emote-catalog-loader';
 import { installChatSettingsEntry } from '@/widgets/settings-panel';
@@ -8,7 +8,7 @@ import { defaults, readLegacySettings, watchSettings } from '@/entities/settings
 import type { Settings } from '@/entities/settings';
 import { watchPreviewSites } from '@/entities/preview-site';
 import { createLocaleStore } from '@/shared/i18n';
-import { CHAT_ROOT, ROW, chatRoute, watchTwitchChatRewards } from '@/shared/lib/twitch';
+import { CHAT_ROOT, chatRoute, watchTwitchChatRewards } from '@/shared/lib/twitch';
 import type { ChatRoute } from '@/shared/lib/twitch';
 
 function containsChatRoot(node: Node): boolean {
@@ -49,7 +49,13 @@ class Chat {
       this.syncRoot();
     }
   });
-  private readonly rowObserver = new MutationObserver((records) => this.onChatChange(records));
+  private readonly chatObserver = new MutationObserver((records) => {
+    this.composer.syncEditor(records);
+    this.rows.handleMutations(records);
+    if (this.settings.autoClaimBonus) {
+      this.points.discover(records);
+    }
+  });
 
   constructor() {
     this.composer = new EmoteComposer({
@@ -104,14 +110,14 @@ class Chat {
     if (!next && !this.root) {
       return;
     }
-    this.rowObserver.disconnect();
+    this.chatObserver.disconnect();
     this.root = next;
     this.route = route;
     this.rows.mount(this.root);
     this.composer.mount(this.root);
     this.points.mount(this.root, this.settings.autoClaimBonus);
     if (this.root) {
-      this.rowObserver.observe(this.root, {
+      this.chatObserver.observe(this.root, {
         childList: true,
         subtree: true,
         characterData: true,
@@ -143,47 +149,8 @@ class Chat {
       this.points.mount(this.root, this.settings.autoClaimBonus);
     }
 
-    const catalogChanged = this.catalog.updateSettings(this.settings);
-    if (!catalogChanged) {
-      this.composer.updateSettings(patch);
-    }
-  }
-
-  private onChatChange(records: MutationRecord[]): void {
-    this.composer.syncEditor(records);
-    for (const record of records) {
-      const element = chatMutationTarget(record);
-      if (!element) {
-        continue;
-      }
-      if (record.attributeName === 'data-a-target' && element instanceof HTMLElement) {
-        this.rows.updateRowBoundary(element);
-      }
-      const row = element.closest<HTMLElement>(ROW);
-      if (record.attributeName === 'title' && row) {
-        this.rows.updateReplyTooltip(row);
-        continue;
-      }
-      if (row) {
-        this.rows.enqueue(row);
-      }
-
-      for (const node of record.addedNodes) {
-        if (!(node instanceof HTMLElement) || node.closest(OWNED)) {
-          continue;
-        }
-        this.rows.enqueueWithin(node);
-
-        if (!row && this.settings.autoClaimBonus) {
-          this.points.discover(node);
-        }
-      }
-      for (const node of record.removedNodes) {
-        if (node instanceof Element) {
-          this.rows.releaseRemoved(node);
-        }
-      }
-    }
+    this.catalog.updateSettings(this.settings);
+    this.composer.updateSettings(patch);
   }
 }
 

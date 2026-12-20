@@ -1,4 +1,7 @@
-const POINTS_SUMMARY = '[data-test-selector="community-points-summary"]';
+import { ROW } from '@/shared/lib/twitch';
+
+// Only Twitch's own controls outside chat messages can offer a bonus.
+const POINTS_SUMMARY = `[data-test-selector="community-points-summary"]:not(:is(${ROW}, .tcl-owned) *)`;
 const BONUS_BUTTON = [
   'button[aria-label="Claim Bonus"]',
   'button[aria-label="Получить бонус"]',
@@ -18,18 +21,24 @@ export class ChannelPointCollector {
     this.observe(root?.querySelector<HTMLElement>(POINTS_SUMMARY) ?? undefined);
   }
 
-  discover(node: HTMLElement): void {
+  discover(records: readonly MutationRecord[]): void {
     if (this.summary?.isConnected) {
       return;
     }
 
-    if (node.matches(POINTS_SUMMARY)) {
-      this.observe(node);
-      return;
-    }
-    const summary = node.querySelector<HTMLElement>(POINTS_SUMMARY);
-    if (summary) {
-      this.observe(summary);
+    for (const { addedNodes } of records) {
+      for (const node of addedNodes) {
+        if (!(node instanceof HTMLElement)) {
+          continue;
+        }
+        const summary = node.matches(POINTS_SUMMARY)
+          ? node
+          : node.querySelector<HTMLElement>(POINTS_SUMMARY);
+        if (summary) {
+          this.observe(summary);
+          return;
+        }
+      }
     }
   }
 

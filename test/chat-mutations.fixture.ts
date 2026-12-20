@@ -138,6 +138,34 @@ async function exerciseControlFocus(root: HTMLElement): Promise<void> {
   changeSetting('copyMessages', false);
 }
 
+async function exerciseBonusDiscovery(root: HTMLElement): Promise<void> {
+  const { row, body } = appendRow(root, 'Message');
+  const summary = document.createElement('div');
+  summary.dataset.testSelector = 'community-points-summary';
+  const button = summary.appendChild(document.createElement('button'));
+  button.setAttribute('aria-label', 'Claim Bonus');
+  let claimed = false;
+  button.addEventListener('click', () => {
+    claimed = true;
+  });
+  body.append(summary);
+  await nextFrame();
+  expect(!claimed, 'Ignore a bonus button inside a chat message');
+
+  const toolbar = document.createElement('div');
+  toolbar.append(summary);
+  changeSetting('autoClaimBonus', false);
+  root.append(toolbar);
+  await nextFrame();
+  expect(!claimed, 'Respect disabled bonus collection when a toolbar is added');
+  toolbar.remove();
+  changeSetting('autoClaimBonus', true);
+  root.append(toolbar);
+  await waitFor(() => claimed, 'Discover a bonus button in new chat controls');
+  toolbar.remove();
+  row.remove();
+}
+
 async function exerciseEditorRole(root: HTMLElement): Promise<void> {
   const input = root.appendChild(document.createElement('textarea'));
   await nextFrame();
@@ -161,6 +189,65 @@ async function exerciseEditorRole(root: HTMLElement): Promise<void> {
   await nextFrame();
   expect(!replacement.isConnected, 'Disconnect when the element loses its editor role');
   input.remove();
+}
+
+async function exerciseEditorSwitch(root: HTMLElement): Promise<void> {
+  changeSetting('insertOnRightClick', true);
+  const { row, body } = appendRow(root, '');
+  const emote = body.appendChild(new Image(28, 28));
+  emote.className = 'chat-line__message--emote';
+  emote.alt = 'Kappa';
+  emote.src = regularEmote;
+  const native = root.appendChild(document.createElement('div'));
+  native.className = 'autocomplete-match-list';
+  const option = native.appendChild(document.createElement('button'));
+  const preview = option.appendChild(new Image());
+  preview.alt = 'Kappa';
+  preview.src = 'https://static-cdn.jtvnw.net/emoticons/v2/1/default/dark/1.0';
+
+  function insertKappa(editor: HTMLTextAreaElement, expected: string): void {
+    emote.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    expect(document.activeElement === editor, 'Keep focus on the active editor after insertion');
+    expect(editor.value === expected, 'Insert the emote into the active draft');
+  }
+
+  const first = root.appendChild(document.createElement('textarea'));
+  first.dataset.aTarget = 'chat-input';
+  first.value = 'draft';
+  await waitFor(
+    () => first.previousElementSibling?.matches('.tcl-composer'),
+    'Attach the first editor',
+  );
+  first.hidden = true;
+  const second = document.createElement('textarea');
+  second.dataset.aTarget = 'chat-input';
+  root.prepend(second);
+  await waitFor(
+    () => second.previousElementSibling?.matches('.tcl-composer'),
+    'Attach the new first editor while the previous draft remains in the chat',
+  );
+  second.focus();
+  second.value = ':Kap';
+  second.dispatchEvent(new Event('input', { bubbles: true }));
+  await waitFor(
+    () => second.getAttribute('aria-controls') === 'tcl-emote-suggestions',
+    'Offer emotes on the replacement editor',
+  );
+  second.value = '';
+  insertKappa(second, 'Kappa ');
+  expect(first.value === 'draft', 'Preserve the previous draft');
+
+  first.hidden = false;
+  first.focus();
+  first.setSelectionRange(first.value.length, first.value.length);
+  insertKappa(first, 'draft Kappa ');
+  expect(second.value === 'Kappa ', 'Leave the replacement draft intact when focus returns');
+  expect(root.querySelectorAll('.tcl-composer').length === 1, 'Keep only one suggestion list');
+  first.remove();
+  second.remove();
+  native.remove();
+  row.remove();
+  changeSetting('insertOnRightClick', false);
 }
 
 async function exercisePinnedUpdates(root: HTMLElement): Promise<void> {
@@ -297,10 +384,15 @@ async function exercise(): Promise<void> {
   const root = document.body.appendChild(document.createElement('main'));
   root.className = 'chat-room';
   try {
-    if (location.pathname === '/emote-srcset-focus') {
+    if (location.pathname === '/editor-switch') {
+      await waitFor(() => document.hasFocus(), 'Focus the chat before switching inputs');
+      await startChat();
+      await exerciseEditorRole(root);
+      await exerciseEditorSwitch(root);
+    } else if (location.pathname === '/emote-srcset-focus') {
       await exercisePreviewFocus(root);
       await exerciseControlFocus(root);
-      await exerciseEditorRole(root);
+      await exerciseBonusDiscovery(root);
       await exercisePinnedUpdates(root);
     } else {
       await exerciseGifDescription(root);

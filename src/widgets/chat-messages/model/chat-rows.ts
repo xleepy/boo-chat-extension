@@ -6,7 +6,7 @@ import type { LocaleStore } from '@/shared/i18n';
 import { BODY, PINNED_MESSAGE, ROW, isTwitchGiantEmoteReward } from '@/shared/lib/twitch';
 import { matchRule, readRules } from '../lib/filters';
 import type { MessageText } from '../lib/filters';
-import { readMessage, readNativeGifs } from '../lib/message-source';
+import { chatMutationTarget, OWNED, readMessage, readNativeGifs } from '../lib/message-source';
 import type { MessageSource } from '../lib/message-source';
 import { ChatTooltips } from './chat-tooltips';
 import { CopyActions } from './copy-actions';
@@ -124,6 +124,36 @@ export class ChatRows {
     }
   }
 
+  handleMutations(records: readonly MutationRecord[]): void {
+    for (const record of records) {
+      const element = chatMutationTarget(record);
+      if (!element) {
+        continue;
+      }
+      if (record.attributeName === 'data-a-target' && element instanceof HTMLElement) {
+        this.updateRowBoundary(element);
+      }
+      const row = element.closest<HTMLElement>(ROW);
+      if (row && record.attributeName === 'title') {
+        this.updateReplyTooltip(row);
+        continue;
+      }
+      if (row) {
+        this.enqueue(row);
+      }
+      for (const node of record.addedNodes) {
+        if (node instanceof HTMLElement && !node.closest(OWNED)) {
+          this.enqueueWithin(node);
+        }
+      }
+      for (const node of record.removedNodes) {
+        if (node instanceof Element) {
+          this.releaseRemoved(node);
+        }
+      }
+    }
+  }
+
   releaseRemoved(container: Element): void {
     if (this.root?.contains(container)) {
       return;
@@ -166,7 +196,7 @@ export class ChatRows {
   }
 
   // Twitch can add or remove a nested message role without replacing any nodes.
-  updateRowBoundary(element: HTMLElement): void {
+  private updateRowBoundary(element: HTMLElement): void {
     if (!element.matches(ROW)) {
       this.releaseRow(element);
       return;
@@ -184,7 +214,7 @@ export class ChatRows {
     this.enqueue(wrapper);
   }
 
-  enqueueWithin(container: HTMLElement): void {
+  private enqueueWithin(container: HTMLElement): void {
     if (container.matches(ROW)) {
       this.queue.set(container, 'message');
     }

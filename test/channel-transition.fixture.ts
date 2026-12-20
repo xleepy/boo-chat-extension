@@ -66,7 +66,8 @@ async function exerciseCatalog(): Promise<void> {
 
   const updates: string[] = [];
   const loader = new EmoteCatalogLoader((change) => updates.push(change));
-  loader.updateSettings({ ...defaults, betterTTV: false, ffz: false });
+  const settings = { ...defaults, betterTTV: false, ffz: false };
+  loader.updateSettings(settings);
   const forChannel = (id?: string) => requests.filter((request) => request.channelId === id);
   const channelStatus = () => loader.current.status.sevenTV.channel;
   try {
@@ -123,7 +124,7 @@ async function exerciseCatalog(): Promise<void> {
       'An empty response should be a successful load',
     );
 
-    const shared = emote('Global');
+    const shared = { ...emote('Global'), listed: false };
     updates.length = 0;
     global.resolve({ ok: true, value: { emotes: [shared], expiresAt: Date.now() + 100 } });
     await waitFor(
@@ -142,6 +143,14 @@ async function exerciseCatalog(): Promise<void> {
       'Publish the new visibility of an existing code',
     );
     expect(updates.at(-1) === 'selection', 'Update only selection when a code becomes hidden');
+
+    updates.length = 0;
+    const listedOnly = { ...settings, unlistedEmotes: false };
+    loader.updateSettings(listedOnly);
+    expect(!loader.current.catalog.byCode.has('Global'), 'Apply the listing filter to chat');
+    loader.updateSettings({ ...listedOnly });
+    expect(updates.join() === 'messages', 'Notify once when reapplying the same listing filter');
+    expect(forChannel().length === 2, 'Reuse the loaded set for listing changes');
   } finally {
     loader.mount(undefined, secondRoute);
     root.remove();
