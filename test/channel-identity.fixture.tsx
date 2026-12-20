@@ -1,12 +1,13 @@
+import { memo } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import '@/app/entrypoints/twitch-channel';
 import { chatRoute, getChatChannel } from '@/shared/lib/twitch';
 import { expect, runFixture } from './browser-fixture';
 
-function Room({ channelLogin }: { channelLogin: string; channelID: string }) {
+const Room = memo(function Room({ channelLogin }: { channelLogin: string; channelID: string }) {
   return <div className="chat-room">{channelLogin}</div>;
-}
+});
 
 const result = document.querySelector<HTMLOutputElement>('#result');
 expect(result, 'Missing result element');
@@ -30,6 +31,8 @@ void runFixture(result, async () => {
     expect(!channel(), 'The previous React tree is not evidence that navigation has finished');
     flushSync(() => root.render(<Room channelLogin="alpha" channelID="1" />));
     expect(channel()?.id === '1', 'Read the first broadcaster on return');
+    flushSync(() => root.render(<Room channelLogin="alpha" channelID="1" />));
+    expect(channel()?.id === '1', 'Keep the committed branch when React reuses its children');
   } finally {
     root.unmount();
     host.remove();

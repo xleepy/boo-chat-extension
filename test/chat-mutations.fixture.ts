@@ -278,6 +278,7 @@ async function exerciseDeletedMessages(root: HTMLElement): Promise<void> {
   await waitFor(copy, 'Read the first message');
 
   history.pushState(null, '', '/second');
+  expect(!copy(), 'Release the copy control on navigation');
   await waitFor(copy, 'Render the old line while the new channel is mounting');
   props.message = { id: 'second' };
   const notice = document.createElement('span');
@@ -293,12 +294,42 @@ async function exerciseDeletedMessages(root: HTMLElement): Promise<void> {
   await waitFor(restored, 'Restore a known message');
   expect(restored()?.textContent === 'Second message', 'Restore the matching text');
 
+  original.body.replaceChildren('Another message from Sam');
+  await waitFor(
+    () => !original.row.classList.contains('tcl-row-deleted'),
+    'Display the next message',
+  );
+  props.message = { id: 'third' };
+  original.body.replaceChildren(notice);
+  await waitFor(() => original.row.classList.contains('tcl-row-deleted'), 'Process a reused row');
+  expect(!restored(), 'Reject another message in the same channel');
+
+  original.body.replaceChildren('Text before navigation');
+  await waitFor(copy, 'Read the last message before changing channels');
+  history.pushState(null, '', '/third');
+  await waitFor(copy, 'Keep a line visible during navigation');
+  original.body.replaceChildren(notice);
+  await waitFor(() => original.row.classList.contains('tcl-row-deleted'), 'Process a retained row');
+  expect(!restored(), 'The old channel still owns a retained message');
+
+  props.message = { id: 'fourth' };
   delete original.row.dataset.aUser;
   original.body.replaceChildren('Unknown author');
-  await waitFor(() => !restored(), 'Render an anonymous row');
+  await waitFor(copy, 'Render an anonymous row');
   original.body.replaceChildren(notice);
-  await waitFor(() => original.row.classList.contains('tcl-row-deleted'), 'Process anonymous deletion');
+  await waitFor(
+    () => original.row.classList.contains('tcl-row-deleted'),
+    'Process anonymous deletion',
+  );
   expect(!restored(), 'Empty author names cannot identify a deleted message');
+
+  props.message = { id: '' };
+  original.row.dataset.aUser = 'sam';
+  original.body.replaceChildren('Missing message ID');
+  await waitFor(copy, 'Render a row without an ID');
+  original.body.replaceChildren(notice);
+  await waitFor(() => original.row.classList.contains('tcl-row-deleted'), 'Process a missing ID');
+  expect(!restored(), 'An author alone cannot identify a deleted message');
 }
 
 async function exerciseCombinedSettings(root: HTMLElement): Promise<void> {

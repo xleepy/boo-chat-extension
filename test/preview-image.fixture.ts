@@ -1489,9 +1489,12 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
 }
 
 async function checkPreviewMenu(): Promise<void> {
+  await import('@/app/entrypoints/twitch-channel');
   const { row, body } = chatLink('https://images.example.test/photo.png');
   row.dataset.aUser = 'viewer';
-  row.dataset.id = 'preview-message';
+  Object.assign(row, {
+    __reactFiber$fixture: { memoizedProps: { message: { id: 'preview-message' } } },
+  });
   const nextRow = document.createElement('div');
   nextRow.className = 'chat-line__message test-hover';
   nextRow.textContent = 'Next message';
@@ -1507,7 +1510,7 @@ async function checkPreviewMenu(): Promise<void> {
     throw new Error('Opening the menu must not fetch the image');
   };
   await withChat({ settings, fetch }, async ({ root, rows }) => {
-    root.classList.add('tcl-dim-deleted');
+    root.classList.add('chat-room', 'tcl-dim-deleted');
     root.append(style, row, nextRow);
     rows.enqueue(row);
     await waitFor(() => row.querySelector('.tcl-preview-more'), 'Offer a preview in chat');

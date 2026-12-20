@@ -7,20 +7,25 @@ const BONUS_BUTTON = [
 ].join(', ');
 
 export class ChannelPointCollector {
+  private root?: HTMLElement;
   private summary?: HTMLElement;
   private readonly clicked = new WeakSet<HTMLButtonElement>();
   private readonly observer = new MutationObserver(() => this.claim());
 
   mount(root: HTMLElement | undefined, enabled: boolean): void {
-    if (!enabled) {
-      this.observe(undefined);
-      return;
-    }
-    this.observe(root?.querySelector<HTMLElement>(POINTS_SUMMARY) ?? undefined);
+    this.root = enabled ? root : undefined;
+    this.observe(this.root?.querySelector<HTMLElement>(POINTS_SUMMARY) ?? undefined);
   }
 
   discover(controls: readonly HTMLElement[]): void {
-    if (this.summary?.isConnected) {
+    if (!this.root) {
+      return;
+    }
+    if (this.summary) {
+      // The replacement can arrive before Twitch removes the old summary.
+      if (!this.root.contains(this.summary)) {
+        this.observe(this.root.querySelector<HTMLElement>(POINTS_SUMMARY) ?? undefined);
+      }
       return;
     }
 
@@ -55,7 +60,7 @@ export class ChannelPointCollector {
   }
 
   private claim(): void {
-    if (!this.summary?.isConnected) {
+    if (!this.summary?.isConnected || !this.root?.contains(this.summary)) {
       return;
     }
 

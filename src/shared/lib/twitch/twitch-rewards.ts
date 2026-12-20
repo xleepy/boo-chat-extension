@@ -1,7 +1,8 @@
 import { isRecord } from '../validation';
 import { requestPageData } from './page-events';
 import { CHAT_ROOT, ROW, chatRoute } from './twitch-dom';
-import { reactAncestors, reactProps } from './twitch-react';
+import { reactMessageId } from './twitch-message';
+import { reactAncestors } from './twitch-react';
 import type { Fiber } from './twitch-react';
 
 const WATCH_REWARDS = 'twitch-7tv-lite:watch-chat-rewards';
@@ -105,14 +106,6 @@ function giantRewardMessageId(event: unknown, source: ChatRewardSource): string 
   }
 }
 
-function messageId(row: Element): string | undefined {
-  for (const { message } of reactProps(row)) {
-    if (isRecord(message) && typeof message.id === 'string' && message.id) {
-      return message.id;
-    }
-  }
-}
-
 export function watchTwitchChatRewards(root: HTMLElement | undefined): void {
   (root ?? document).dispatchEvent(new Event(WATCH_REWARDS, { bubbles: true }));
 }
@@ -183,7 +176,7 @@ export function installTwitchRewardReader(): void {
     if (!(target instanceof Element) || !root?.contains(target) || !target.matches(ROW)) {
       return;
     }
-    const id = messageId(target);
+    const id = reactMessageId(target);
     if (id && giantMessages.has(id)) {
       target.dispatchEvent(new CustomEvent(GIANT_REWARD.response, { detail: true }));
     }
