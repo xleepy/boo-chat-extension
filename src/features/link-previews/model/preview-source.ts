@@ -45,8 +45,9 @@ function giphyPreviewUrl(url: URL): URL | undefined {
   let id =
     pathname.match(/\/media\/(?:v1\.[^/]+\/)?([a-z0-9]+)(?:\/|$)/i)?.[1] ??
     pathname.match(/^\/embed\/([a-z0-9]+)\/?$/i)?.[1];
-  if (!id && pathname.startsWith('/gifs/')) {
-    const slug = pathname.split('/').filter(Boolean).at(-1);
+  const slugPrefix = '/gifs/';
+  if (!id && pathname.startsWith(slugPrefix)) {
+    const slug = pathname.slice(slugPrefix.length).split('/').filter(Boolean).at(-1);
     id = slug?.split('-').at(-1);
   }
   if (id && /^[a-z0-9]+$/i.test(id)) {

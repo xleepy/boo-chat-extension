@@ -131,6 +131,7 @@ function checkProviderLinks(): void {
     ['https://www.7tv.app/emotes/' + id + '/', 'https://cdn.7tv.app/emote/' + id + '/2x.webp'],
     ['https://imgur.com/Ab123/?source=chat', 'https://i.imgur.com/Ab123.jpg'],
     ['https://giphy.com/embed/Boo123', 'https://i.giphy.com/Boo123.webp'],
+    ['https://giphy.com/gifs/boo-Boo123/', 'https://i.giphy.com/Boo123.webp'],
     ['https://media.giphy.com/media/v1.fixture/Boo123/', 'https://i.giphy.com/Boo123.webp'],
     [kappa, kappa],
   ];
@@ -140,9 +141,18 @@ function checkProviderLinks(): void {
     expect(source.target.href === link, 'Preserve the original link for clicks');
     expect(source.requestUrl.href === image, 'Use the image URL for consent and download');
   }
-  for (const link of ['https://notgiphy.com/embed/Boo123', 'https://other.imgur.com/Ab123']) {
-    const source = resolvePreviewSource(new URL(link), 'preview');
+  const ordinaryLinks = [
+    'https://notgiphy.com/embed/Boo123',
+    'https://other.imgur.com/Ab123',
+    'https://giphy.com/gifs/',
+    'https://giphy.com/gifs///?search=boo',
+  ];
+  for (const link of ordinaryLinks) {
+    const target = new URL(link);
+    const source = resolvePreviewSource(target, 'preview');
     expect(source && source !== 'hide' && source.purpose === 'link', 'Keep ordinary link ' + link);
+    expect(source.requestUrl.href === link, 'Keep the original request URL for ' + link);
+    expect(resolvePreviewSource(target, 'hide') === undefined, 'Do not hide ' + link);
   }
 }
 
@@ -583,6 +593,13 @@ async function installPreviewStorage(origin: string): Promise<Record<string, unk
   );
   chromePreviewGrants.delete(retained + '/*');
   delete storedSettings.backgroundPreviewSites;
+
+  expect(receiveMessage, 'The worker should listen for preview requests');
+  const options = { id: extensionId, url: chrome.runtime.getURL('options.html') };
+  const request = { type: 'request-preview-access', url: origin + '/image.png' };
+  const accepted = receiveMessage(request, options, () => {});
+  expect(accepted === false, 'Only Twitch may request preview access');
+  expect(chromePreviewRequests.length === 0, 'Do not prompt for access from the options page');
   return storedSettings;
 }
 
@@ -598,6 +615,7 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
   await checkUnsubscribeDuringSiteUpdate();
   const storedSettings = await installPreviewStorage(origin);
   storedSettings.linkCheckSites = [savedLinkOrigin];
+  const initialSites = JSON.stringify(storedSettings);
   const invalidChanges = [
     { action: 'set-link-mode', mode: 'unknown' },
     { action: 'set-link-mode', mode: 'constructor' },
@@ -614,6 +632,10 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
     });
     expect(reply === undefined, 'Reject invalid preview site change ' + JSON.stringify(change));
   }
+  // Grant checks run on the same queue as permission changes.
+  await chrome.runtime.sendMessage({ type: 'has-preview-grant', site: savedLinkOrigin });
+  expect(JSON.stringify(storedSettings) === initialSites, 'Rejected changes must not alter sites');
+
   const knownImageUrl = origin + '/image.jpeg';
   const manualImageUrl = origin + '/manual';
   const imageUrl = origin + '/images?q=thumbnail&s=10';

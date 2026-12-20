@@ -209,7 +209,14 @@ async function exerciseGiantEmotes(): Promise<void> {
         separated.body.querySelector('a.tcl-emote img[alt="Glow"]'),
       'A Twitch link between two emotes must break the overlay composition',
     );
-    expect(!separated.body.querySelector('img[alt="First"]'), 'Keep the original link label');
+    expect(
+      separated.body.contains(link) && link.checkVisibility({ visibilityProperty: true }),
+      'Keep the original Twitch link visible',
+    );
+    expect(
+      link.textContent === 'First' && !separated.body.querySelector('img[alt="First"]'),
+      'Keep the original link label even when it matches an emote code',
+    );
     expect(
       giant.body.querySelector('img[alt="First"]') &&
         layered.body.querySelector('img[alt="First"]'),

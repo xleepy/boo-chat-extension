@@ -490,8 +490,10 @@ function runScenario(root: HTMLElement): Promise<void> {
       return exerciseCombinedSettings(root);
     case '/emote-srcset-focus':
       return exerciseChatUpdates(root);
-    default:
+    case '/gif-description':
       return exerciseGifDescription(root);
+    default:
+      throw new Error('Unknown chat mutation scenario: ' + location.pathname);
   }
 }
 
