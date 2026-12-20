@@ -143,7 +143,7 @@ function checkUnsupportedImageLink(extension: string): void {
       previews,
     );
     try {
-      renderer.existingLink(anchor);
+      renderer.renderPart(anchor);
       previews.finish();
       expect(
         anchor.classList.contains('tcl-source-hidden') === (mode === 'hide'),
@@ -651,9 +651,9 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
   );
   const renderLinks = () => {
     for (const link of inlineLinks) {
-      renderer.existingLink(link);
+      renderer.renderPart(link);
     }
-    renderer.fragment(articleText, articleUrl);
+    renderer.renderPart(articleText);
     previews.finish();
   };
   const previewButton = (link: HTMLAnchorElement, action: 'once' | 'remember') =>

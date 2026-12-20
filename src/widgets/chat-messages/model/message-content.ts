@@ -161,7 +161,20 @@ export class MessageRenderer {
     ) => void,
   ) {}
 
-  nativeEmote(image: HTMLImageElement): void {
+  renderPart(part: HTMLElement): void {
+    if (part instanceof HTMLAnchorElement) {
+      return this.existingLink(part);
+    }
+    if (part instanceof HTMLImageElement) {
+      return this.nativeEmote(part);
+    }
+    const text = part.textContent;
+    if (text) {
+      this.fragment(part, text);
+    }
+  }
+
+  private nativeEmote(image: HTMLImageElement): void {
     const host = image.parentElement;
     if (!host) {
       this.currentEmote = undefined;
@@ -170,7 +183,7 @@ export class MessageRenderer {
     this.currentEmote = { base: image, host, layers: [] };
   }
 
-  existingLink(anchor: HTMLAnchorElement): void {
+  private existingLink(anchor: HTMLAnchorElement): void {
     this.currentEmote = undefined;
     const url = webUrl(anchor.href);
     if (url) {
@@ -178,7 +191,7 @@ export class MessageRenderer {
     }
   }
 
-  fragment(source: HTMLElement, text: string): void {
+  private fragment(source: HTMLElement, text: string): void {
     let replacement: HTMLSpanElement | undefined;
     let plainText = '';
     let whitespace = '';

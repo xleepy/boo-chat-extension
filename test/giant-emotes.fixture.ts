@@ -153,6 +153,13 @@ async function exerciseGiantEmotes(): Promise<void> {
   const layered = rewardRow(root, 'layered-message', 'First BTTV ', 'Glow Spark');
   const native = rewardRow(root, 'native-message', ' Glow');
   const nativeControl = addNativeEmote(native.body);
+  const separated = rewardRow(root, 'link-between-emotes', ' Glow');
+  const link = document.createElement('a');
+  link.className = 'link-fragment';
+  link.href = 'https://example.com/';
+  link.textContent = 'First';
+  separated.body.prepend(link);
+  addNativeEmote(separated.body);
   const assets = rewardRow(root, 'asset-message', 'BTTV StaticLayer');
   const staticSource = sevenTVImageUrl(id, 'static');
   let layerSources: { large: string; fallback: string } | undefined;
@@ -197,6 +204,12 @@ async function exerciseGiantEmotes(): Promise<void> {
     await expectGiantComposition(giant.row, 'yoshiJAM', []);
     await expectGiantComposition(layered.row, 'BTTV', ['Glow', 'Spark']);
     await expectGiantComposition(native.row, 'Kappa', ['Glow']);
+    expect(
+      !separated.body.querySelector('.tcl-emote-layer') &&
+        separated.body.querySelector('a.tcl-emote img[alt="Glow"]'),
+      'A Twitch link between two emotes must break the overlay composition',
+    );
+    expect(!separated.body.querySelector('img[alt="First"]'), 'Keep the original link label');
     expect(
       giant.body.querySelector('img[alt="First"]') &&
         layered.body.querySelector('img[alt="First"]'),

@@ -466,6 +466,35 @@ async function exerciseGifDescription(root: HTMLElement): Promise<void> {
   expect(image.classList.contains('tcl-source-hidden'), 'Collapse a replacement GIF node');
 }
 
+async function exerciseEditorChanges(root: HTMLElement): Promise<void> {
+  await waitFor(() => document.hasFocus(), 'Focus the chat before switching inputs');
+  await startChat();
+  await exerciseEditorRole(root);
+  await exerciseEditorSwitch(root);
+}
+
+async function exerciseChatUpdates(root: HTMLElement): Promise<void> {
+  await exercisePreviewFocus(root);
+  await exerciseControlFocus(root);
+  await exerciseBonusDiscovery(root);
+  await exercisePinnedUpdates(root);
+}
+
+function runScenario(root: HTMLElement): Promise<void> {
+  switch (location.pathname) {
+    case '/editor-switch':
+      return exerciseEditorChanges(root);
+    case '/control-search':
+      return exerciseControlSearches(root);
+    case '/combined-settings':
+      return exerciseCombinedSettings(root);
+    case '/emote-srcset-focus':
+      return exerciseChatUpdates(root);
+    default:
+      return exerciseGifDescription(root);
+  }
+}
+
 async function exercise(): Promise<void> {
   const settings = {
     language: 'en',
@@ -500,23 +529,7 @@ async function exercise(): Promise<void> {
   const root = document.body.appendChild(document.createElement('main'));
   root.className = 'chat-room';
   try {
-    if (location.pathname === '/editor-switch') {
-      await waitFor(() => document.hasFocus(), 'Focus the chat before switching inputs');
-      await startChat();
-      await exerciseEditorRole(root);
-      await exerciseEditorSwitch(root);
-    } else if (location.pathname === '/control-search') {
-      await exerciseControlSearches(root);
-    } else if (location.pathname === '/combined-settings') {
-      await exerciseCombinedSettings(root);
-    } else if (location.pathname === '/emote-srcset-focus') {
-      await exercisePreviewFocus(root);
-      await exerciseControlFocus(root);
-      await exerciseBonusDiscovery(root);
-      await exercisePinnedUpdates(root);
-    } else {
-      await exerciseGifDescription(root);
-    }
+    await runScenario(root);
   } finally {
     root.remove();
   }
