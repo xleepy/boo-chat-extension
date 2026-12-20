@@ -451,8 +451,18 @@ async function exerciseImport(): Promise<void> {
     expect(emptyImport === 'empty', 'Empty filters should leave the one-time import available');
     expect(!Object.hasOwn(local.data, 'rteSettingsImported'), 'Leave the import marker unset');
 
-    const fontSizeProposal = { fontSize: 0 };
-    await send({ type: 'stage-legacy-settings', settings: fontSizeProposal }, twitch);
+    const proposal = { type: 'stage-legacy-settings', settings: { fontSize: 0 } };
+    const frameReply = await send(proposal, { ...twitch, frameId: 1 });
+    expect(frameReply === undefined, 'Only the main Twitch frame may stage an import');
+
+    const otherPage = { id: extensionId, origin: 'https://example.test' };
+    const writeReply = await send(
+      { type: 'save-settings', settings: proposal.settings },
+      otherPage,
+    );
+    expect(writeReply === undefined, 'Only Twitch and the options page may save settings');
+
+    await send(proposal, twitch);
     expect(Object.keys(local.data).length === 2, 'Staging should leave saved settings unchanged');
     const toggle = await waitFor(
       reviewToggle,

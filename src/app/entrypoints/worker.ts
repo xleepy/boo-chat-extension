@@ -17,12 +17,48 @@ import {
 import { isRecord } from '@/shared/lib/validation';
 import { StorageWriteError, writeLocalChanges } from '@/shared/lib/worker-write';
 
+type WorkerMessage = Record<string, unknown>;
+
 let pendingWrite: Promise<unknown> = Promise.resolve();
 
 function queueWrite<Result>(write: () => Promise<Result>): Promise<Result> {
   const operation = pendingWrite.then(write);
   pendingWrite = operation.catch(() => {});
   return operation;
+}
+
+function isChannelId(value: unknown): value is string {
+  return typeof value === 'string' && /^\d{1,20}$/.test(value);
+}
+
+function isRefreshTimestamp(value: unknown): value is number {
+  return (
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= Date.now()
+  );
+}
+
+function handleLoadEmotes(message: WorkerMessage) {
+  const { provider, channelId, refreshAfter } = message;
+  if (!isEmoteProvider(provider)) {
+    return;
+  }
+  if (channelId !== undefined && !isChannelId(channelId)) {
+    return;
+  }
+  if (refreshAfter !== undefined) {
+    if (!channelId || !isRefreshTimestamp(refreshAfter)) {
+      return;
+    }
+  }
+  return loadEmotes(provider, { channelId, refreshAfter });
+}
+
+function handleRecentEmote(value: unknown): Promise<void> | undefined {
+  const emote = parseRecentSelection(value);
+  if (!emote) {
+    return;
+  }
+  return queueWrite(() => saveRecentEmote(emote));
 }
 
 function writeSettings(input: unknown): Promise<void> {
@@ -132,6 +168,17 @@ async function optionalPreviewGrant(
   }
 }
 
+function hasPreviewGrant(value: unknown): Promise<boolean> | undefined {
+  const site = previewSite(value);
+  if (!site) {
+    return;
+  }
+  return queueWrite(async () => {
+    const grant = await optionalPreviewGrant(site);
+    return Boolean(grant);
+  });
+}
+
 async function revokePreviewAccess(site: string): Promise<void> {
   const permission = await optionalPreviewGrant(site);
   if (!permission) {
@@ -147,7 +194,7 @@ async function revokePreviewAccess(site: string): Promise<void> {
   }
 }
 
-function updatePreviewSite(message: Record<string, unknown>): Promise<void> | undefined {
+function updatePreviewSite(message: WorkerMessage): Promise<void> | undefined {
   const site = previewSite(message.site);
   const permissions = previewSitePermissions(message);
   if (!site || !permissions) {
@@ -159,6 +206,39 @@ function updatePreviewSite(message: Record<string, unknown>): Promise<void> | un
     }
     await storePreviewSite(site, permissions);
   });
+}
+
+function dispatchMessage(
+  message: WorkerMessage,
+  sender: chrome.runtime.MessageSender,
+): Promise<unknown> | undefined {
+  const isTwitch = sender.origin === 'https://www.twitch.tv';
+  const isOptions = sender.url === chrome.runtime.getURL('options.html');
+  const isMainTwitchFrame = isTwitch && sender.frameId === 0;
+  if (!isTwitch && !isOptions) {
+    return;
+  }
+
+  switch (message.type) {
+    case 'load-emotes':
+      return isTwitch ? handleLoadEmotes(message) : undefined;
+    case 'record-recent-emote':
+      return isTwitch ? handleRecentEmote(message.emote) : undefined;
+    case 'save-settings':
+      return writeSettings(message.settings);
+    case 'stage-legacy-settings':
+      return isMainTwitchFrame ? queueWrite(() => stageLegacyImport(message.settings)) : undefined;
+    case 'import-settings':
+      return isOptions ? queueWrite(() => applyLegacyImport(message.settings)) : undefined;
+    case 'open-options':
+      return isTwitch ? chrome.runtime.openOptionsPage() : undefined;
+    case 'request-preview-access':
+      return isTwitch ? requestPreviewAccess(message.url) : undefined;
+    case 'change-preview-site':
+      return updatePreviewSite(message);
+    case 'has-preview-grant':
+      return hasPreviewGrant(message.site);
+  }
 }
 
 chrome.permissions.onRemoved.addListener(({ origins }) => {
@@ -178,61 +258,7 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, respond) => {
     return false;
   }
 
-  const isTwitch = sender.origin === 'https://www.twitch.tv';
-  const isOptions = sender.url === chrome.runtime.getURL('options.html');
-  const { type, channelId, provider } = raw;
-  let result: Promise<unknown> | undefined;
-
-  if (type === 'load-emotes' && isTwitch) {
-    if (!isEmoteProvider(provider)) {
-      return false;
-    }
-    if (channelId !== undefined) {
-      if (typeof channelId !== 'string' || !/^\d{1,20}$/.test(channelId)) {
-        return false;
-      }
-    }
-    const { refreshAfter } = raw;
-    if (refreshAfter !== undefined) {
-      if (!channelId) {
-        return false;
-      }
-      if (typeof refreshAfter !== 'number' || !Number.isSafeInteger(refreshAfter)) {
-        return false;
-      }
-      if (refreshAfter < 0 || refreshAfter > Date.now()) {
-        return false;
-      }
-    }
-    result = loadEmotes(provider, { channelId, refreshAfter });
-  } else if (type === 'record-recent-emote' && isTwitch) {
-    const emote = parseRecentSelection(raw.emote);
-    if (!emote) {
-      return false;
-    }
-    result = queueWrite(() => saveRecentEmote(emote));
-  } else if (type === 'save-settings' && (isOptions || isTwitch)) {
-    result = writeSettings(raw.settings);
-  } else if (type === 'stage-legacy-settings' && isTwitch && sender.frameId === 0) {
-    result = queueWrite(() => stageLegacyImport(raw.settings));
-  } else if (type === 'import-settings' && isOptions) {
-    result = queueWrite(() => applyLegacyImport(raw.settings));
-  } else if (type === 'open-options' && isTwitch) {
-    result = chrome.runtime.openOptionsPage();
-  } else if (type === 'request-preview-access' && isTwitch) {
-    result = requestPreviewAccess(raw.url);
-  } else if (type === 'change-preview-site' && (isOptions || isTwitch)) {
-    result = updatePreviewSite(raw);
-  } else if (type === 'has-preview-grant' && (isOptions || isTwitch)) {
-    const site = previewSite(raw.site);
-    if (!site) {
-      return false;
-    }
-    result = queueWrite(async () => {
-      const grant = await optionalPreviewGrant(site);
-      return Boolean(grant);
-    });
-  }
+  const result = dispatchMessage(raw, sender);
   if (!result) {
     return false;
   }
