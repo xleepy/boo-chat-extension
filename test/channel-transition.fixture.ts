@@ -99,9 +99,12 @@ async function exerciseCatalog(): Promise<void> {
       'The global set should still be pending',
     );
 
+    const failed = loader.current.status;
     loader.retryFailed();
     loader.retryFailed();
     expect(channelStatus() === 'loading', 'Retry should publish loading');
+    expect(failed.sevenTV.channel === 'failed', 'Keep the previous channel status');
+    expect(loader.current.status.ffz === failed.ffz, 'Keep unrelated provider statuses on retry');
     expect(forChannel('2').length === 2, 'Retry should start only one channel request');
     expect(forChannel().length === 1, 'Retry should keep the pending global request');
     for (const value of [
@@ -147,7 +150,9 @@ async function exerciseCatalog(): Promise<void> {
 
     updates.length = 0;
     const listedOnly = { ...settings, unlistedEmotes: false };
+    const status = loader.current.status;
     loader.updateSettings(listedOnly);
+    expect(loader.current.status === status, 'Keep all statuses when only visibility changes');
     expect(!loader.current.catalog.byCode.has('Global'), 'Apply the listing filter to chat');
     loader.updateSettings({ ...listedOnly });
     expect(updates.join() === 'messages', 'Notify once when reapplying the same listing filter');

@@ -41,6 +41,8 @@ export function connectDraftHistory(
   let updatingDisplay = false;
 
   function withHistory(history: SlateHistory, action: () => void): void {
+    // Slate records edits on the live editor. Swap histories only for this
+    // synchronous action to keep preview changes out of the user's undo stack.
     const previous = editor.history;
     editor.history = history;
     updatingDisplay = true;
@@ -134,6 +136,8 @@ export function connectDraftHistory(
 
   const undoEdit = () => replay('undos', undo);
   const redoEdit = () => replay('redos', redo);
+  // Twitch calls these methods on its editor. Restore each original on detach
+  // only if our wrapper is still installed.
   editor.apply = applyEdit;
   editor.undo = undoEdit;
   editor.redo = redoEdit;

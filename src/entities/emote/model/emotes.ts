@@ -4,7 +4,9 @@ export const emoteScopes = ['channel', 'global'] as const;
 
 export type EmoteProvider = (typeof emoteProviders)[number];
 export type EmoteScope = (typeof emoteScopes)[number];
-export type EmoteSets<T> = Record<EmoteProvider, Record<EmoteScope, T>>;
+export type EmoteSets<T> = {
+  readonly [provider in EmoteProvider]: Readonly<Record<EmoteScope, T>>;
+};
 export const emoteProviderNames: Record<EmoteProvider, string> = {
   sevenTV: '7TV',
   betterTTV: 'BetterTTV',
@@ -31,25 +33,25 @@ export function hasEmoteProvider(settings: Record<EmoteProvider, boolean>): bool
 }
 
 export interface EmoteIdentity {
-  provider: EmoteProvider;
-  id: string;
-  code: string;
+  readonly provider: EmoteProvider;
+  readonly id: string;
+  readonly code: string;
 }
 
 export type EmoteSelection = EmoteIdentity | { code: string; provider?: never; id?: never };
 
 export interface Emote extends EmoteIdentity {
-  page: string;
-  image: string;
-  stillImage?: string;
-  largeImage?: string;
-  largeStillImage?: string;
-  width: number;
-  height: number;
-  listed: boolean;
+  readonly page: string;
+  readonly image: string;
+  readonly stillImage?: string;
+  readonly largeImage?: string;
+  readonly largeStillImage?: string;
+  readonly width: number;
+  readonly height: number;
+  readonly listed: boolean;
   // Hidden codes still render in chat when typed, but aren't offered for selection.
-  hidden?: boolean;
-  overlay: boolean;
+  readonly hidden?: boolean;
+  readonly overlay: boolean;
 }
 
 export interface SevenTVChannel {
@@ -58,8 +60,8 @@ export interface SevenTVChannel {
 }
 
 export interface EmoteSet {
-  emotes: Emote[];
-  sevenTVChannel?: SevenTVChannel;
+  readonly emotes: readonly Emote[];
+  readonly sevenTVChannel?: SevenTVChannel;
 }
 
 export interface CachedEmoteSet extends EmoteSet {

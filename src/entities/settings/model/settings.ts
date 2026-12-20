@@ -4,7 +4,7 @@ import { isRecord } from '@/shared/lib/validation';
 import { sendWorkerWrite } from '@/shared/lib/worker-write';
 import type { WriteResult } from '@/shared/lib/worker-write';
 
-export const defaults = {
+const defaultValues = {
   language: 'auto' as LanguagePreference,
   sevenTV: true,
   betterTTV: true,
@@ -49,9 +49,12 @@ export const defaults = {
   highlightOpacity: 25,
 };
 
-export type Settings = typeof defaults;
+export type Settings = typeof defaultValues;
 export type SettingKey = keyof Settings;
+export const defaults: Readonly<Settings> = defaultValues;
 const settingKeys = Object.keys(defaults) as SettingKey[];
+
+type SettingRanges = Partial<Record<SettingKey, readonly [number, number]>>;
 
 export const ranges = {
   emoteScale: [0.25, 3],
@@ -61,7 +64,7 @@ export const ranges = {
   fontSize: [0, 32],
   chatWidth: [0, 800],
   highlightOpacity: [5, 100],
-} satisfies Partial<Record<SettingKey, [number, number]>>;
+} as const satisfies SettingRanges;
 
 const choices: Partial<Record<SettingKey, readonly string[]>> = {
   language: ['auto', ...Object.keys(languageNames)],
@@ -71,7 +74,7 @@ const choices: Partial<Record<SettingKey, readonly string[]>> = {
 };
 
 function normalizeNumberSetting(key: SettingKey, input: number): number | undefined {
-  const limits: Partial<Record<SettingKey, [number, number]>> = ranges;
+  const limits: SettingRanges = ranges;
   const range = limits[key];
   if (!range) {
     return;

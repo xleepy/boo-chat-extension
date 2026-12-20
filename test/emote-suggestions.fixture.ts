@@ -89,16 +89,18 @@ async function exerciseSuggestions(): Promise<void> {
   const betterTTV = externalEmote('betterTTV', 'FixtureClap');
   const ffz = externalEmote('ffz', 'CatBag');
   const secret = { ...externalEmote('ffz', 'ZrehplaR'), hidden: true };
-  const current = {
+  let current: EmoteCatalogSnapshot = {
     catalog: catalogWith(sevenTV, betterTTV, ffz, secret),
     status: mapEmoteProviders(() => ({ channel: 'ready', global: 'ready' })),
-  } satisfies EmoteCatalogSnapshot;
-  let settings = { ...defaults };
+  };
+  let settings = defaults;
   const composer = new EmoteComposer({
     settings: () => settings,
     locale: createLocaleStore('en'),
     emotes: {
-      current,
+      get current() {
+        return current;
+      },
       retryFailed() {},
     },
   });
@@ -280,6 +282,13 @@ async function exerciseSuggestions(): Promise<void> {
 
     type(':fi');
     expect(srcsetReads > 0, 'Read the Twitch image when its code matches again');
+    twitch.id = 'native-fixture-twitch';
+    editor.setAttribute('aria-activedescendant', twitch.id);
+    await nextSuggestionsFrame();
+    expect(
+      editor.getAttribute('aria-activedescendant') === LIST_ID + '-0',
+      'Keep the Boo selection active when Twitch updates its own selection',
+    );
     press('Escape');
     expect(!codes() && reachedTwitch, 'Close Boo and let Twitch clear its selection');
     expect(
@@ -289,6 +298,10 @@ async function exerciseSuggestions(): Promise<void> {
     expect(
       editor.getAttribute('aria-controls') === native.id,
       'Restore the original ARIA reference',
+    );
+    expect(
+      editor.getAttribute('aria-activedescendant') === twitch.id,
+      'Restore the latest Twitch selection independently of the original list reference',
     );
 
     const mention = document.createElement('button');
@@ -360,7 +373,10 @@ async function exerciseSuggestions(): Promise<void> {
     }
     const hiddenMatch = { ...externalEmote('sevenTV', 'LimitHidden'), hidden: true };
     const visible = Array.from({ length: 9 }, (_, i) => externalEmote('sevenTV', 'Limit' + i));
-    current.catalog = catalogWith(hiddenMatch, ...visible, externalEmote('ffz', 'İstanbul'));
+    current = {
+      ...current,
+      catalog: catalogWith(hiddenMatch, ...visible, externalEmote('ffz', 'İstanbul')),
+    };
     const nativeMatch = twitchOption('LimitTwitch', CDN + '3/default/dark/1.0');
     let visibilityChecks = 0;
     const checkVisibility = nativeMatch.checkVisibility.bind(nativeMatch);

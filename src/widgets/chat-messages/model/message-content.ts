@@ -332,6 +332,8 @@ export class MessageRenderer {
     image.classList.add('tcl-emote-layer');
     image.addEventListener('error', () => image.remove(), { once: true });
     this.changes.overlay(composition.host, image);
+    // The giant emote selected earlier in this message needs any later overlays
+    // on the same composition, even when they come from another provider.
     composition.layers.push(image);
     this.selectGiantEmote(composition, emote);
   }

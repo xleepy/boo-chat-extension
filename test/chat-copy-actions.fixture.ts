@@ -212,7 +212,7 @@ async function exerciseNativeGifs(): Promise<void> {
   text.after(image);
   root.append(row);
   document.body.append(root);
-  const settings = { ...defaults, hideNativeGifs: true };
+  let settings = { ...defaults, hideNativeGifs: true };
   const rows = new ChatRows(createLocaleStore('en'), () => ({ settings, emotes: new Map() }));
   rows.mount(root);
   try {
@@ -242,7 +242,7 @@ async function exerciseNativeGifs(): Promise<void> {
     await nextFrame();
     expect(image.classList.contains('tcl-source-hidden'), 'Collapse a replacement GIF source set');
 
-    settings.hideNativeGifs = false;
+    settings = { ...settings, hideNativeGifs: false };
     rows.updateSettings({ hideNativeGifs: false });
     await nextFrame();
     expect(!image.classList.contains('tcl-source-hidden'), 'Restore native GIF visibility');

@@ -12,7 +12,7 @@ import type {
 } from './emotes';
 
 export class ChatEmoteSets {
-  private readonly sets: EmoteSets<{ emotes: Emote[] }> = mapEmoteProviders(() => ({
+  private sets: EmoteSets<EmoteSet> = mapEmoteProviders(() => ({
     channel: { emotes: [] },
     global: { emotes: [] },
   }));
@@ -29,17 +29,16 @@ export class ChatEmoteSets {
     },
   ) {}
 
-  get current(): EmoteSets<{ readonly emotes: readonly Emote[] }> {
+  get current(): EmoteSets<EmoteSet> {
     return this.sets;
   }
 
   replace(provider: EmoteProvider, scope: EmoteScope, { emotes, sevenTVChannel }: EmoteSet): void {
-    const set = this.sets[provider][scope];
     if (scope === 'channel' && provider === 'betterTTV') {
-      set.emotes = this.betterTTVChanges.reconcile(emotes);
+      this.updateEmotes(provider, scope, this.betterTTVChanges.reconcile(emotes));
       return;
     }
-    set.emotes = emotes;
+    this.updateEmotes(provider, scope, emotes);
     if (scope === 'global' || provider !== 'sevenTV') {
       return;
     }
@@ -70,8 +69,21 @@ export class ChatEmoteSets {
     this.syncBetterTTVWatch(undefined);
     this.betterTTVChanges = new BetterTTVChannelChanges();
     for (const provider of emoteProviders) {
-      this.sets[provider].channel.emotes = [];
+      if (this.sets[provider].channel.emotes.length) {
+        this.updateEmotes(provider, 'channel', []);
+      }
     }
+  }
+
+  private updateEmotes(provider: EmoteProvider, scope: EmoteScope, emotes: readonly Emote[]): void {
+    const sets = this.sets[provider];
+    if (sets[scope].emotes === emotes) {
+      return;
+    }
+    this.sets = {
+      ...this.sets,
+      [provider]: { ...sets, [scope]: { emotes } },
+    };
   }
 
   private syncSevenTVWatch(): void {
@@ -99,8 +111,12 @@ export class ChatEmoteSets {
       const stop = watchBetterTTVChannel(channelId, {
         onJoin: () => this.callbacks.onChannelRefresh('betterTTV'),
         onChange: (change) => {
-          const set = this.sets.betterTTV.channel;
-          set.emotes = this.betterTTVChanges.record(set.emotes, change);
+          const current = this.sets.betterTTV.channel.emotes;
+          const next = this.betterTTVChanges.record(current, change);
+          if (next === current) {
+            return;
+          }
+          this.updateEmotes('betterTTV', 'channel', next);
           this.callbacks.onLiveChange();
         },
       });

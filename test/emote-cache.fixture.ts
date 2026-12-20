@@ -70,7 +70,7 @@ async function checkRefreshAfterFailure(): Promise<void> {
   expect(reads === 2 && !refreshed.emotes.length, 'Refresh once even when the first request fails');
 }
 
-async function exercise(): Promise<void> {
+async function checkGlobalCache(): Promise<void> {
   const start = Date.now();
   let now = start;
   let reads = 0;
@@ -79,17 +79,6 @@ async function exercise(): Promise<void> {
     reads++;
     return Response.json({ default_sets: [] });
   };
-  // Use the real worker cache and the same reply validation as a second tab.
-  Object.assign(globalThis, {
-    chrome: {
-      runtime: {
-        async sendMessage(request: Parameters<typeof requestEmoteSet>[0]) {
-          const value = await loadEmotes(request.provider, request);
-          return { ok: true, value: structuredClone(value) };
-        },
-      },
-    },
-  });
   const read = () => requestEmoteSet({ provider: 'ffz' });
   const expectReads = (count: number, message: string) => expect(reads === count, message);
   const first = await read();
@@ -113,11 +102,41 @@ async function exercise(): Promise<void> {
   const reused = await read();
   expect(reused?.expiresAt === delayed.expiresAt, 'Keep the adjusted deadline for other tabs');
   expectReads(3, 'Reuse the adjusted entry');
+}
 
-  await checkChannelRefresh('pending');
-  await checkChannelRefresh('cached');
-  await checkRefreshAfterFailure();
+// The worker and the second tab read browser globals directly. Run cases serially
+// and restore each override before the next case, even when an assertion fails.
+async function withBrowserMocks(check: () => Promise<void>): Promise<void> {
+  const originalNow = Date.now;
+  const originalFetch = globalThis.fetch;
+  const originalChrome = Object.getOwnPropertyDescriptor(globalThis, 'chrome');
+  try {
+    Object.assign(globalThis, {
+      chrome: {
+        runtime: {
+          async sendMessage(request: Parameters<typeof requestEmoteSet>[0]) {
+            const value = await loadEmotes(request.provider, request);
+            return { ok: true, value: structuredClone(value) };
+          },
+        },
+      },
+    });
+    await check();
+  } finally {
+    Date.now = originalNow;
+    globalThis.fetch = originalFetch;
+    if (originalChrome) {
+      Object.defineProperty(globalThis, 'chrome', originalChrome);
+    } else {
+      Reflect.deleteProperty(globalThis, 'chrome');
+    }
+  }
 }
 
 const result = document.querySelector<HTMLOutputElement>('#result')!;
-void runFixture(result, exercise);
+void runFixture(result, async () => {
+  await withBrowserMocks(checkGlobalCache);
+  await withBrowserMocks(() => checkChannelRefresh('pending'));
+  await withBrowserMocks(() => checkChannelRefresh('cached'));
+  await withBrowserMocks(checkRefreshAfterFailure);
+});

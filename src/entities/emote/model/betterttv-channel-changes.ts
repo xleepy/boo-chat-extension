@@ -7,8 +7,22 @@ export type BetterTTVEmoteChange = { id: string } & (
   { kind: 'add'; emote: Emote } | { kind: 'rename'; code: string } | { kind: 'remove' }
 );
 
-function indexEmotes(emotes: Emote[]): Map<string, Emote> {
+function indexEmotes(emotes: readonly Emote[]): Map<string, Emote> {
   return new Map(emotes.map((emote) => [emote.id, emote]));
+}
+
+function updatedEmotes(
+  previous: readonly Emote[],
+  next: ReadonlyMap<string, Emote>,
+): readonly Emote[] {
+  const unchanged =
+    next.size === previous.length &&
+    next.values().every((emote, index) => emote === previous[index]);
+  return unchanged ? previous : [...next.values()];
+}
+
+function renameEmote(emote: Emote, code: string): Emote {
+  return emote.code === code ? emote : { ...emote, code };
 }
 
 function applyChange(emotes: Map<string, Emote>, change: BetterTTVEmoteChange): void {
@@ -22,7 +36,7 @@ function applyChange(emotes: Map<string, Emote>, change: BetterTTVEmoteChange): 
     case 'rename': {
       const previous = emotes.get(change.id);
       if (previous) {
-        emotes.set(change.id, { ...previous, code: change.code });
+        emotes.set(change.id, renameEmote(previous, change.code));
       }
       return;
     }
@@ -41,22 +55,25 @@ function includesChange(emote: Emote | undefined, change: BetterTTVEmoteChange):
 }
 
 export class BetterTTVChannelChanges {
+  // Keep live changes until the API catches up or the cache expires. Only this
+  // channel's tracker edits the pending entries, never the published sets.
   private readonly pending = new Map<string, { change: BetterTTVEmoteChange; expiresAt: number }>();
 
-  record(emotes: Emote[], change: BetterTTVEmoteChange): Emote[] {
+  record(emotes: readonly Emote[], change: BetterTTVEmoteChange): readonly Emote[] {
     const now = Date.now();
     const next = indexEmotes(emotes);
     const pending = this.pending.get(change.id);
     let pendingChange = change;
     if (change.kind === 'rename' && pending?.change.kind === 'add' && pending.expiresAt > now) {
-      pendingChange = { ...pending.change, emote: { ...pending.change.emote, code: change.code } };
+      const emote = renameEmote(pending.change.emote, change.code);
+      pendingChange = { ...pending.change, emote };
     }
     this.pending.set(change.id, { change: pendingChange, expiresAt: now + MAX_CACHE_AGE_MS });
     applyChange(next, pendingChange);
-    return [...next.values()];
+    return updatedEmotes(emotes, next);
   }
 
-  reconcile(emotes: Emote[]): Emote[] {
+  reconcile(emotes: readonly Emote[]): readonly Emote[] {
     if (!this.pending.size) {
       return emotes;
     }
@@ -78,6 +95,6 @@ export class BetterTTVChannelChanges {
       }
       applyChange(next, change);
     }
-    return [...next.values()];
+    return updatedEmotes(emotes, next);
   }
 }

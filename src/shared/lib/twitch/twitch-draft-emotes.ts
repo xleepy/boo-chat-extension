@@ -383,6 +383,8 @@ export function installTwitchDraftEmotes(): void {
     const lifetime = new AbortController();
     const { signal } = lifetime;
     const findImage = (code: string) => requestPageData(input, IMAGE_REQUEST, readImage, code);
+    // Twitch routes typing and normalization through this editor. Wrap insertText
+    // and normalizeNode until detach, preserving any later replacements by Twitch.
     keepDraftWordBoundaries(editor, signal);
     let settings: DraftSettings = { enabled: true, loadingProviders: [] };
     const refresh = connectDraftHistory(editor, signal, (display) =>

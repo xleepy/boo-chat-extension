@@ -17,7 +17,7 @@ import { I18nProvider } from '@/shared/ui/i18n';
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
 interface PendingWrite {
-  value: Settings[SettingKey];
+  readonly value: Settings[SettingKey];
   confirmed: boolean;
 }
 
@@ -256,7 +256,8 @@ export function mountSettingsPanel(
 
   const { applySavedSettings, loadSettings } = store.getState();
   const { initial, stop } = watchSettings((patch) => {
-    // A storage event can arrive before the worker reply or its readback.
+    // Storage can confirm a save before the worker replies. Update the same entry
+    // that onChange checks by identity so a newer edit still supersedes this one.
     for (const [key, write] of pendingWrites) {
       if (Object.hasOwn(patch, key)) {
         write.confirmed = patch[key] === write.value;

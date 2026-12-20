@@ -23,12 +23,24 @@ export function createSettingsPanelStore(signal?: AbortSignal) {
     unconfirmed: {},
     previewSites: { image: new Set(), link: new Set(), headers: new Set(), background: new Set() },
     applySavedSettings(patch) {
-      set(({ settings, unconfirmed }) => {
-        const remaining = { ...unconfirmed };
-        for (const key of Object.keys(patch) as SettingKey[]) {
-          delete remaining[key];
+      set((state) => {
+        const { settings, unconfirmed } = state;
+        const keys = Object.keys(patch) as SettingKey[];
+        const settingsChanged = !settings || keys.some((key) => settings[key] !== patch[key]);
+        let remaining: Partial<Settings> | undefined;
+        for (const key of keys) {
+          if (Object.hasOwn(unconfirmed, key)) {
+            remaining ??= { ...unconfirmed };
+            delete remaining[key];
+          }
         }
-        return { settings: { ...(settings ?? defaults), ...patch }, unconfirmed: remaining };
+        if (!settingsChanged && !remaining) {
+          return state;
+        }
+        return {
+          settings: settingsChanged ? { ...(settings ?? defaults), ...patch } : settings,
+          unconfirmed: remaining ?? unconfirmed,
+        };
       });
     },
     async loadSettings(initial) {

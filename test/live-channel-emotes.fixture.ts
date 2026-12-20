@@ -1,4 +1,4 @@
-import { loadEmotes } from '@/entities/emote';
+import { ChatEmoteSets, loadEmotes } from '@/entities/emote';
 import type { EmoteSet } from '@/entities/emote';
 import { defaults } from '@/entities/settings';
 import { EmoteCatalogLoader } from '@/pages/twitch-chat/model/emote-catalog-loader';
@@ -196,6 +196,59 @@ async function checkChannelResponses(): Promise<void> {
   }
 }
 
+function checkEmoteSetSnapshots(): void {
+  let updates = 0;
+  const sets = new ChatEmoteSets({
+    onChannelRefresh() {},
+    onLiveChange() {
+      updates++;
+    },
+  });
+  const initial = sets.current;
+  sets.watchChannel(channelId, { sevenTV: false, betterTTV: true, ffz: false });
+  try {
+    const socket = latestSocket('sockets.betterttv.net');
+    expect(socket, 'Watch the BetterTTV channel for live changes');
+    socket.open();
+    socket.receive({
+      name: 'emote_create',
+      data: { channel: bttvChannel, emote: { id: addedId, code: 'Wave' } },
+    });
+    const live = sets.current;
+    expect(
+      live !== initial && !initial.betterTTV.channel.emotes.length,
+      'Preserve the initial sets',
+    );
+    expect(live.betterTTV.channel.emotes[0]?.code === 'Wave', 'Publish the new emote');
+    expect(live.sevenTV === initial.sevenTV, 'Keep unrelated providers');
+    expect(live.betterTTV.global === initial.betterTTV.global, 'Keep the global set');
+
+    socket.receive({
+      name: 'emote_update',
+      data: { channel: bttvChannel, emote: { id: addedId, code: 'Wave' } },
+    });
+    expect(sets.current === live, 'Keep a pending addition when the alias is unchanged');
+    expect(updates === 1, 'Notify the catalog only when the live set changes');
+
+    const confirmed = [{ ...live.betterTTV.channel.emotes[0], width: 42 }];
+    sets.replace('betterTTV', 'channel', { emotes: confirmed });
+    const saved = sets.current;
+    expect(
+      saved.betterTTV.channel.emotes === confirmed,
+      'Reuse a response that confirms all changes',
+    );
+    expect(
+      saved !== live && live.betterTTV.channel.emotes[0].width === 28,
+      'Preserve the live snapshot',
+    );
+    sets.resetChannel();
+    expect(!sets.current.betterTTV.channel.emotes.length, 'Clear channel emotes on navigation');
+    expect(saved.betterTTV.channel.emotes === confirmed, 'Keep the previous channel snapshot');
+  } finally {
+    sets.watchChannel(undefined, defaults);
+  }
+}
+
 async function exercise(): Promise<void> {
   await checkChannelResponses();
   let onMessage: WorkerMessageHandler | undefined;
@@ -253,6 +306,7 @@ async function exercise(): Promise<void> {
       },
     },
   });
+  checkEmoteSetSnapshots();
   await import('@/app/entrypoints/worker');
 
   expect(onMessage, 'The worker should listen for emote requests');
