@@ -43,22 +43,29 @@ async function checkChannelRefresh(timing: 'pending' | 'cached'): Promise<void> 
 }
 
 async function checkRefreshAfterFailure(): Promise<void> {
+  const firstResponse = Promise.withResolvers<Response>();
   const failure = new Error('First request failed');
   let reads = 0;
   globalThis.fetch = async () => {
     reads++;
     if (reads === 1) {
-      throw failure;
+      return firstResponse.promise;
     }
     return Response.json({ channelEmotes: [], sharedEmotes: [] });
   };
   const channelId = '103';
-  const first = loadEmotes('betterTTV', { channelId });
+  const first = rejectionOf(loadEmotes('betterTTV', { channelId }));
   const refresh = { channelId, refreshAfter: Date.now() };
   const followUp = loadEmotes('betterTTV', refresh);
   const otherTab = loadEmotes('betterTTV', refresh);
   expect(followUp === otherTab, 'Share the pending refresh across tabs');
-  const [original, refreshed] = await Promise.all([rejectionOf(first), followUp]);
+
+  // Give queued microtasks a chance to start a premature refresh.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const readsWhilePending = reads;
+  firstResponse.reject(failure);
+  const [original, refreshed] = await Promise.all([first, followUp]);
+  expect(readsWhilePending === 1, 'Wait for the first request to settle before refreshing');
   expect(original?.reason === failure, 'Keep the error on the original request');
   expect(reads === 2 && !refreshed.emotes.length, 'Refresh once even when the first request fails');
 }

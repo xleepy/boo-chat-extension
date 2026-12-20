@@ -14,7 +14,7 @@ const namedAwait = {
 };
 const awaitWithoutChain = {
   selector:
-    'AwaitExpression > CallExpression > MemberExpression.callee[computed=false][property.name=/^(then|catch|finally)$/]',
+    ':matches(AwaitExpression, AwaitExpression > ChainExpression) > CallExpression > MemberExpression.callee[computed=false][property.name=/^(then|catch|finally)$/]',
   message: 'Use await with try/catch/finally instead of awaiting a promise chain.',
 };
 const jsx = ':matches(JSXElement, JSXFragment)';
