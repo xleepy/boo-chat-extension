@@ -162,23 +162,19 @@
 .tcl-chat-tooltip[data-kind="copy"] { font-weight: 600; }
 .tcl-chat-tooltip[data-kind="reply"] .tcl-chat-tooltip-body { max-width: 258px; padding: 7px 9px; white-space: pre-wrap; }
 .tcl-chat-tooltip-author { display: block; margin-bottom: 2px; color: var(--tcl-tooltip-accent); }
-.tcl-chat-tooltip[data-kind="emote"] { width: 154px; border-radius: 8px; text-align: center; }
+.tcl-chat-tooltip[data-kind="emote"] { --tcl-preview-size: 140px; border-radius: 8px; text-align: center; }
 .tcl-chat-tooltip[data-kind="emote"] .tcl-chat-tooltip-body { padding: 6px; }
-.tcl-chat-tooltip-image {
-  height: 86px;
-  overflow: hidden;
-  margin-bottom: 5px;
+.tcl-chat-tooltip .tcl-emote-image {
+  --tcl-preview-ratio: calc(var(--tcl-asset-width) / var(--tcl-asset-height));
+  display: block;
+  width: calc(var(--tcl-preview-size) * min(1, var(--tcl-preview-ratio)));
+  height: auto;
+  max-height: var(--tcl-preview-size);
+  margin: 0 auto 5px;
   border-radius: 5px;
   background: var(--tcl-tooltip-image-background);
 }
-.tcl-chat-tooltip-image[hidden] { display: none; }
-.tcl-chat-tooltip-image .tcl-emote-image {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: fill;
-}
-.tcl-chat-tooltip-name { display: block; font-size: 14px; }
+.tcl-chat-tooltip-name { display: block; max-width: var(--tcl-preview-size); font-size: 14px; }
 .tcl-chat-tooltip .tcl-chat-tooltip-provider {
   display: inline-block;
   padding: 2px 6px;

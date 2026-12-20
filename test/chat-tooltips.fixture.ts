@@ -6,7 +6,7 @@ import { applyAppearance } from '@/features/chat-appearance';
 import { createLocaleStore } from '@/shared/i18n';
 import { ChatRows } from '@/widgets/chat-messages';
 
-const pixel = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+type Dimensions = Pick<Emote, 'width' | 'height'>;
 
 function expect(condition: unknown, message: string): asserts condition {
   if (!condition) {
@@ -14,7 +14,7 @@ function expect(condition: unknown, message: string): asserts condition {
   }
 }
 
-function makeEmote(code: string, provider: EmoteProvider): Emote {
+function makeEmote(code: string, provider: EmoteProvider, { width, height }: Dimensions): Emote {
   let id = '54fa8f1401e468494b85b537';
   if (provider === 'ffz') {
     id = '501379';
@@ -29,9 +29,9 @@ function makeEmote(code: string, provider: EmoteProvider): Emote {
     provider,
     id,
     page: pages[provider],
-    image: pixel,
-    width: 28,
-    height: 28,
+    image: `data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"/>`,
+    width,
+    height,
     listed: true,
     overlay: false,
   };
@@ -40,16 +40,26 @@ function makeEmote(code: string, provider: EmoteProvider): Emote {
 const awaitRender = () => new Promise<void>((resolve) => window.setTimeout(resolve, 55));
 const tooltip = () => document.querySelector<HTMLElement>('#tcl-chat-tooltip');
 
-async function checkPreviewImage(emote: Emote, width: number): Promise<void> {
-  const image = tooltip()?.querySelector('img');
-  expect(image, `Show the preview image for ${emote.code}`);
-  await image.decode();
+async function checkPreviewImage(emote: Emote, { width, height }: Dimensions): Promise<DOMRect> {
+  const popup = tooltip();
+  const image = popup?.querySelector('img');
+  expect(popup && image, `Show the preview image for ${emote.code}`);
+  await new Promise<void>((resolve, reject) => {
+    image.addEventListener('load', () => resolve(), { once: true });
+    image.addEventListener('error', () => reject(new Error(`Failed to load ${emote.code}`)), {
+      once: true,
+    });
+  });
   expect(
-    image.naturalWidth / image.naturalHeight === emote.width / emote.height,
+    image.naturalWidth / image.naturalHeight === width / height,
     `Load the expected image proportions for ${emote.code}`,
   );
-  expect(image.width === width && image.height === 86, `Fill the ${width} × 86 preview`);
-  expect(getComputedStyle(image).objectFit === 'fill', 'Stretch the emote along both axes');
+  const frame = image.getBoundingClientRect();
+  expect(
+    frame.width === width && frame.height === height,
+    `Expected a ${width} × ${height} preview for ${emote.code}, got ${frame.width} × ${frame.height}`,
+  );
+  return popup.getBoundingClientRect();
 }
 
 function checkProviderLink(emote: Emote): void {
@@ -328,13 +338,10 @@ async function exercise(): Promise<void> {
   message.dataset.aTarget = 'chat-line-message-body';
   message.textContent = '7TVSample BttvSample WeirdCat';
 
-  const sevenTV = {
-    ...makeEmote('7TVSample', 'sevenTV'),
-    width: 84,
-    image: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="84" height="28"/>',
-  };
-  const betterTTV = makeEmote('BttvSample', 'betterTTV');
-  const ffz = makeEmote('WeirdCat', 'ffz');
+  const sevenTV = makeEmote('7TVSample', 'sevenTV', { width: 56, height: 28 });
+  const betterTTV = makeEmote('BttvSample', 'betterTTV', { width: 28, height: 28 });
+  // The catalog can report a square placeholder for a portrait image.
+  const ffz = { ...makeEmote('WeirdCat', 'ffz', { width: 14, height: 28 }), width: 28 };
   const emotes = new Map([sevenTV, betterTTV, ffz].map((item) => [item.code, item]));
   const locale = createLocaleStore('en');
   let settings = { ...defaults, copyMessages: true };
@@ -417,10 +424,9 @@ async function exercise(): Promise<void> {
       'The first click opens the 7TV preview',
     );
     checkProviderLink(sevenTV);
-    await checkPreviewImage(sevenTV, 140);
-    const card = tooltip()?.getBoundingClientRect();
+    const wideCard = await checkPreviewImage(sevenTV, { width: 140, height: 70 });
     const bounds = root.getBoundingClientRect();
-    expect(card && card.left >= bounds.left && card.right <= bounds.right, 'Stay within the chat');
+    expect(wideCard.left >= bounds.left && wideCard.right <= bounds.right, 'Stay within the chat');
     expect(row.getBoundingClientRect().height === rowGeometry.height, 'Preserve chat row geometry');
     expect(first.getAttribute('aria-expanded') === 'true', 'Expose emote disclosure state');
     second.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
@@ -431,7 +437,7 @@ async function exercise(): Promise<void> {
       'Space switches to the BetterTTV preview',
     );
     checkProviderLink(betterTTV);
-    await checkPreviewImage(betterTTV, 140);
+    await checkPreviewImage(betterTTV, { width: 140, height: 140 });
     third.click();
     expect(
       tooltip()?.querySelector('.tcl-chat-tooltip-provider')?.textContent === 'FrankerFaceZ' &&
@@ -439,7 +445,8 @@ async function exercise(): Promise<void> {
       'Clicking a channel emote opens the FrankerFaceZ preview',
     );
     checkProviderLink(ffz);
-    await checkPreviewImage(ffz, 140);
+    const tallCard = await checkPreviewImage(ffz, { width: 70, height: 140 });
+    expect(tallCard.width < wideCard.width, 'Narrow the card for a portrait emote');
     third.click();
     expect(!tooltip(), 'Clicking the same emote dismisses its preview');
     let followsLink = false;
@@ -457,7 +464,12 @@ async function exercise(): Promise<void> {
     expect(followsLink && !tooltip(), 'Modified clicks still follow the provider link');
     root.style.width = '146px';
     first.click();
-    await checkPreviewImage(sevenTV, 120);
+    const narrowCard = await checkPreviewImage(sevenTV, { width: 120, height: 60 });
+    const narrowBounds = root.getBoundingClientRect();
+    expect(
+      narrowCard.left >= narrowBounds.left && narrowCard.right <= narrowBounds.right,
+      'Fit the card inside narrow chats',
+    );
     root.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse' }));
     expect(!tooltip(), 'Outside presses dismiss the preview');
 

@@ -14,14 +14,13 @@ function renderEmote(
   body: HTMLDivElement,
   { emote, animated }: Extract<TooltipContent, { kind: 'emote' }>,
 ): void {
-  const preview = document.createElement('div');
-  preview.className = 'tcl-chat-tooltip-image';
-  const image = largeEmoteImage(emote, animated, (unavailable) => {
-    unavailable.remove();
-    preview.hidden = true;
+  const preview = largeEmoteImage(emote, animated, (image) => image.remove());
+  preview.alt = '';
+  // The catalog can supply default dimensions until we know the actual image size.
+  preview.addEventListener('load', () => {
+    const ratio = preview.naturalWidth / preview.naturalHeight;
+    preview.style.setProperty('--tcl-preview-ratio', String(ratio));
   });
-  image.alt = '';
-  preview.append(image);
   const name = document.createElement('strong');
   name.className = 'tcl-chat-tooltip-name';
   name.textContent = emote.code;
