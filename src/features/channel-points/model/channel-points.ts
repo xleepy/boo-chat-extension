@@ -1,7 +1,5 @@
-import { ROW } from '@/shared/lib/twitch';
+import { POINTS_SUMMARY } from '@/shared/lib/twitch';
 
-// Only Twitch's own controls outside chat messages can offer a bonus.
-const POINTS_SUMMARY = `[data-test-selector="community-points-summary"]:not(:is(${ROW}, .tcl-owned) *)`;
 const BONUS_BUTTON = [
   'button[aria-label="Claim Bonus"]',
   'button[aria-label="Получить бонус"]',

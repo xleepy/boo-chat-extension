@@ -288,6 +288,27 @@ async function exerciseEditorSwitch(root: HTMLElement): Promise<void> {
     () => first.previousElementSibling?.matches('.tcl-composer'),
     'Attach the first editor',
   );
+  // A new container can include messages and extension UI alongside native controls.
+  const container = document.createElement('div');
+  const nested = appendRow(container, 'Message');
+  const embedded = nested.body.appendChild(document.createElement('textarea'));
+  embedded.dataset.aTarget = 'chat-input';
+  const owned = container.appendChild(document.createElement('div'));
+  owned.className = 'tcl-owned';
+  const extensionInput = owned.appendChild(document.createElement('textarea'));
+  extensionInput.dataset.aTarget = 'chat-input';
+  root.prepend(container);
+  await nextFrame();
+  expect(
+    !container.querySelector('.tcl-composer'),
+    'Ignore editors nested inside messages and extension UI',
+  );
+  embedded.focus();
+  extensionInput.focus();
+  expect(
+    first.previousElementSibling?.matches('.tcl-composer'),
+    'Keep the chat editor when nested controls take focus',
+  );
   first.hidden = true;
   const second = document.createElement('textarea');
   second.dataset.aTarget = 'chat-input';
@@ -335,6 +356,8 @@ async function exerciseEditorSwitch(root: HTMLElement): Promise<void> {
   emote.dispatchEvent(click);
   expect(!click.defaultPrevented, 'Leave right click to Twitch when no editor is visible');
   expect(replacement.value === 'next Kappa ', 'Skip insertion when all editors are hidden');
+  expect(!embedded.value && !extensionInput.value, 'Do not fall back to a nested input');
+  container.remove();
   replacement.remove();
   first.remove();
   second.remove();
