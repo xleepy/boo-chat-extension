@@ -2,7 +2,7 @@ import { CHANNEL_REQUEST, CHANNEL_RESPONSE, CHAT_ROOT, chatRoute } from '@/share
 import type { ChatChannel, ChatRoute } from '@/shared/lib/twitch';
 import { installTwitchDraftEmotes, installTwitchEmoteReader } from '@/shared/lib/twitch';
 import { installTwitchChatPause, installTwitchRewardReader } from '@/shared/lib/twitch';
-import { reactProps } from '@/shared/lib/twitch';
+import { installTwitchMessageReader, reactProps } from '@/shared/lib/twitch';
 
 interface VideoProps {
   data?: { video?: { id?: unknown; owner?: { id?: unknown; login?: unknown } } };
@@ -60,5 +60,6 @@ document.addEventListener(CHANNEL_REQUEST, (event) => {
 
 installTwitchEmoteReader();
 installTwitchDraftEmotes();
+installTwitchMessageReader();
 installTwitchRewardReader();
 installTwitchChatPause();

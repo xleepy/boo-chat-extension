@@ -1,12 +1,13 @@
 import {
   connectTwitchDraftEmotes,
   EDITOR,
+  EMOTE_PICKER_BUTTON,
   NATIVE_EMOTE,
   previewTwitchDraftEmote,
   ROW,
   refreshTwitchDraftEmotes,
 } from '@/shared/lib/twitch';
-import { EMOTE_PICKER_BUTTON, EmoteMenu } from '@/features/emote-picker';
+import { EmoteMenu } from '@/features/emote-picker';
 import type { EmoteCatalogSource, EmoteSelection } from '@/entities/emote';
 import { EmoteSuggestions } from '@/features/emote-autocomplete';
 import { emoteSource, matchesEmoteImage, recordRecentEmote } from '@/entities/emote';
@@ -30,6 +31,7 @@ interface EditorSession {
   editor: ChatEditor;
   events: AbortController;
   suggestions: EmoteSuggestions;
+  draft?: { events: AbortController; reattach: () => void };
 }
 
 type RefreshTarget = 'catalog' | 'suggestions' | 'all';
@@ -88,7 +90,7 @@ export class EmoteComposer {
     this.menu.closeIfOpenerRemoved(root);
     const current = session?.editor.element;
     const removed = current && (!root.contains(current) || !current.matches(EDITOR));
-    const lostSuggestions = session && !session.suggestions.isConnected;
+    const lostSuggestions = session && !session.suggestions.isAttachedToEditor(controls);
     if (removed || lostSuggestions) {
       this.connectEditor(findEditor(root));
       return;
@@ -104,10 +106,12 @@ export class EmoteComposer {
   }
 
   private connectEditor(element: HTMLElement | undefined): void {
-    this.session?.events.abort();
+    const previous = this.session;
+    previous?.events.abort();
     this.session = undefined;
     const root = this.root;
     if (!root || !element?.parentElement) {
+      previous?.draft?.events.abort();
       return;
     }
 
@@ -115,12 +119,7 @@ export class EmoteComposer {
     const { signal } = events;
     const editor = new ChatEditor(element, signal);
     const { settings, emotes, locale } = this.options;
-    connectTwitchDraftEmotes(element, signal, (code) => {
-      const emote = emotes.current.catalog.byCode.get(code);
-      if (emote) {
-        return emoteSource(emote, settings().animatedEmotes);
-      }
-    });
+    const draft = this.connectDraft(element, previous);
     const suggestions = new EmoteSuggestions({
       settings,
       catalog: () => emotes.current.catalog,
@@ -133,8 +132,29 @@ export class EmoteComposer {
         this.insert(emote, { editor, replaceLength, recordHistory: event.isTrusted }),
     });
 
-    this.session = { editor, events, suggestions };
+    this.session = { editor, events, suggestions, draft };
     this.refresh();
+  }
+
+  private connectDraft(element: HTMLElement, previous?: EditorSession): EditorSession['draft'] {
+    // Rebuilding suggestions must not undo the text under the caret. The page bridge
+    // checks whether Twitch kept the same Slate editor behind the input.
+    if (previous?.draft && previous.editor.element === element) {
+      previous.draft.reattach();
+      return previous.draft;
+    }
+    previous?.draft?.events.abort();
+    const events = new AbortController();
+    const { emotes, settings } = this.options;
+    const reattach = connectTwitchDraftEmotes(element, events.signal, (code) => {
+      const emote = emotes.current.catalog.byCode.get(code);
+      if (emote) {
+        return emoteSource(emote, settings().animatedEmotes);
+      }
+    });
+    if (reattach) {
+      return { events, reattach };
+    }
   }
 
   private connectRoot(root: HTMLElement, signal: AbortSignal): void {

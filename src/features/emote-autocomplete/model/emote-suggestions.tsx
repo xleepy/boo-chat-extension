@@ -68,11 +68,11 @@ export class EmoteSuggestions {
   private frame = 0;
 
   constructor(private readonly options: SuggestionOptions) {
-    const { root, editor, signal } = options;
-    this.scope = editor.closest<HTMLElement>('.chat-input') ?? root;
+    const { editor, signal } = options;
+    this.scope = this.editorScope;
     this.dock.className = 'tcl-composer tcl-owned';
     this.dock.hidden = true;
-    (editor.closest('.chat-wysiwyg-input-box') ?? editor).before(this.dock);
+    this.editorAnchor.before(this.dock);
 
     editor.addEventListener(
       'input',
@@ -192,8 +192,25 @@ export class EmoteSuggestions {
     );
   }
 
-  get isConnected(): boolean {
-    return this.dock.isConnected;
+  private get editorScope(): HTMLElement {
+    return this.options.editor.closest<HTMLElement>('.chat-input') ?? this.options.root;
+  }
+
+  private get editorAnchor(): Element {
+    const { editor } = this.options;
+    return editor.closest('.chat-wysiwyg-input-box') ?? editor;
+  }
+
+  isAttachedToEditor(controls: readonly HTMLElement[]): boolean {
+    if (!this.dock.isConnected) {
+      return false;
+    }
+    // Only recheck the panel and insertion point when Twitch moves the editor.
+    const moved = controls.some((control) => control.contains(this.options.editor));
+    if (!moved) {
+      return true;
+    }
+    return this.scope === this.editorScope && this.dock.nextElementSibling === this.editorAnchor;
   }
 
   private get query(): CompletionQuery | undefined {

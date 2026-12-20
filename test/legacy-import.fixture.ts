@@ -9,7 +9,7 @@ import {
   readLegacySettings,
   saveSettings,
 } from '@/entities/settings';
-import { expect, runFixture } from './browser-fixture';
+import { expect, rejectionOf, runFixture } from './browser-fixture';
 
 const extensionId = 'fixture-extension';
 const optionsPage = 'chrome-extension://' + extensionId + '/options.html';
@@ -370,6 +370,119 @@ async function checkStorageAcknowledgement(local: ReturnType<typeof storage>): P
   }
 }
 
+async function checkImportAcknowledgement(local: ReturnType<typeof storage>): Promise<void> {
+  const { get, set } = local;
+  const reviewed = { fontSize: 12, blurPreviews: false };
+  let writes = 0;
+  try {
+    local.set = async (patch) => {
+      writes++;
+      await set(patch);
+      throw new Error('Lost acknowledgement after importing settings');
+    };
+    const saved = await approveLegacyImport(reviewed);
+    expect(saved === 'imported', 'Confirm a committed import after losing the storage reply');
+    expect(
+      local.data.fontSize === 12 && local.data.rteSettingsImported === true,
+      'Keep the import',
+    );
+    expect(local.data.blurPreviews === true, 'Exclude previously saved preferences from readback');
+    await local.remove('rteSettingsImported');
+    await local.remove('fontSize');
+
+    local.set = async () => {
+      writes++;
+      throw new Error('Storage rejected the import');
+    };
+    const failed = await rejectionOf(approveLegacyImport(reviewed));
+    expect(failed, 'Report a rejected import when readback confirms nothing was written');
+
+    local.set = async (patch) => {
+      writes++;
+      await set(patch);
+      local.get = async () => {
+        throw new Error('Readback unavailable');
+      };
+      throw new Error('Unknown outcome');
+    };
+    const unknown = await approveLegacyImport(reviewed);
+    expect(unknown === 'unconfirmed', 'Do not report rejection when readback fails');
+    expect(writes === 3, 'Never repeat an import automatically');
+  } finally {
+    Object.assign(local, { get, set });
+  }
+}
+
+async function checkFilterDraft(container: HTMLElement, local: ReturnType<typeof storage>) {
+  container.querySelector<HTMLButtonElement>('#tab-filters')?.click();
+  const hide = await waitFor(
+    () => container.querySelector<HTMLTextAreaElement>('[name="hideRules"]:enabled'),
+    'Ready to edit filter rules',
+  );
+  const highlight = container.querySelector<HTMLTextAreaElement>('[name="highlightRules"]');
+  expect(highlight, 'Show both filter fields');
+  const { set } = local;
+  // Hold the first storage event until the user resumes editing the same field.
+  local.set = async (patch) => {
+    Object.assign(local.data, patch);
+    local.set = set;
+  };
+  try {
+    hide.focus();
+    result.dataset.draft = 'start';
+    await waitFor(() => hide.value === '=abc', 'Type the first filter');
+    hide.blur();
+    await waitFor(() => local.data.hideRules === '=abc', 'Submit the first filter on blur');
+    hide.focus();
+    hide.setSelectionRange(hide.value.length, hide.value.length);
+    result.dataset.draft = 'resume';
+    await waitFor(() => hide.value === '=abcd', 'Continue editing before the notification');
+    local.onChanged.dispatch({ hideRules: { newValue: local.data.hideRules } });
+    await local.set({ highlightRules: '=external' });
+    await waitFor(
+      () => highlight.value === '=external',
+      'Sync an untouched field from another tab',
+    );
+    expect(hide.value === '=abcd', 'A delayed save must preserve newer input');
+    hide.blur();
+    await waitFor(() => local.data.hideRules === '=abcd', 'Save the latest draft on the next blur');
+    hide.focus();
+    await local.set({ hideRules: '=abc' });
+    await waitFor(() => hide.value === '=abc', 'Sync a focused field without new edits');
+
+    hide.blur();
+    hide.focus();
+    hide.setSelectionRange(hide.value.length, hide.value.length);
+    result.dataset.draft = 'edit';
+    await waitFor(() => hide.value === '=abcd', 'Edit the saved filter again');
+    await local.set({ hideRules: '=other', highlightRules: '=second' });
+    await waitFor(
+      () => highlight.value === '=second',
+      'Receive a concurrent edit from another tab',
+    );
+    expect(hide.value === '=abcd', 'Keep the unfinished edit until blur');
+    result.dataset.draft = 'revert';
+    await waitFor(() => hide.value === '=abc', 'Delete the last character to undo the draft');
+    let committed = false;
+    hide.addEventListener(
+      'change',
+      () => {
+        committed = true;
+      },
+      { once: true },
+    );
+    hide.blur();
+    expect(!committed, 'Leaving a reverted filter should not commit a new value');
+    expect(local.data.hideRules === '=other', 'Do not overwrite the other tab');
+    await waitFor(
+      () => hide.value === '=other',
+      'Apply the deferred update after reverting the draft',
+    );
+  } finally {
+    local.set = set;
+  }
+}
+
 async function exerciseImport(): Promise<void> {
   checkSettingsValidation();
   checkSavedSettingsSnapshots();
@@ -446,6 +559,9 @@ async function exerciseImport(): Promise<void> {
     },
   });
   await import('../src/app/entrypoints/worker');
+  if (location.pathname === '/import-acknowledgement') {
+    return checkImportAcknowledgement(local);
+  }
   await checkStorageAcknowledgement(local);
   const { mountSettingsPanel } = await import('@/widgets/settings-panel');
   const container = document.createElement('div');
@@ -487,6 +603,9 @@ async function exerciseImport(): Promise<void> {
       () => container.lang === 'ru',
       'Options should load before Twitch stages a proposal',
     );
+    if (location.pathname === '/filter-draft') {
+      return await checkFilterDraft(container, local);
+    }
     expect(!reviewToggle(), 'There should be no import UI without a proposal');
 
     const emptyFilters = readRteSettings({

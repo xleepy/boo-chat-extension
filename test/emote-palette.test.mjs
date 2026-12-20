@@ -759,6 +759,14 @@ testInBrowser(
 testInBrowser(
   'channel emotes and avatars recover on navigation and Twitch picker reads cancel on close',
   'channel-transition.fixture.ts',
+  checkFixtureOutput,
+  { pathname: '/alpha' },
+);
+testInBrowser(
+  'the Twitch bridge follows the committed channel when React reuses the chat root',
+  'channel-identity.fixture.tsx',
+  checkFixtureOutput,
+  { pathname: '/alpha' },
 );
 testInBrowser(
   'channel emotes update through 7TV and BetterTTV events without reloading chat',
@@ -802,6 +810,41 @@ testInBrowser(
   (launch) => withChromeInput(launch, checkSettingsDialog),
 );
 testInBrowser(
+  'Boo settings follow the new chat opener when Twitch keeps its menu',
+  'chat-settings.fixture.ts',
+  (launch) =>
+    withChromeInput(launch, (input) =>
+      confirmFixtureActions(input, { dataKey: 'settings', steps: ['open'] }),
+    ),
+  { pathname: '/retained-settings-menu' },
+);
+testInBrowser(
+  'filter drafts survive delayed storage notifications and commit on blur',
+  'legacy-import.fixture.ts',
+  (launch) =>
+    withChromeInput(launch, async ({ send, evaluate }) => {
+      await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+      await waitForFixtureAction(evaluate, 'draft', 'start');
+      await send('Input.insertText', { text: '=abc' });
+      await waitForFixtureAction(evaluate, 'draft', 'resume');
+      await send('Input.insertText', { text: 'd' });
+      await waitForFixtureAction(evaluate, 'draft', 'edit');
+      await send('Input.insertText', { text: 'd' });
+      await waitForFixtureAction(evaluate, 'draft', 'revert');
+      const backspace = { key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 };
+      await send('Input.dispatchKeyEvent', { ...backspace, type: 'rawKeyDown' });
+      await send('Input.dispatchKeyEvent', { ...backspace, type: 'keyUp' });
+      await checkRenderedFixtureOutput({ evaluate });
+    }),
+  { pathname: '/filter-draft' },
+);
+testInBrowser(
+  'legacy import reconciles a lost storage acknowledgement without retrying',
+  'legacy-import.fixture.ts',
+  checkFixtureOutput,
+  { pathname: '/import-acknowledgement' },
+);
+testInBrowser(
   'locale updates reach separate React roots and keep the options page independent',
   'i18n.fixture.ts',
 );
@@ -832,6 +875,12 @@ testInBrowser(
   'chat-mutations.fixture.ts',
   (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
   { pathname: '/first' },
+);
+testInBrowser(
+  'deleted messages restore only the original message in the same channel',
+  'chat-mutations.fixture.ts',
+  (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
+  { pathname: '/original' },
 );
 testInBrowser(
   'combined settings refresh the draft once with the updated provider status',

@@ -1,5 +1,8 @@
+import { chatRoute } from './twitch-dom';
 import { requestTwitchEmoteSets, TWITCH_PICKER } from './twitch-emote-data';
 import type { TwitchEmoteSets } from './twitch-emote-data';
+
+export const EMOTE_PICKER_BUTTON = 'button[data-a-target="emote-picker-button"]';
 
 const CLOSE_PICKER =
   'button:is([data-a-target="emote-picker-close"], [data-test-selector="emote-picker-close"])';
@@ -18,6 +21,22 @@ export function visibleTwitchPicker(root: HTMLElement): Element | undefined {
     .querySelectorAll(TWITCH_PICKER)
     .values()
     .find((picker) => picker.checkVisibility({ visibilityProperty: true }));
+}
+
+// Boo hides the opening picker with visibility: hidden. Twitch may also dismiss
+// it without unmounting, in which case a second toggle would reopen it.
+function isOpenPicker(picker: Element): boolean {
+  return picker.getClientRects().length > 0 && !picker.closest('[hidden], [aria-hidden="true"]');
+}
+
+function pickerToggle(root: HTMLElement, opener: HTMLButtonElement): HTMLButtonElement | undefined {
+  if (root.contains(opener)) {
+    return opener;
+  }
+  return root
+    .querySelectorAll<HTMLButtonElement>(EMOTE_PICKER_BUTTON)
+    .values()
+    .find((button) => !button.disabled && button.checkVisibility({ visibilityProperty: true }));
 }
 
 export async function loadTwitchEmoteSets(
@@ -67,24 +86,23 @@ async function readFromChat(
   }
 
   // Mount Twitch's own catalog briefly. The hidden dialog never owns the keyboard focus.
+  const routeKey = chatRoute(location.pathname).key;
+  const sameChat = () => root.isConnected && chatRoute(location.pathname).key === routeKey;
   root.classList.add(READING_CLASS);
   let picker: Element | undefined;
   try {
     opener.click();
     const deadline = performance.now() + LOAD_TIMEOUT_MS;
     let mountDeadline: number | undefined;
-    while (root.isConnected && opener.isConnected && performance.now() < deadline) {
-      picker ??= [...root.querySelectorAll(TWITCH_PICKER)].find(
-        (element) => element.getClientRects().length,
-      );
-      if (signal.aborted) {
-        // Twitch may still be mounting the dialog. Give finally a chance to close it.
+    while (sameChat() && performance.now() < deadline) {
+      picker ??= root.querySelectorAll(TWITCH_PICKER).values().find(isOpenPicker);
+      if (signal.aborted || !root.contains(opener)) {
+        // Twitch can replace the opener before mounting the dialog we need to close.
         mountDeadline ??= performance.now() + PICKER_TRANSITION_MS;
         if (picker || performance.now() >= mountDeadline) {
           break;
         }
-      }
-      if (picker) {
+      } else if (picker) {
         if (!root.contains(picker)) {
           break;
         }
@@ -98,7 +116,8 @@ async function readFromChat(
     signal.throwIfAborted();
     throw new Error('Twitch emote catalog unavailable');
   } finally {
-    await finishPickerRead(root, opener, picker);
+    // Twitch can reuse both the container and the open picker for another channel.
+    await finishPickerRead(root, opener, sameChat() ? picker : undefined);
   }
 }
 
@@ -108,15 +127,19 @@ async function finishPickerRead(
   picker?: Element,
 ): Promise<void> {
   try {
-    if (!picker || !root.contains(picker)) {
+    if (!picker || !root.contains(picker) || !isOpenPicker(picker)) {
       return;
     }
 
-    const close = picker.querySelector<HTMLButtonElement>(CLOSE_PICKER) ?? opener;
+    const close =
+      picker.querySelector<HTMLButtonElement>(CLOSE_PICKER) ?? pickerToggle(root, opener);
+    if (!close) {
+      return;
+    }
     close.click();
     // Let React commit the dismissal before making the native dialog visible again.
     const deadline = performance.now() + PICKER_TRANSITION_MS;
-    while (picker.getClientRects().length && performance.now() < deadline) {
+    while (isOpenPicker(picker) && performance.now() < deadline) {
       await delay(16);
     }
   } finally {

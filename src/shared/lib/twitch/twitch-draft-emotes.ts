@@ -34,7 +34,7 @@ export function connectTwitchDraftEmotes(
   input: HTMLElement,
   signal: AbortSignal,
   findImage: EmoteImageLookup,
-): void {
+): (() => void) | undefined {
   if (!input.matches(SLATE_INPUT)) {
     return;
   }
@@ -53,7 +53,11 @@ export function connectTwitchDraftEmotes(
     { signal },
   );
   signal.addEventListener('abort', () => input.dispatchEvent(new Event(DETACH)), { once: true });
-  input.dispatchEvent(new Event(ATTACH, { bubbles: true }));
+  const attach = () => {
+    input.dispatchEvent(new Event(ATTACH, { bubbles: true }));
+  };
+  attach();
+  return attach;
 }
 
 export function previewTwitchDraftEmote(input: HTMLElement, code: string): void {
@@ -368,18 +372,25 @@ function previewCompletedWord(editor: SlateEditor, findImage: EmoteImageLookup):
 }
 
 export function installTwitchDraftEmotes(): void {
-  const connected = new WeakSet<HTMLElement>();
+  const connected = new WeakMap<HTMLElement, SlateEditor>();
   document.addEventListener(ATTACH, (event) => {
     const input = event.target;
-    if (!(input instanceof HTMLElement) || !input.matches(SLATE_INPUT) || connected.has(input)) {
+    if (!(input instanceof HTMLElement)) {
       return;
     }
-    const editor = findSlateEditor(input);
+    const editor = input.matches(SLATE_INPUT) ? findSlateEditor(input) : undefined;
+    const previous = connected.get(input);
+    if (previous === editor) {
+      return;
+    }
+    if (previous) {
+      input.dispatchEvent(new Event(DETACH));
+    }
     if (!editor) {
       return;
     }
 
-    connected.add(input);
+    connected.set(input, editor);
     const lifetime = new AbortController();
     const { signal } = lifetime;
     const findImage = (code: string) => requestPageData(input, IMAGE_REQUEST, readImage, code);

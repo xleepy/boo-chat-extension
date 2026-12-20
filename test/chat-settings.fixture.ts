@@ -2,7 +2,7 @@ import chatStyles from '../extension/chat.css';
 import { createLocaleStore } from '@/shared/i18n';
 import { installTwitchChatPause } from '@/shared/lib/twitch';
 import { chatPauseControl } from '../src/widgets/settings-panel/model/chat-pause';
-import { runFixture } from './browser-fixture';
+import { expect, runFixture } from './browser-fixture';
 
 async function waitFor(check: () => boolean, message: string, timeout = 600): Promise<void> {
   const deadline = performance.now() + timeout;
@@ -14,7 +14,7 @@ async function waitFor(check: () => boolean, message: string, timeout = 600): Pr
   }
 }
 
-function openDialogAndGetShadow(openDialog: () => void): ShadowRoot {
+async function openDialogAndGetShadow(openDialog: () => void | Promise<void>): Promise<ShadowRoot> {
   const attachShadow = Element.prototype.attachShadow;
   let shadow: ShadowRoot | undefined;
   Element.prototype.attachShadow = function (options) {
@@ -22,7 +22,7 @@ function openDialogAndGetShadow(openDialog: () => void): ShadowRoot {
     return shadow;
   };
   try {
-    openDialog();
+    await openDialog();
   } finally {
     Element.prototype.attachShadow = attachShadow;
   }
@@ -37,7 +37,7 @@ async function exerciseChatPause(
   changes: readonly string[],
   props: { chatPauseSetting: string },
 ): Promise<void> {
-  const shadow = openDialogAndGetShadow(openDialog);
+  const shadow = await openDialogAndGetShadow(openDialog);
   const dialog = shadow.querySelector('dialog');
   if (!dialog?.open) {
     throw new Error('Expected the settings dialog to open');
@@ -90,7 +90,7 @@ async function exerciseDialogDismissal(
   const keyEvents = ['keydown', 'keypress', 'keyup'];
   const keyEvent = (type: string, key: string) =>
     new KeyboardEvent(type, { key, bubbles: true, composed: true, cancelable: true });
-  const shadow = openDialogAndGetShadow(openDialog);
+  const shadow = await openDialogAndGetShadow(openDialog);
   const dialog = shadow.querySelector('dialog');
   const lifetime = new AbortController();
   try {
@@ -157,6 +157,46 @@ async function exerciseDialogDismissal(
   } finally {
     dialog?.close();
     lifetime.abort();
+  }
+}
+
+async function checkRetainedMenu(room: HTMLElement, nativePause: HTMLElement): Promise<void> {
+  const replacement = room.cloneNode(true) as HTMLElement;
+  const messages = replacement.querySelector('.chat-scrollable-area__message-container');
+  const opener = replacement.querySelector('button');
+  expect(messages && opener, 'Keep a message list and a new settings button');
+  const props = { chatPauseSetting: 'ALTKEY', setChatPauseSetting() {} };
+  Object.assign(messages, { __reactFiber$test: { return: { stateNode: { props } } } });
+  room.replaceWith(replacement);
+  try {
+    opener.click();
+    await waitFor(() => !nativePause.checkVisibility(), 'Read the new room in the retained menu');
+    const booButton = document.querySelector<HTMLButtonElement>('.tcl-chat-options');
+    expect(booButton, 'Keep the Boo settings button');
+    const shadow = await openDialogAndGetShadow(async () => {
+      booButton.focus();
+      result.dataset.settings = 'open';
+      await waitFor(
+        () => !!document.querySelector('.tcl-settings-host'),
+        'Open settings with Enter',
+      );
+    });
+    const dialog = shadow.querySelector('dialog');
+    expect(dialog?.open, 'Show the settings dialog');
+    try {
+      dialog.querySelector<HTMLButtonElement>('#tab-chat')?.click();
+      await waitFor(
+        () =>
+          dialog.querySelector<HTMLSelectElement>('[name="chatPauseSetting"]')?.value === 'ALTKEY',
+        'Use the pause mode of the replacement chat',
+      );
+    } finally {
+      dialog.close();
+      await waitFor(() => !dialog.isConnected, 'Unmount the settings dialog');
+    }
+    expect(document.activeElement === opener, 'Return focus to the replacement opener');
+  } finally {
+    replacement.remove();
   }
 }
 
@@ -236,6 +276,9 @@ async function exerciseChatSettings(): Promise<void> {
     await waitFor(hasButton, 'Expected the Boo settings button on first open');
     if (!nativePause.checkVisibility()) {
       throw new Error('Keep the Twitch menu item when the pause setter is missing');
+    }
+    if (location.pathname === '/retained-settings-menu') {
+      return await checkRetainedMenu(room, nativePause);
     }
 
     popup.remove();

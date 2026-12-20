@@ -48,7 +48,7 @@ function emptySlot(provider: EmoteProvider, scope: EmoteScope): EmoteSlot {
 }
 
 function startChannelLookup(): ChannelLookup {
-  return { status: 'loading', deadline: Date.now() + CHANNEL_SETUP_MS, due: 0 };
+  return { status: 'loading', deadline: performance.now() + CHANNEL_SETUP_MS, due: 0 };
 }
 
 export class EmoteCatalogLoader implements EmoteCatalogSource {
@@ -160,7 +160,7 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
       return;
     }
 
-    const now = Date.now();
+    const now = performance.now();
     this.resolveChannel(root, now);
     for (const slot of this.availableSets()) {
       if (slot.due <= now) {
@@ -220,8 +220,10 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
     }
 
     slot.pending = false;
+    // Only the worker protocol uses wall-clock timestamps. Schedule local waits by elapsed time.
+    const delay = result ? result.expiresAt - Date.now() : RETRY_MS;
     // A live notification received during the request can require an earlier follow-up.
-    slot.due = Math.min(slot.due, result?.expiresAt ?? Date.now() + RETRY_MS);
+    slot.due = Math.min(slot.due, performance.now() + delay);
     if (result) {
       this.emoteSets.replace(provider, scope, result);
       slot.status = 'ready';
@@ -241,13 +243,12 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
 
   private queueChannelRefresh(provider: EmoteProvider): void {
     const slot = this.slots[provider].channel;
-    const now = Date.now();
     const alreadyQueued = slot.refreshAfter !== undefined;
-    slot.refreshAfter = now;
+    slot.refreshAfter = Date.now();
     if (alreadyQueued) {
       return;
     }
-    slot.due = Math.min(slot.due, now + CHANNEL_CHANGE_BATCH_MS);
+    slot.due = Math.min(slot.due, performance.now() + CHANNEL_CHANGE_BATCH_MS);
     this.scheduleRefresh();
   }
 
@@ -263,7 +264,8 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
       due = Math.min(due, slot.due);
     }
     if (Number.isFinite(due)) {
-      this.refreshTimer = window.setTimeout(this.refresh, Math.max(50, due - Date.now()));
+      const delay = Math.ceil(due - performance.now());
+      this.refreshTimer = window.setTimeout(this.refresh, Math.max(50, delay));
     }
   }
 

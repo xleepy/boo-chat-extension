@@ -190,6 +190,23 @@ async function testCatalogRefresh(): Promise<void> {
     !emotes().length && editor.selection?.focus.offset === 6,
     'leave a code under the caret editable',
   );
+  const caret = JSON.stringify(editor.selection);
+  composer.mount(root);
+  check(
+    !emotes().length && editor.string([]) === 'hey fallDamage ',
+    'reconnecting the same editor must keep the active code editable',
+  );
+  check(JSON.stringify(editor.selection) === caret, 'preserve the caret inside the code');
+  await Promise.resolve();
+  editor.insertText('!');
+  check(editor.string([]) === 'hey fa!llDamage ', 'insert at the preserved caret');
+  await Promise.resolve();
+  editor.undo();
+  editor.undo();
+  check(editor.string([]) === 'hey fallDamage', 'undo typing and the original separator');
+  editor.redo();
+  editor.redo();
+  check(editor.string([]) === 'hey fa!llDamage ', 'replay the edit inside the code');
   composer.mount(undefined);
   root.remove();
 }

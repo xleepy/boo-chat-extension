@@ -104,7 +104,7 @@ function latestSocket(host: string): FixtureSocket | undefined {
   return sockets.filter((socket) => new URL(socket.url).host === host && !socket.closed).at(-1);
 }
 
-async function checkSevenTVSetIds(): Promise<void> {
+async function checkSevenTVConnections(): Promise<void> {
   const valid = sevenTVSet(firstSet, 'RecoveredSeven');
   const invalid = [
     { emote_set_id: 123, emote_set: { id: 123, emotes: [] } },
@@ -112,6 +112,9 @@ async function checkSevenTVSetIds(): Promise<void> {
     { emote_set: { id: 123, emotes: [] } },
     { emote_set_id: 'invalid', emote_set: valid.emote_set },
     { emote_set_id: firstSet, emote_set: { id: 123 } },
+    { emote_set: { emotes: 'bad' } },
+    { emote_set: {} },
+    { emote_set: 42 },
   ];
   const request = { channelId: '124' };
   for (const connection of invalid) {
@@ -123,7 +126,7 @@ async function checkSevenTVSetIds(): Promise<void> {
     const failure = await rejectionOf(loadEmotes('sevenTV', request));
     expect(
       failure?.reason instanceof Error,
-      'Reject invalid 7TV set IDs: ' + JSON.stringify(connection),
+      'Reject a malformed 7TV connection: ' + JSON.stringify(connection),
     );
     expect(reads === 1, 'Reject malformed connections before requesting a separate set');
   }
@@ -151,11 +154,16 @@ async function checkSevenTVSetIds(): Promise<void> {
     if (String(input).endsWith('/users/twitch/128')) {
       return response({ emote_set_id: firstSet });
     }
+    if (String(input).endsWith('/users/twitch/129')) {
+      return response({ emote_set: { id: firstSet, emotes: 'bad' } });
+    }
     expect(String(input).endsWith('/emote-sets/' + firstSet), 'Load the declared 7TV set');
     return response(valid.emote_set);
   };
   const separate = await loadEmotes('sevenTV', { channelId: '128' });
   expect(separate.emotes[0]?.code === 'RecoveredSeven', 'Load a set without embedded emotes');
+  const fallback = await loadEmotes('sevenTV', { channelId: '129' });
+  expect(fallback.emotes[0]?.code === 'RecoveredSeven', 'Recover a malformed list by set ID');
 }
 
 async function checkChannelResponses(): Promise<void> {
@@ -164,7 +172,7 @@ async function checkChannelResponses(): Promise<void> {
   const betterTTV = () => loadEmotes('betterTTV', request);
   const originalFetch = globalThis.fetch;
   try {
-    await checkSevenTVSetIds();
+    await checkSevenTVConnections();
 
     const mismatched = { ...sevenTVSet(secondSet, 'OtherSet'), emote_set_id: firstSet };
     globalThis.fetch = async () => response(mismatched);

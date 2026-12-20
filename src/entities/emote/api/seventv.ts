@@ -127,15 +127,13 @@ export async function fetchSevenTVEmotes(channelId?: string): Promise<EmoteSet> 
     throw new Error('Invalid 7TV connection');
   }
 
-  const embeddedSet = connection.emote_set;
   const sevenTVChannel = readChannel(connection);
   const setId = sevenTVChannel?.setId;
-
-  if (isRecord(embeddedSet) && Array.isArray(embeddedSet.emotes)) {
-    return { emotes: parseEmoteSet(embeddedSet), sevenTVChannel };
-  }
-  if (!setId) {
-    return { emotes: [], sevenTVChannel };
+  const embeddedSet = connection.emote_set ?? undefined;
+  const hasEmbeddedEmotes = isRecord(embeddedSet) && Array.isArray(embeddedSet.emotes);
+  if (!setId || hasEmbeddedEmotes) {
+    const emotes = embeddedSet === undefined ? [] : parseEmoteSet(embeddedSet);
+    return { emotes, sevenTVChannel };
   }
   const set = await fetchPublicJson(API + `/emote-sets/${setId}`, { cache: 'no-store' });
   if (set === undefined) {

@@ -3,7 +3,13 @@ import type { PreviewSitePurpose, PreviewSites } from '@/entities/preview-site';
 import type { SettingKey, Settings } from '@/entities/settings';
 import { MessagePreviews } from '@/features/link-previews';
 import type { LocaleStore } from '@/shared/i18n';
-import { BODY, PINNED_MESSAGE, ROW, isTwitchGiantEmoteReward } from '@/shared/lib/twitch';
+import {
+  BODY,
+  PINNED_MESSAGE,
+  ROW,
+  getTwitchMessageId,
+  isTwitchGiantEmoteReward,
+} from '@/shared/lib/twitch';
 import { matchRule, readRules } from '../lib/filters';
 import type { MessageText } from '../lib/filters';
 import { chatMutationTarget, OWNED, readMessage, readNativeGifs } from '../lib/message-source';
@@ -32,7 +38,7 @@ interface RowState {
   gifs?: GifToggles;
   gifMessage?: Pick<MessageText, 'text' | 'user'>;
   visibleMessage?: MessageText;
-  snapshot?: MessageText;
+  snapshot?: { id: string; message: MessageText };
 }
 
 interface RowRenderContext {
@@ -78,11 +84,13 @@ function restoreDeletedMessage(notice: HTMLElement, message: string, changes: Me
 
 export class ChatRows {
   private root?: HTMLElement;
+  private routeKey = '';
   private copyActions?: CopyActions;
   private tooltips?: ChatTooltips;
   // Update these private maps per row to avoid copying the whole chat on every DOM change.
   // Releasing a row disposes its controls and drops any queued render.
   private readonly rowStates = new Map<HTMLElement, RowState>();
+  private readonly retainedMessages = new WeakMap<HTMLElement, { id: string; routeKey: string }>();
   private readonly queue = new Map<HTMLElement, 'message' | 'controls'>();
   private previewSites: PreviewSites = {
     image: new Set(),
@@ -102,16 +110,22 @@ export class ChatRows {
     private readonly context: () => RowRenderContext,
   ) {}
 
-  mount(root: HTMLElement | undefined): void {
+  mount(root: HTMLElement | undefined, routeKey = ''): void {
     cancelAnimationFrame(this.frame);
     this.frame = 0;
     this.fullScanPending = false;
-    for (const row of this.rowStates.keys()) {
+    for (const [row, state] of this.rowStates) {
+      // On navigation Twitch can leave the old text in place through the next scan.
+      // Remember the owner without carrying the text over to another channel.
+      if (state.snapshot) {
+        this.retainedMessages.set(row, { id: state.snapshot.id, routeKey: this.routeKey });
+      }
       this.releaseRow(row);
     }
     this.tooltips?.dispose();
     this.queue.clear();
     this.root = root;
+    this.routeKey = routeKey;
     if (!root) {
       this.copyActions = undefined;
       this.tooltips = undefined;
@@ -315,10 +329,8 @@ export class ChatRows {
     }));
     try {
       const source = readMessage(row, body);
-      if (!source.notice && source.message.text) {
-        state.snapshot = source.message;
-      }
-      const display = this.resolveMessage(source, state.snapshot, context);
+      state.snapshot = this.readSnapshot(source, state.snapshot);
+      const display = this.resolveMessage(source, state.snapshot?.message, context);
       const previous = state.visibleMessage;
       state.visibleMessage = display?.message;
       if (display) {
@@ -344,6 +356,29 @@ export class ChatRows {
     }
   }
 
+  private readSnapshot(
+    { row, message, notice }: MessageSource,
+    previous: RowState['snapshot'],
+  ): RowState['snapshot'] {
+    if (!message.user.trim() || (notice && !previous)) {
+      return;
+    }
+    const id = getTwitchMessageId(row);
+    if (!id) {
+      return;
+    }
+    const retained = this.retainedMessages.get(row);
+    if (retained?.id === id && retained.routeKey !== this.routeKey) {
+      return;
+    }
+    if (!notice && message.text) {
+      return { id, message };
+    }
+    if (previous?.id === id && previous.message.user === message.user) {
+      return previous;
+    }
+  }
+
   private resolveMessage(
     { message, notice }: MessageSource,
     snapshot: MessageText | undefined,
@@ -354,8 +389,7 @@ export class ChatRows {
     }
     const showDeleted = settings.deletedMode === 'show' || settings.deletedMode === 'highlight';
     const deleted = notice !== null && showDeleted;
-    const sameAuthor = snapshot !== undefined && snapshot.user === message.user;
-    const restored = deleted && !message.text && sameAuthor;
+    const restored = deleted && !message.text && snapshot !== undefined;
     const display = restored ? snapshot : message;
     if (matchRule(this.hideRules, display, channelLogin)) {
       return;

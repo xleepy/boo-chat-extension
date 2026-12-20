@@ -1,4 +1,5 @@
 import { isRecord } from '@/shared/lib/validation';
+import { writeLocalChanges } from '@/shared/lib/worker-write';
 import { defaults, normalizeSettings } from './settings';
 import type { SettingKey, Settings } from './settings';
 
@@ -77,13 +78,26 @@ export function watchLegacyImport(
   };
 }
 
+async function isImportSaved(settings: Partial<Settings>): Promise<boolean | undefined> {
+  const keys = Object.keys(settings) as SettingKey[];
+  let stored: Record<string, unknown>;
+  try {
+    stored = await chrome.storage.local.get([importMarker, ...keys]);
+  } catch {
+    return;
+  }
+  if (stored?.[importMarker] !== true || !keys.length) {
+    return false;
+  }
+  return keys.every((key) => stored[key] === settings[key]);
+}
+
 export async function approveLegacyImport(
   settings: Partial<Settings>,
 ): Promise<LegacyImportResult> {
-  const request = chrome.runtime.sendMessage({ type: 'import-settings', settings });
   let reply: unknown;
   try {
-    reply = await request;
+    reply = await chrome.runtime.sendMessage({ type: 'import-settings', settings });
   } catch {
     // The worker can commit the settings and marker before its reply is lost.
   }
@@ -92,27 +106,14 @@ export async function approveLegacyImport(
     if (ok === false) {
       throw new Error('Legacy import failed');
     }
-    const knownResult = value === 'imported' || value === 'empty';
+    const knownResult = value === 'imported' || value === 'empty' || value === 'unconfirmed';
     if (ok === true && knownResult) {
       return value;
     }
   }
 
-  const keys = Object.keys(settings) as SettingKey[];
-  const read = chrome.storage.local.get([importMarker, ...keys]);
-  let stored: Record<string, unknown>;
-  try {
-    stored = await read;
-  } catch {
-    return 'unconfirmed';
-  }
-  if (stored?.[importMarker] !== true) {
-    return 'unconfirmed';
-  }
-  if (keys.length && keys.every((key) => stored[key] === settings[key])) {
-    return 'imported';
-  }
-  return 'unconfirmed';
+  const saved = await isImportSaved(settings);
+  return saved ? 'imported' : 'unconfirmed';
 }
 
 // The worker accepts this write from the options page and serializes it with other settings writes.
@@ -121,10 +122,20 @@ export async function applyLegacyImport(input: unknown): Promise<LegacyImportRes
   if (!Object.keys(settings).length) {
     return 'empty';
   }
-  await chrome.storage.local.set({ ...settings, [importMarker]: true });
-  const removal = chrome.storage.session.remove(pendingKey);
   try {
-    await removal;
+    await writeLocalChanges({ ...settings, [importMarker]: true });
+  } catch (error) {
+    // Only the worker knows which reviewed fields were still unset at write time.
+    const saved = await isImportSaved(settings);
+    if (saved === undefined) {
+      return 'unconfirmed';
+    }
+    if (!saved) {
+      throw error;
+    }
+  }
+  try {
+    await chrome.storage.session.remove(pendingKey);
   } catch {
     // The saved marker already prevents a second import.
   }

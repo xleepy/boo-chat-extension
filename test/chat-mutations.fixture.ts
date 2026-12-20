@@ -134,16 +134,22 @@ async function exerciseControlFocus(root: HTMLElement): Promise<void> {
   changeSetting('copyMessages', false);
 }
 
+function bonusButton(onClaim: () => void): HTMLButtonElement {
+  const button = document.createElement('button');
+  button.setAttribute('aria-label', 'Claim Bonus');
+  button.addEventListener('click', onClaim);
+  return button;
+}
+
 async function exerciseBonusDiscovery(root: HTMLElement): Promise<void> {
   const { row, body } = appendRow(root, 'Message');
   const summary = document.createElement('div');
   summary.dataset.testSelector = 'community-points-summary';
-  const button = summary.appendChild(document.createElement('button'));
-  button.setAttribute('aria-label', 'Claim Bonus');
   let claimed = false;
-  button.addEventListener('click', () => {
+  const onClaim = () => {
     claimed = true;
-  });
+  };
+  const button = summary.appendChild(bonusButton(onClaim));
   body.append(summary);
   await nextFrame();
   expect(!claimed, 'Ignore a bonus button inside a chat message');
@@ -162,14 +168,29 @@ async function exerciseBonusDiscovery(root: HTMLElement): Promise<void> {
   await nextFrame();
   expect(claimed, 'Discover the replacement summary when both arrive in one batch');
   claimed = false;
-  const later = document.createElement('button');
-  later.setAttribute('aria-label', 'Claim Bonus');
-  later.addEventListener('click', () => {
-    claimed = true;
-  });
-  button.replaceWith(later);
+  button.replaceWith(bonusButton(onClaim));
   await nextFrame();
   expect(claimed, 'Keep observing the replacement summary for later bonuses');
+  const nextSummary = root.appendChild(summary.cloneNode(false));
+  await nextFrame();
+  toolbar.remove();
+  await nextFrame();
+  let claims = 0;
+  const countClaim = () => {
+    claims++;
+  };
+  nextSummary.appendChild(bonusButton(countClaim));
+  await nextFrame();
+  expect(claims === 1, 'Find a panel mounted one frame before the previous panel disappears');
+  root.append(toolbar);
+  await nextFrame();
+  body.append(nextSummary);
+  nextSummary.appendChild(bonusButton(countClaim));
+  claimed = false;
+  summary.append(bonusButton(onClaim));
+  await nextFrame();
+  expect(claims === 1, 'Stop claiming from a panel moved into a message');
+  expect(claimed, 'Observe the replacement toolbar after a move');
   toolbar.remove();
   row.remove();
 }
@@ -250,6 +271,84 @@ async function exerciseChatMount(root: HTMLElement): Promise<void> {
   } finally {
     replacement.remove();
   }
+}
+
+async function exerciseDeletedMessages(root: HTMLElement): Promise<void> {
+  await import('@/app/entrypoints/twitch-channel');
+  await startChat();
+  changeSetting('deletedMode', 'show');
+  changeSetting('copyMessages', true);
+  const original = appendRow(root, 'First message');
+  original.row.dataset.aUser = 'sam';
+  const props = { message: { id: 'first' } };
+  Object.assign(original.row, { __reactFiber$fixture: { memoizedProps: props } });
+  const copy = () => original.row.querySelector('.tcl-copy');
+  await waitFor(copy, 'Read the first message');
+
+  history.pushState(null, '', '/second');
+  expect(!copy(), 'Release the copy control on navigation');
+  await waitFor(copy, 'Render the old line while the new channel is mounting');
+  props.message = { id: 'second' };
+  const notice = document.createElement('span');
+  notice.dataset.aTarget = 'chat-message-deleted';
+  original.body.replaceChildren(notice);
+  const restored = () => original.row.querySelector('.tcl-deleted-copy');
+  await waitFor(() => original.row.classList.contains('tcl-row-deleted'), 'Process deletion');
+  expect(!restored() && !copy(), 'Never restore or copy another message by the same author');
+
+  original.body.replaceChildren('Second message');
+  await waitFor(copy, 'Read the new message before deletion');
+  original.body.replaceChildren(notice);
+  await waitFor(restored, 'Restore a known message');
+  expect(restored()?.textContent === 'Second message', 'Restore the matching text');
+
+  original.body.replaceChildren('Another message from Sam');
+  await waitFor(
+    () => !original.row.classList.contains('tcl-row-deleted'),
+    'Display the next message',
+  );
+  props.message = { id: 'third' };
+  original.body.replaceChildren(notice);
+  await waitFor(() => original.row.classList.contains('tcl-row-deleted'), 'Process a reused row');
+  expect(!restored(), 'Reject another message in the same channel');
+
+  original.body.replaceChildren('Text before navigation');
+  await waitFor(copy, 'Read the last message before changing channels');
+  history.pushState(null, '', '/third');
+  await waitFor(copy, 'Keep a line visible during navigation');
+  original.body.replaceChildren(notice);
+  await waitFor(() => original.row.classList.contains('tcl-row-deleted'), 'Process a retained row');
+  expect(!restored(), 'The old channel still owns a retained message');
+
+  original.body.replaceChildren('Text before navigation');
+  await waitFor(copy, 'Render the retained line again');
+  history.pushState(null, '', '/second');
+  await waitFor(copy, 'Read the retained line on its original channel');
+  original.body.replaceChildren(notice);
+  await waitFor(() => original.row.classList.contains('tcl-row-deleted'), 'Delete after returning');
+  expect(restored()?.textContent === 'Text before navigation', 'Restore on the original channel');
+
+  props.message = { id: 'fourth' };
+  delete original.row.dataset.aUser;
+  original.body.replaceChildren('Unknown author');
+  await waitFor(
+    () => !original.row.classList.contains('tcl-row-deleted'),
+    'Render an anonymous row',
+  );
+  original.body.replaceChildren(notice);
+  await waitFor(
+    () => original.row.classList.contains('tcl-row-deleted'),
+    'Process anonymous deletion',
+  );
+  expect(!restored(), 'Empty author names cannot identify a deleted message');
+
+  props.message = { id: '' };
+  original.row.dataset.aUser = 'sam';
+  original.body.replaceChildren('Missing message ID');
+  await waitFor(copy, 'Render a row without an ID');
+  original.body.replaceChildren(notice);
+  await waitFor(() => original.row.classList.contains('tcl-row-deleted'), 'Process a missing ID');
+  expect(!restored(), 'An author alone cannot identify a deleted message');
 }
 
 async function exerciseCombinedSettings(root: HTMLElement): Promise<void> {
@@ -509,11 +608,73 @@ async function exerciseGifDescription(root: HTMLElement): Promise<void> {
   expect(image.classList.contains('tcl-source-hidden'), 'Collapse a replacement GIF node');
 }
 
+async function exerciseMovedEditor(root: HTMLElement): Promise<void> {
+  const first = root.appendChild(document.createElement('div'));
+  const second = root.appendChild(document.createElement('div'));
+  first.className = 'chat-input';
+  second.className = 'chat-input';
+  const editor = first.appendChild(document.createElement('textarea'));
+  editor.dataset.aTarget = 'chat-input';
+  const id = '100000000000000000000001';
+  const emote = {
+    provider: 'sevenTV',
+    id,
+    code: 'KappaSmile',
+    page: 'https://7tv.app/emotes/' + id,
+    image: 'https://cdn.7tv.app/emote/' + id + '/2x.webp',
+    width: 28,
+    height: 28,
+    listed: true,
+    overlay: false,
+  };
+  Object.assign(chrome.runtime, {
+    sendMessage: async () => ({
+      ok: true,
+      value: { emotes: [emote], expiresAt: Date.now() + 60_000 },
+    }),
+  });
+  changeSetting('sevenTV', true);
+  editor.focus();
+  editor.value = ':Kap';
+  editor.dispatchEvent(new Event('input', { bubbles: true }));
+  const selected = '.tcl-composer [aria-selected="true"]';
+  await waitFor(() => first.querySelector(selected), 'Offer the external emote before moving');
+
+  const box = second.appendChild(document.createElement('div'));
+  box.className = 'chat-wysiwyg-input-box';
+  box.append(editor);
+  first.hidden = true;
+  editor.focus();
+  editor.dispatchEvent(new Event('input', { bubbles: true }));
+  await nextFrame();
+  const suggestion = root.querySelector(selected);
+  expect(suggestion?.checkVisibility(), 'Show the suggestion beside the moved editor');
+  expect(box.previousElementSibling?.contains(suggestion), 'Anchor suggestions to the new box');
+  expect(!first.querySelector('.tcl-composer'), 'Remove the old suggestion list');
+  const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+  editor.dispatchEvent(enter);
+  expect(enter.defaultPrevented && editor.value === 'KappaSmile ', 'Accept the visible emote');
+
+  editor.value = ':Kap';
+  editor.dispatchEvent(new Event('input', { bubbles: true }));
+  const native = second.appendChild(document.createElement('div'));
+  native.className = 'autocomplete-match-list';
+  const preview = native.appendChild(document.createElement('button')).appendChild(new Image());
+  preview.alt = 'Kappa';
+  preview.src = 'https://static-cdn.jtvnw.net/emoticons/v2/1/default/dark/1.0';
+  await waitFor(
+    () => second.querySelector(selected)?.getAttribute('aria-label') === 'Kappa',
+    'Observe Twitch suggestions in the new panel',
+  );
+  expect(getComputedStyle(native).visibility === 'hidden', 'Suppress the new native list');
+}
+
 async function exerciseEditorChanges(root: HTMLElement): Promise<void> {
   await waitFor(() => document.hasFocus(), 'Focus the chat before switching inputs');
   await startChat();
   await exerciseEditorRole(root);
   await exerciseEditorSwitch(root);
+  await exerciseMovedEditor(root);
 }
 
 async function exerciseChatUpdates(root: HTMLElement): Promise<void> {
@@ -531,6 +692,8 @@ function runScenario(root: HTMLElement): Promise<void> {
       return exerciseControlSearches(root);
     case '/first':
       return exerciseChatMount(root);
+    case '/original':
+      return exerciseDeletedMessages(root);
     case '/combined-settings':
       return exerciseCombinedSettings(root);
     case '/emote-srcset-focus':

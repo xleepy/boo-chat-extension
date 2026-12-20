@@ -205,6 +205,7 @@ async function exercisePickerCancellation(): Promise<void> {
   installTwitchEmoteReader();
   const root = document.body.appendChild(document.createElement('div'));
   const opener = root.appendChild(document.createElement('button'));
+  opener.dataset.aTarget = 'emote-picker-button';
   const picker = document.createElement('div');
   picker.dataset.aTarget = 'chat-emote-picker';
   const close = picker.appendChild(document.createElement('button'));
@@ -254,16 +255,76 @@ async function exercisePickerCancellation(): Promise<void> {
     );
 
     // Twitch can mount the dialog after the first poll, even if Boo has already closed.
-    const mounted = Promise.withResolvers<void>();
-    opener.onclick = () => {
-      window.setTimeout(() => {
-        root.append(picker);
-        mounted.resolve();
-      }, 100);
-    };
-    await Promise.all([cancelRead(), mounted.promise]);
-    expect(!picker.isConnected, 'Close a late Twitch dialog even if Boo is never reopened');
+    let lateReads = 0;
+    picker.addEventListener('twitch-7tv-lite:twitch-emotes', () => lateReads++);
+    for (const replaceButton of [false, true]) {
+      const mounted = Promise.withResolvers<void>();
+      opener.onclick = () => {
+        window.setTimeout(() => {
+          root.append(picker);
+          mounted.resolve();
+        }, 100);
+      };
+      const read = cancelRead();
+      const replacement = document.createElement('button');
+      if (replaceButton) {
+        opener.replaceWith(replacement);
+      }
+      await Promise.all([read, mounted.promise]);
+      expect(!picker.isConnected, 'Close a late Twitch dialog even after replacing the opener');
+      expect(lateReads === 0, 'Do not read a delayed catalog after cancellation');
+      if (replaceButton) {
+        replacement.replaceWith(opener);
+      }
+    }
 
+    // Keep the dialog but withhold its catalog, so the first poll can see it before abort.
+    Object.assign(picker, { __reactFiber$fixture: {} });
+    const url = location.href;
+    for (const alreadyMounted of [false, true]) {
+      try {
+        opener.onclick = alreadyMounted ? () => root.append(picker) : null;
+        const previousChannel = cancelRead();
+        history.replaceState(null, '', '/nextchannel');
+        if (!alreadyMounted) {
+          root.append(picker);
+        }
+        await previousChannel;
+        expect(picker.isConnected, 'Leave the new channel’s native picker open');
+        expect(!root.classList.contains('tcl-reading-twitch-emotes'), 'Reveal the new picker');
+      } finally {
+        picker.remove();
+        history.replaceState(null, '', url);
+      }
+    }
+
+    // Some Twitch dialogs only have a toggle in the input toolbar.
+    close.remove();
+    const toggle = document.createElement('button');
+    toggle.dataset.aTarget = 'emote-picker-button';
+    let toggles = 0;
+    toggle.onclick = () => {
+      toggles++;
+      picker.hidden = !picker.hidden;
+    };
+    opener.onclick = null;
+    const lateDialog = cancelRead();
+    opener.replaceWith(toggle);
+    root.append(picker);
+    await lateDialog;
+    expect(toggles === 1 && picker.hidden, 'Dismiss a late dialog with the replacement toggle');
+
+    picker.remove();
+    picker.hidden = false;
+    toggle.replaceWith(opener);
+    opener.onclick = () => root.append(picker);
+    const closedDialog = cancelRead();
+    opener.replaceWith(toggle);
+    picker.hidden = true;
+    await closedDialog;
+    expect(toggles === 1 && picker.hidden, 'Do not reopen a dialog Twitch already dismissed');
+    picker.remove();
+    toggle.replaceWith(opener);
     opener.onclick = null;
     const missingRead = cancelRead();
     await waitFor(

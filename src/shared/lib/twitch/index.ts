@@ -21,7 +21,11 @@ export type { ChatPauseMode } from './chat-pause';
 export { installTwitchEmoteReader, twitchEmoteSections } from './twitch-emote-data';
 export type { TwitchEmoteSection, TwitchEmoteSets } from './twitch-emote-data';
 export { loadChannelAvatar } from './channel-avatar';
-export { loadTwitchEmoteSets, visibleTwitchPicker } from './twitch-emote-source';
+export {
+  EMOTE_PICKER_BUTTON,
+  loadTwitchEmoteSets,
+  visibleTwitchPicker,
+} from './twitch-emote-source';
 export { onTwitchPopover } from './twitch-popover';
 export {
   connectTwitchDraftEmotes,
@@ -30,6 +34,7 @@ export {
   refreshTwitchDraftEmotes,
 } from './twitch-draft-emotes';
 export { reactProps } from './twitch-react';
+export { getTwitchMessageId, installTwitchMessageReader } from './twitch-message';
 export {
   installTwitchRewardReader,
   isTwitchGiantEmoteReward,

@@ -1,4 +1,6 @@
 import { loadEmotes, requestEmoteSet } from '@/entities/emote';
+import { defaults } from '@/entities/settings';
+import { EmoteCatalogLoader } from '@/pages/twitch-chat/model/emote-catalog-loader';
 import { expect, rejectionOf, runFixture } from './browser-fixture';
 
 async function checkChannelRefresh(timing: 'pending' | 'cached'): Promise<void> {
@@ -96,6 +98,29 @@ async function checkGlobalCache(): Promise<void> {
   const reused = await read();
   expect(reused?.expiresAt === delayed.expiresAt, 'Keep the adjusted deadline for other tabs');
   expectReads(3, 'Reuse the adjusted entry');
+
+  // The chat should recheck the worker after the remaining cache lifetime,
+  // even when the wall clock changes after the reply reaches the tab.
+  now = reused.expiresAt - 150;
+  const ready = Promise.withResolvers<void>();
+  const loader = new EmoteCatalogLoader(() => {
+    if (loader.current.status.ffz.global === 'ready') {
+      ready.resolve();
+    }
+  });
+  loader.updateSettings({ ...defaults, sevenTV: false, betterTTV: false });
+  try {
+    loader.mount(document.body, { key: '' });
+    await ready.promise;
+    expectReads(3, 'Start with the cached global set');
+    const rolledBack = now - 3_600_000;
+    const startTime = performance.now();
+    Date.now = () => rolledBack + Math.floor(performance.now() - startTime);
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expectReads(4, 'Refresh the catalog on time after the wall clock moves backwards');
+  } finally {
+    loader.mount(undefined, { key: '' });
+  }
 }
 
 // The worker and the second tab read browser globals directly. Run cases serially

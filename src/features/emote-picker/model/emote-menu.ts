@@ -5,10 +5,12 @@ import type { EmoteSelection } from '@/entities/emote';
 import { emptyRecentEmotes, watchRecentEmotes } from '@/entities/emote';
 import type { Settings } from '@/entities/settings';
 import type { LocaleStore } from '@/shared/i18n';
-import { loadChannelAvatar } from '@/shared/lib/twitch';
-import { loadTwitchEmoteSets, visibleTwitchPicker } from '@/shared/lib/twitch';
-
-export const EMOTE_PICKER_BUTTON = 'button[data-a-target="emote-picker-button"]';
+import {
+  EMOTE_PICKER_BUTTON,
+  loadChannelAvatar,
+  loadTwitchEmoteSets,
+  visibleTwitchPicker,
+} from '@/shared/lib/twitch';
 
 interface OpenMenu {
   opener: HTMLButtonElement;

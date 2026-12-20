@@ -456,6 +456,35 @@ async function checkUnsubscribeDuringSiteUpdate(): Promise<void> {
   );
 }
 
+async function checkPartialRevocation(retained: string): Promise<void> {
+  const revoked = 'https://revoked.example.test';
+  const unknown = 'https://unknown.example.test';
+  const { contains } = chrome.permissions;
+  chrome.permissions.contains = async (permission) => {
+    if (permission.origins?.includes(unknown + '/*')) {
+      throw new Error('Permission lookup failed');
+    }
+    return contains(permission);
+  };
+  try {
+    for (const sites of [
+      [revoked, unknown, retained],
+      [unknown, revoked, retained],
+    ]) {
+      await chrome.storage.local.set({ backgroundPreviewSites: sites });
+      await chrome.permissions.remove({ origins: [revoked + '/*'] });
+      // Grant checks are queued after the cleanup triggered by onRemoved.
+      const reply = await chrome.runtime.sendMessage({ type: 'has-preview-grant', site: retained });
+      expect(reply?.ok && reply.value, 'Continue processing the queue after a failed lookup');
+      const saved = await readPreviewSites('background');
+      expect(!saved.has(revoked), 'Prune a revoked grant even if another lookup fails');
+      expect(saved.has(unknown) && saved.has(retained), 'Keep unknown and granted sites');
+    }
+  } finally {
+    chrome.permissions.contains = contains;
+  }
+}
+
 async function installPreviewStorage(origin: string): Promise<Record<string, unknown>> {
   type MessageListener = (
     message: unknown,
@@ -588,6 +617,7 @@ async function installPreviewStorage(origin: string): Promise<Record<string, unk
     backgroundReads === 1 && backgroundWrites === 1,
     'Prune all stale grants in one read and write',
   );
+  await checkPartialRevocation(retained);
   chromePreviewGrants.delete(retained + '/*');
   delete storedSettings.backgroundPreviewSites;
 
@@ -1459,7 +1489,12 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
 }
 
 async function checkPreviewMenu(): Promise<void> {
+  await import('@/app/entrypoints/twitch-channel');
   const { row, body } = chatLink('https://images.example.test/photo.png');
+  row.dataset.aUser = 'viewer';
+  Object.assign(row, {
+    __reactFiber$fixture: { memoizedProps: { message: { id: 'preview-message' } } },
+  });
   const nextRow = document.createElement('div');
   nextRow.className = 'chat-line__message test-hover';
   nextRow.textContent = 'Next message';
@@ -1475,7 +1510,7 @@ async function checkPreviewMenu(): Promise<void> {
     throw new Error('Opening the menu must not fetch the image');
   };
   await withChat({ settings, fetch }, async ({ root, rows }) => {
-    root.classList.add('tcl-dim-deleted');
+    root.classList.add('chat-room', 'tcl-dim-deleted');
     root.append(style, row, nextRow);
     rows.enqueue(row);
     await waitFor(() => row.querySelector('.tcl-preview-more'), 'Offer a preview in chat');

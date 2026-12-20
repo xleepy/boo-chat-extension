@@ -72,21 +72,27 @@ function writeSettings(input: unknown): Promise<void> {
   });
 }
 
+const PERMISSION_BATCH_SIZE = 8;
+
+async function hasBackgroundAccess(site: string): Promise<boolean> {
+  const target = backgroundPreviewTarget(site);
+  return target ? chrome.permissions.contains(target.permission) : false;
+}
+
 async function removeRevokedSites(): Promise<void> {
   const sites = await readPreviewSites('background');
-  const previousSize = sites.size;
-  for (const site of sites) {
-    const target = backgroundPreviewTarget(site);
-    if (!target) {
-      sites.delete(site);
-      continue;
-    }
-    const granted = await chrome.permissions.contains(target.permission);
-    if (!granted) {
-      sites.delete(site);
+  const candidates = [...sites];
+  for (let start = 0; start < candidates.length; start += PERMISSION_BATCH_SIZE) {
+    const batch = candidates.slice(start, start + PERMISSION_BATCH_SIZE);
+    const grants = await Promise.allSettled(batch.map(hasBackgroundAccess));
+    for (const [index, grant] of grants.entries()) {
+      // A failed check leaves this site's permission unknown.
+      if (grant.status === 'fulfilled' && grant.value === false) {
+        sites.delete(batch[index]);
+      }
     }
   }
-  if (sites.size !== previousSize) {
+  if (sites.size !== candidates.length) {
     await writePreviewSites('background', sites);
   }
 }
