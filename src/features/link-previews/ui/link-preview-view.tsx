@@ -3,37 +3,23 @@ import type { FocusEvent, KeyboardEvent, MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
 import type { MessageKey } from '@/shared/i18n';
 import { useI18n } from '@/shared/ui/i18n';
-import type { PreviewSize } from '../model/preview-loader';
+import type { ChoosePreview, PreviewAction, PreviewDisplay, PreviewPrompt } from '../model/preview';
 import type { PreviewSource } from '../model/preview-source';
 
-export type ChoosePreview = (
-  action: 'once' | 'remember' | 'access',
-  event: MouseEvent['nativeEvent'],
-) => void;
-
-interface PreviewControlsProps {
-  phase: 'waiting' | 'saving' | 'loading' | 'access' | 'authorizing';
-  purpose: 'image' | 'link';
-  canRemember: boolean;
-  requestHost: string;
-  onChoose: ChoosePreview;
-}
-
-// A released image keeps its dimensions until it returns to view.
-export type PreviewDisplay =
-  | { phase: 'ready'; size: PreviewSize; imageUrl?: string }
-  | { phase: PreviewControlsProps['phase']; statusKey?: MessageKey; canRemember?: boolean };
-
 const primaryControls: Record<
-  PreviewControlsProps['phase'],
-  { label: MessageKey; action?: 'once' | 'access' }
+  PreviewPrompt['phase'],
+  { label: MessageKey; action?: PreviewAction }
 > = {
   waiting: { label: 'previewShowOnce', action: 'once' },
   saving: { label: 'previewSaving' },
   loading: { label: 'previewLoading' },
   access: { label: 'previewRequestSiteAccess', action: 'access' },
-  authorizing: { label: 'previewAuthorizing' },
+  requesting: { label: 'previewAuthorizing' },
 };
+const errorLabels = {
+  unavailable: 'previewAccessUnavailable',
+  unconfirmed: 'previewSaveUnconfirmed',
+} as const;
 const rememberLabels = {
   image: 'previewRememberSite',
   link: 'previewRememberLinkSite',
@@ -42,11 +28,16 @@ const rememberLabels = {
 function PreviewControls({
   phase,
   purpose,
-  canRemember,
   requestHost,
   describedBy,
   onChoose,
-}: PreviewControlsProps & { describedBy?: string }) {
+}: {
+  phase: PreviewPrompt['phase'];
+  purpose: PreviewSource['purpose'];
+  requestHost: string;
+  describedBy?: string;
+  onChoose: ChoosePreview;
+}) {
   const { message } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuId = useId();
@@ -54,7 +45,7 @@ function PreviewControls({
   const toggle = useRef<HTMLButtonElement>(null);
   const remember = useRef<HTMLButtonElement>(null);
   const { action, label } = primaryControls[phase];
-  const showRemember = canRemember && phase === 'waiting';
+  const showRemember = phase === 'waiting';
   const showMenu = showRemember && menuOpen;
   const controlsId = showMenu ? menuId : undefined;
 
@@ -194,26 +185,20 @@ export function LinkPreviewView({
       </a>
     );
   }
-  const { phase, statusKey, canRemember = false } = display;
-  const showAccessHint = phase === 'access' && !statusKey;
-  const describedBy = ((showAccessHint || statusKey) && statusId) || undefined;
+  const { phase, error } = display;
+  const hasStatus = phase === 'access' || error !== undefined;
+  const statusKey = error ? errorLabels[error] : 'previewAccessHint';
   return (
     <>
       <PreviewControls
         phase={phase}
         purpose={source.purpose}
-        canRemember={canRemember}
         requestHost={source.requestUrl.host}
-        describedBy={describedBy}
+        describedBy={hasStatus ? statusId : undefined}
         onChoose={onChoose}
       />
-      {showAccessHint && (
-        <span id={statusId} className="tcl-preview-status">
-          {message('previewAccessHint')}
-        </span>
-      )}
-      {statusKey && (
-        <span id={statusId} className="tcl-preview-status" role="status">
+      {hasStatus && (
+        <span id={statusId} className="tcl-preview-status" role={error ? 'status' : undefined}>
           {message(statusKey)}
         </span>
       )}

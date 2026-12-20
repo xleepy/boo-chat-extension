@@ -1,4 +1,4 @@
-import type { LocaleStore, MessageKey } from '@/shared/i18n';
+import type { LocaleStore } from '@/shared/i18n';
 import {
   isEligibleBackgroundPreviewUrl,
   requestBackgroundPreviewAccess,
@@ -6,9 +6,8 @@ import {
 } from '@/entities/preview-image';
 import { changePreviewSite, refreshPreviewSites } from '@/entities/preview-site';
 import type { PreviewSitePurpose } from '@/entities/preview-site';
-import type { ChoosePreview, PreviewDisplay } from '../ui/link-preview-view';
 import { PreviewRoot } from '../ui/preview-root';
-import type { PreviewPlacement } from '../ui/preview-root';
+import type { ChoosePreview, PreviewDisplay, PreviewPlacement } from './preview';
 import { resolvePreviewSource } from './preview-source';
 import type { PreviewSource } from './preview-source';
 import { readPreview } from './preview-loader';
@@ -184,8 +183,15 @@ class LinkPreview {
     }
   }
 
+  private get pendingConsent(): 'requesting' | 'saving' | undefined {
+    if (this.backgroundAccess === 'requesting') {
+      return 'requesting';
+    }
+    return this.saving === 'pending' ? 'saving' : undefined;
+  }
+
   private display(): PreviewDisplay | undefined {
-    const { state, saving, backgroundAccess } = this;
+    const { state } = this;
     if (state.kind === 'ready') {
       return { phase: 'ready', size: state.size, imageUrl: state.objectUrl };
     }
@@ -198,26 +204,16 @@ class LinkPreview {
     if (state.kind !== 'consent') {
       return;
     }
-    if (backgroundAccess === 'requesting') {
-      return { phase: 'authorizing' };
+    const pending = this.pendingConsent;
+    if (pending) {
+      return { phase: pending };
     }
-    if (saving === 'pending') {
-      return { phase: 'saving' };
+    const phase = this.task === 'offer-access' ? 'access' : 'waiting';
+    if (phase === 'access' && this.backgroundAccess === 'unavailable') {
+      return { phase, error: 'unavailable' };
     }
-
-    let statusKey: MessageKey | undefined;
-    if (saving === 'unconfirmed') {
-      statusKey = 'previewSaveUnconfirmed';
-    }
-    if (this.task === 'offer-access') {
-      if (backgroundAccess === 'unavailable') {
-        statusKey = 'previewAccessUnavailable';
-      }
-      return { phase: 'access', statusKey };
-    }
-    const { purpose, requestUrl } = this.source;
-    const canRemember = !this.isAllowed(purpose, requestUrl.origin);
-    return { phase: 'waiting', statusKey, canRemember };
+    const error = this.saving === 'unconfirmed' ? 'unconfirmed' : undefined;
+    return { phase, error };
   }
 
   private refresh(): void {
@@ -240,21 +236,25 @@ class LinkPreview {
     if (!event.isTrusted || !this.placement?.anchor.isConnected) {
       return;
     }
-    if (this.allowedTask() !== this.task) {
+    if (this.state.kind !== 'consent' || this.pendingConsent) {
       return;
     }
-    const display = this.display();
-    if (display?.phase === 'access' && action === 'access') {
+    const task = this.allowedTask();
+    if (task !== this.task) {
+      return;
+    }
+    if (task === 'offer-access' && action === 'access') {
       void this.requestAccess();
       return;
     }
-    if (display?.phase !== 'waiting') {
+    // Both an image offer and a successful header check still need download consent.
+    if (task !== 'offer' && task !== 'headers') {
       return;
     }
     if (action === 'once') {
       this.once = true;
       this.sync('selection');
-    } else if (action === 'remember' && display.canRemember) {
+    } else if (action === 'remember') {
       void this.remember();
     }
   };

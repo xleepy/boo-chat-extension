@@ -1227,6 +1227,10 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       );
       const firstAccess = accessButton(row);
       expect(firstAccess === document.activeElement, 'Keep focus on the follow-up action');
+      expect(
+        !row.querySelector('.tcl-preview-more'),
+        'Keep site consent separate from Chrome access',
+      );
       const hint = row.querySelector('.tcl-preview-status');
       expect(
         firstAccess?.textContent === 'Load from tubbo.lol via extension' &&
@@ -1585,18 +1589,41 @@ async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> 
       );
       // The site is already saved. The worker has no change to publish through onChanged.
       let updates = 0;
+      const save = Promise.withResolvers<void>();
       Object.assign(chrome.runtime, {
         async sendMessage(message: { type: string }) {
           if (message.type !== 'change-preview-site') {
             return sendMessage(message);
           }
           updates++;
+          await save.promise;
           await sendMessage(message);
           throw new Error('Lost reply after remembering an existing site');
         },
       });
-      remember.focus({ preventScroll: true });
-      result.dataset.previewConsent = 'banner-remember';
+      const saveButton = primary(saved.row);
+      expect(saveButton, 'Keep the primary action available before saving');
+      try {
+        remember.focus({ preventScroll: true });
+        remember.click();
+        const scriptedWrites = updates;
+        expect(
+          scriptedWrites === 0 && document.activeElement === remember,
+          'Ignore a scripted save action',
+        );
+        result.dataset.previewConsent = 'banner-remember';
+        await waitFor(
+          () => saveButton.getAttribute('aria-disabled') === 'true',
+          'Suspend preview actions while saving site consent',
+        );
+        expect(document.activeElement === saveButton, 'Keep keyboard focus on the pending action');
+        expect(
+          !saved.row.querySelector('[data-tcl-action], .tcl-preview-more'),
+          'Wait for consent before offering another action',
+        );
+      } finally {
+        save.resolve();
+      }
       await waitFor(
         () => image(saved.row)?.naturalWidth === 4,
         'Load the selected preview after confirming a saved site without a storage event',

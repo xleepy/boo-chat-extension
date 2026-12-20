@@ -1,20 +1,10 @@
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import type { Settings } from '@/entities/settings';
 import type { LocaleStore } from '@/shared/i18n';
 import { I18nProvider } from '@/shared/ui/i18n';
+import type { ChoosePreview, PreviewDisplay, PreviewPlacement } from '../model/preview';
 import type { PreviewSource } from '../model/preview-source';
 import { LinkPreviewView } from './link-preview-view';
-import type { ChoosePreview, PreviewDisplay } from './link-preview-view';
-
-export interface PreviewPlacement {
-  readonly anchor: HTMLAnchorElement;
-  readonly mode: Settings['mediaMode'];
-  readonly changes: {
-    insertAfter(source: Node, preview: HTMLElement): void;
-    setHidden(source: Element, hidden: boolean): void;
-  };
-}
 
 export class PreviewRoot {
   readonly element = document.createElement('span');
