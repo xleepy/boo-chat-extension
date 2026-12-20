@@ -309,10 +309,10 @@ async function checkSettingsDialog({ send, evaluate }) {
     await waitForFixtureAction(evaluate, 'dismiss', dismiss);
     await send('Input.insertText', { text: dismiss });
   }
-  async function pressEscape() {
-    const escape = { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 };
-    await send('Input.dispatchKeyEvent', { ...escape, type: 'rawKeyDown' });
-    await send('Input.dispatchKeyEvent', { ...escape, type: 'keyUp' });
+  async function press(key, windowsVirtualKeyCode) {
+    const event = { key, code: key, windowsVirtualKeyCode };
+    await send('Input.dispatchKeyEvent', { ...event, type: 'rawKeyDown' });
+    await send('Input.dispatchKeyEvent', { ...event, type: 'keyUp' });
   }
   async function clickBackdrop(button) {
     const click = { ...backdrop, button, clickCount: 1 };
@@ -328,8 +328,11 @@ async function checkSettingsDialog({ send, evaluate }) {
     await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   }
 
+  await waitForFixtureAction(evaluate, 'pause', 'ready');
+  await press('ArrowDown', 40);
+
   await editForDismissal('escape');
-  await pressEscape();
+  await press('Escape', 27);
 
   await editForDismissal('backdrop');
   await clickBackdrop('left');
@@ -338,7 +341,7 @@ async function checkSettingsDialog({ send, evaluate }) {
   await clickBackdrop('right');
   const dialogOpen = await evaluate('chatSettingsFixture.isDialogOpen()');
   assert.equal(dialogOpen, true, 'Right-clicking the backdrop keeps settings open');
-  await pressEscape();
+  await press('Escape', 27);
 
   await editForDismissal('touch');
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
@@ -794,7 +797,7 @@ testInBrowser(
   'draft-emotes.fixture.ts',
 );
 testInBrowser(
-  'the Boo settings button remounts and the dialog keeps keys away from Twitch shortcuts',
+  'Boo settings remount, control Twitch chat pause and isolate dialog keyboard input',
   'chat-settings.fixture.ts',
   (launch) => withChromeInput(launch, checkSettingsDialog),
 );

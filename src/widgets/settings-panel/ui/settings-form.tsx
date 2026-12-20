@@ -41,7 +41,7 @@ export function SettingsForm({
   dismiss,
   showLegacyImport,
 }: SettingsFormProps) {
-  const { settings, unconfirmed, tab, notice, previewSites } = useStore(store);
+  const { settings, unconfirmed, tab, notice, previewSites, chatPause } = useStore(store);
   const { message } = useI18n();
   const loading = <p role="status">{message('settingsLoading')}</p>;
   const unconfirmedKeys = Object.keys(unconfirmed) as SettingKey[];
@@ -74,7 +74,12 @@ export function SettingsForm({
       content: (
         <>
           <Suspense fallback={loading}>
-            <SettingsTabFields tab={id} initialSettings={initialSettings} settings={fields} />
+            <SettingsTabFields
+              tab={id}
+              initialSettings={initialSettings}
+              settings={fields}
+              chatPause={chatPause}
+            />
           </Suspense>
           {showPreviewSites && (
             <PreviewSiteList

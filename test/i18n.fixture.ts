@@ -136,6 +136,11 @@ async function exerciseLocale(): Promise<void> {
       tabName(dialog) === ukrainian.settingsTabGeneral.message,
       'A dialog read must respect the chat locale',
     );
+    expect(
+      options.querySelector('#chat .settings-chat-pause-hint')?.textContent ===
+        russian.settingsPauseHint.message && !options.querySelector('[name="chatPauseSetting"]'),
+      'Direct users to Twitch chat when the options page has no live chat',
+    );
     const ffz = (pane: HTMLElement) =>
       pane.querySelector<HTMLInputElement>('#emotes input[name="ffz"]');
     await waitFor(

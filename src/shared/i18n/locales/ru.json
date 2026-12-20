@@ -216,6 +216,24 @@
   "settingsMessages": {
     "message": "Сообщения"
   },
+  "settingsChatPause": {
+    "message": "Приостановка чата"
+  },
+  "settingsPauseScroll": {
+    "message": "Только прокрутка"
+  },
+  "settingsPauseHover": {
+    "message": "При наведении курсора"
+  },
+  "settingsPauseAlt": {
+    "message": "При удержании Alt"
+  },
+  "settingsPauseHoverAlt": {
+    "message": "При наведении или удержании Alt"
+  },
+  "settingsPauseHint": {
+    "message": "Чтобы изменить режим приостановки чата, открой настройки Boo в чате Twitch."
+  },
   "settingsReplies": {
     "message": "Ответы"
   },

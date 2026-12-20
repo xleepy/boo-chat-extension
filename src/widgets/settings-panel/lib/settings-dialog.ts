@@ -1,6 +1,7 @@
 import panelStyles from '../../../../extension/options.css';
 import uiStyles from '../../../../extension/ui.css';
 import type { LocaleStore } from '@/shared/i18n';
+import type { ChatPauseControl } from '../model/chat-pause';
 import { mountSettingsPanel } from '../model/settings-panel';
 
 let activeDialog: HTMLDialogElement | undefined;
@@ -14,7 +15,11 @@ function settingsStyles(): CSSStyleSheet {
   return sheet;
 }
 
-export function openSettingsDialog(opener: HTMLElement, locale: LocaleStore): void {
+export function openSettingsDialog(
+  opener: HTMLElement,
+  locale: LocaleStore,
+  pause: ChatPauseControl,
+): void {
   if (activeDialog?.open && activeDialog.isConnected) {
     return;
   }
@@ -87,12 +92,18 @@ export function openSettingsDialog(opener: HTMLElement, locale: LocaleStore): vo
   }
 
   try {
-    mountSettingsPanel(dialog, { locale, signal: lifetime.signal, dismiss });
+    mountSettingsPanel(dialog, {
+      locale,
+      signal: lifetime.signal,
+      dismiss,
+      pause,
+    });
     document.body.append(host);
     dialog.showModal();
     dialog.querySelector<HTMLElement>('.settings-close')?.focus();
     activeDialog = dialog;
   } catch (error) {
+    pause.restoreMenu();
     cleanup();
     throw error;
   }

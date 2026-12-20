@@ -41,6 +41,8 @@ output { color: var(--gray); font-size: 11px; text-align: end; }
   margin-bottom: 9px;
 }
 section > p { margin: 0.6rem 0; color: var(--gray); }
+.settings-chat-pause-hint { margin: 4px 0; color: var(--gray); font-size: 12px; }
+#chat select[name="chatPauseSetting"] { width: 100%; min-width: 0; }
 .settings-about { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
 .settings-about img { flex: none; }
 .settings-about p { margin: 0; }
@@ -129,6 +131,7 @@ dialog {
 dialog[open] { display: flex; }
 dialog::backdrop { background: #0c0914a6; }
 dialog main {
+  --dialog-gutter: 18px;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -136,15 +139,21 @@ dialog main {
   min-height: 0;
   max-width: none;
   margin: 0;
-  padding: 14px 18px;
+  padding: 14px 0;
 }
 @media (max-width: 360px) {
-  dialog main { padding-inline: 8px; }
+  dialog main { --dialog-gutter: 8px; }
 }
-dialog header { align-items: center; flex-shrink: 0; }
+dialog header, dialog .boo-tabs { margin-inline: var(--dialog-gutter); flex-shrink: 0; }
+dialog header { align-items: center; }
 dialog output { margin-inline-start: auto; }
-dialog .boo-tabs { position: static; flex-shrink: 0; }
-dialog form { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 3px; }
+dialog .boo-tabs { position: static; }
+dialog form {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 3px calc(var(--dialog-gutter) + 3px);
+}
 .settings-close {
   display: grid;
   place-items: center;

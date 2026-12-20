@@ -2,10 +2,12 @@ import { createStore } from 'zustand/vanilla';
 import type { PreviewSites } from '@/entities/preview-site';
 import { defaults } from '@/entities/settings';
 import type { SettingKey, Settings } from '@/entities/settings';
+import type { ChatPauseFieldValue } from './chat-pause';
 import type { SettingsNotice, SettingsTab } from './form';
 
 interface SettingsPanelState {
   settings?: Settings;
+  chatPause: ChatPauseFieldValue;
   unconfirmed: Partial<Settings>;
   tab: SettingsTab;
   notice?: SettingsNotice;
@@ -17,6 +19,7 @@ interface SettingsPanelState {
 export function createSettingsPanelStore(signal?: AbortSignal) {
   return createStore<SettingsPanelState>()((set) => ({
     tab: 'emotes',
+    chatPause: 'open-in-chat',
     unconfirmed: {},
     previewSites: { image: new Set(), link: new Set(), headers: new Set(), background: new Set() },
     applySavedSettings(patch) {
