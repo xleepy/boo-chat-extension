@@ -1,11 +1,11 @@
 import type { EmoteThumbnail } from '@/entities/emote';
+import { EMOTE_CODE } from './completion-query';
 
 const NATIVE_LIST =
   '.autocomplete-match-list, [data-a-target="chat-input-autocomplete"], .chat-autocomplete-list, .chat-autocomplete';
 const NATIVE_OPTION = ':is(button, [role="option"]):not(:disabled, [aria-disabled="true"])';
 const SUPPRESSION_ATTRIBUTE = 'data-tcl-hide-native-suggestions';
 const TWITCH_IMAGE = /^https:\/\/static-cdn\.jtvnw\.net\/emoticons\/v[12]\//;
-const EMOTE_CODE = /^[^@/\s\p{Cc}]{1,64}$/u;
 
 export function setNativeCompletionSuppressed(scope: HTMLElement, suppressed: boolean): void {
   scope.toggleAttribute(SUPPRESSION_ATTRIBUTE, suppressed);
@@ -66,7 +66,12 @@ function twitchImage(image: HTMLImageElement): string | undefined {
   }
 }
 
-export function* readTwitchEmotes(scope: HTMLElement): Iterable<EmoteThumbnail> {
+export interface TwitchMatch {
+  emote: EmoteThumbnail;
+  startsWithPrefix: boolean;
+}
+
+export function* readTwitchMatches(scope: HTMLElement, prefix: string): Iterable<TwitchMatch> {
   for (const option of visibleNativeOptions(scope)) {
     const image = option.querySelector('img');
     if (!image) {
@@ -80,17 +85,23 @@ export function* readTwitchEmotes(scope: HTMLElement): Iterable<EmoteThumbnail> 
     if (!EMOTE_CODE.test(code)) {
       continue;
     }
+    // Twitch can still show options for the previous query. Skip their images entirely.
+    const index = code.toLowerCase().indexOf(prefix);
+    if (index < 0) {
+      continue;
+    }
     const source = twitchImage(image);
     if (!source) {
       continue;
     }
-    yield {
+    const emote = {
       code,
       image: source,
       stillImage: source.replace(/\/(?:animated|default)\//, '/static/'),
       width: 28,
       height: 28,
     };
+    yield { emote, startsWithPrefix: index === 0 };
   }
 }
 

@@ -31,13 +31,7 @@ export class ChatEditor {
     }
   }
 
-  readonly readToken = (): string => {
-    const token = textBeforeCaret(this.element).match(/\S+$/u)?.[0] ?? '';
-    if (/^:[^@/\s\p{Cc}]{0,64}$/u.test(token) || /^[\p{L}\p{N}_-]{1,64}$/u.test(token)) {
-      return token;
-    }
-    return '';
-  };
+  readonly textBeforeCaret = (): string => textBeforeCaret(this.element);
 
   insert(code: string, replaceLength = 0): boolean {
     const editor = this.element;

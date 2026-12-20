@@ -6,10 +6,12 @@ import type { LocaleStore } from '@/shared/i18n';
 import { I18nProvider } from '@/shared/ui/i18n';
 import type { EmoteCatalog, EmoteSelection } from '@/entities/emote';
 import type { Settings } from '@/entities/settings';
+import { completionQuery } from '../lib/completion-query';
+import type { CompletionQuery } from '../lib/completion-query';
 import {
   hasNativeCompletion,
   nativeCompletionChanged,
-  readTwitchEmotes,
+  readTwitchMatches,
   setNativeCompletionSuppressed,
 } from '../lib/native-completion';
 import { SuggestionListView } from '../ui/suggestion-list';
@@ -27,7 +29,7 @@ interface SuggestionOptions {
   signal: AbortSignal;
   settings: () => Settings;
   catalog: () => EmoteCatalog;
-  readToken: () => string;
+  textBeforeCaret: () => string;
   insert: (
     emote: EmoteSelection,
     replaceLength: number,
@@ -194,6 +196,10 @@ export class EmoteSuggestions {
     return this.dock.isConnected;
   }
 
+  private get query(): CompletionQuery | undefined {
+    return completionQuery(this.options.textBeforeCaret());
+  }
+
   refresh(): void {
     const { editor } = this.options;
     const settings = this.options.settings();
@@ -204,10 +210,10 @@ export class EmoteSuggestions {
       return;
     }
 
-    const token = this.options.readToken();
-    const emoteQuery = token.startsWith(':');
+    const query = this.query;
+    const emoteQuery = query?.kind === 'emote';
     setNativeCompletionSuppressed(this.scope, emoteQuery);
-    const dismissed = token === this.dismissedToken;
+    const dismissed = query?.token === this.dismissedToken;
     if (!dismissed) {
       this.dismissedToken = undefined;
     }
@@ -218,9 +224,8 @@ export class EmoteSuggestions {
     }
 
     const items = findSuggestions({
-      prefix: token.slice(1).toLowerCase(),
-      catalog: this.options.catalog(),
-      twitch: readTwitchEmotes(this.scope),
+      external: externalMatches(this.options.catalog(), query.prefix),
+      twitch: readTwitchMatches(this.scope, query.prefix),
       preferEmotes: settings.preferEmotes,
     });
     if (!items.length) {
@@ -228,11 +233,11 @@ export class EmoteSuggestions {
       return;
     }
 
-    this.show(token, items, settings.animatedEmotes);
+    this.show(query.token, items, settings.animatedEmotes);
   }
 
   dismiss(): void {
-    this.dismissedToken = this.store.getState().shown?.token ?? this.options.readToken();
+    this.dismissedToken = this.store.getState().shown?.token ?? this.query?.token;
     this.hideList();
   }
 
@@ -337,7 +342,7 @@ export class EmoteSuggestions {
 
   private readonly accept = (item: Suggestion, event: MouseEvent | KeyboardEvent): void => {
     const token = this.store.getState().shown?.token;
-    if (!token || token !== this.options.readToken()) {
+    if (!token || token !== this.query?.token) {
       return this.dismiss();
     }
     if (!this.options.insert(item, token.length, event)) {
@@ -370,16 +375,18 @@ export class EmoteSuggestions {
     if (!settings.autocomplete) {
       return;
     }
-    const token = this.options.readToken();
-    if (!token.startsWith(':')) {
-      const pressedTab = event.key === 'Tab' && !event.shiftKey;
-      if (pressedTab && token.length >= 2) {
-        this.completeWord(event, token, settings);
-      }
+    const query = this.query;
+    if (!query) {
       return;
     }
-
-    this.handleEmoteKey(event, token);
+    if (query.kind === 'emote') {
+      this.handleEmoteKey(event, query.token);
+      return;
+    }
+    const pressedTab = event.key === 'Tab' && !event.shiftKey;
+    if (pressedTab && query.token.length >= 2) {
+      this.completeWord(event, query, settings);
+    }
   };
 
   private handleEmoteKey(event: KeyboardEvent, token: string): void {
@@ -426,15 +433,15 @@ export class EmoteSuggestions {
     this.commitSelection({ ...shown, selected });
   }
 
-  private completeWord(event: KeyboardEvent, token: string, settings: Settings): void {
+  private completeWord(event: KeyboardEvent, query: CompletionQuery, settings: Settings): void {
     if (!settings.preferEmotes && hasNativeCompletion(this.scope)) {
       return;
     }
-    const [first] = externalMatches(this.options.catalog(), token.toLowerCase());
+    const [first] = externalMatches(this.options.catalog(), query.prefix);
     if (!first) {
       return;
     }
-    if (this.options.insert(first, token.length, event)) {
+    if (this.options.insert(first, query.token.length, event)) {
       consume(event);
     }
   }

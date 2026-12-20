@@ -31,6 +31,14 @@ interface EditorSession {
   suggestions: EmoteSuggestions;
 }
 
+function findEditor(root: HTMLElement): HTMLElement | undefined {
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && root.contains(active) && active.matches(EDITOR)) {
+    return active;
+  }
+  return root.querySelector<HTMLElement>(EDITOR) ?? undefined;
+}
+
 function addsEditor(record: MutationRecord): boolean {
   if (record.attributeName === 'data-a-target') {
     return record.target instanceof HTMLElement && record.target.matches(EDITOR);
@@ -68,7 +76,7 @@ export class EmoteComposer {
       this.rootEvents = new AbortController();
       this.connectRoot(root, this.rootEvents.signal);
     }
-    this.connectEditor();
+    this.connectEditor(root ? findEditor(root) : undefined);
   }
 
   syncEditor(records: readonly MutationRecord[]): void {
@@ -77,22 +85,27 @@ export class EmoteComposer {
       return;
     }
     this.menu.closeIfOpenerRemoved(root);
-    if (session) {
-      const { element } = session.editor;
-      if (root.contains(element) && element.matches(EDITOR) && session.suggestions.isConnected) {
-        return;
-      }
-    } else if (!records.some(addsEditor)) {
+    const current = session?.editor.element;
+    const removed = current && (!root.contains(current) || !current.matches(EDITOR));
+    const lostSuggestions = session && !session.suggestions.isConnected;
+    if (removed || lostSuggestions) {
+      this.connectEditor(findEditor(root));
       return;
     }
-    this.connectEditor();
+    // Twitch may insert a replacement before retiring the previous editor.
+    if (current === document.activeElement || !records.some(addsEditor)) {
+      return;
+    }
+    const next = findEditor(root);
+    if (next !== current) {
+      this.connectEditor(next);
+    }
   }
 
-  private connectEditor(): void {
+  private connectEditor(element: HTMLElement | undefined): void {
     this.session?.events.abort();
     this.session = undefined;
     const root = this.root;
-    const element = root?.querySelector<HTMLElement>(EDITOR);
     if (!root || !element?.parentElement) {
       return;
     }
@@ -114,7 +127,7 @@ export class EmoteComposer {
       root,
       editor: element,
       signal,
-      readToken: editor.readToken,
+      textBeforeCaret: editor.textBeforeCaret,
       insert: (emote, replaceLength, event) =>
         this.insert(emote, { replaceLength, recordHistory: event.isTrusted }),
     });
@@ -125,6 +138,18 @@ export class EmoteComposer {
 
   private connectRoot(root: HTMLElement, signal: AbortSignal): void {
     this.menu.connect(root, signal);
+    root.addEventListener(
+      'focusin',
+      ({ target }) => {
+        if (!(target instanceof HTMLElement) || target === this.session?.editor.element) {
+          return;
+        }
+        if (target === document.activeElement && target.matches(EDITOR)) {
+          this.connectEditor(target);
+        }
+      },
+      { signal, capture: true },
+    );
     root.addEventListener(
       'pointerdown',
       (event) => {
