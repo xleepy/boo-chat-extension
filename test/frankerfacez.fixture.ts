@@ -1,4 +1,5 @@
 import { largeEmoteImage, loadEmotes } from '@/entities/emote';
+import { rejectionOf, runFixture } from './browser-fixture';
 
 const api = 'https://api.frankerfacez.com/v1';
 const cdn = 'https://cdn.frankerfacez.com/emote/';
@@ -108,12 +109,15 @@ async function checkErrors(): Promise<void> {
     { room: { twitch_id: 123, set: 3 }, sets: {} },
   ]) {
     respond(path, body);
-    const error = await request().catch((cause: unknown) => cause);
-    expect(error instanceof Error, 'Reject invalid room data even on HTTP 200');
+    const failure = await rejectionOf(request());
+    expect(failure?.reason instanceof Error, 'Reject invalid room data even on HTTP 200');
   }
   respond(path, {}, 429);
-  const limit = await request().catch((cause: unknown) => cause);
-  expect(limit instanceof Error && limit.message === 'HTTP 429', 'Preserve rate limit errors');
+  const limit = await rejectionOf(request());
+  expect(
+    limit?.reason instanceof Error && limit.reason.message === 'HTTP 429',
+    'Preserve rate limit errors',
+  );
   respond(path, {}, 404);
   const missing = await request();
   expect(missing.emotes.length === 0, 'Treat an unknown channel as empty');
@@ -132,12 +136,4 @@ async function exercise(): Promise<void> {
 
 const result = document.querySelector<HTMLOutputElement>('#result');
 expect(result, 'Missing result element');
-void exercise().then(
-  () => {
-    result.dataset.status = 'passed';
-  },
-  (error: unknown) => {
-    result.dataset.status = 'failed';
-    result.textContent = String(error);
-  },
-);
+void runFixture(result, exercise);

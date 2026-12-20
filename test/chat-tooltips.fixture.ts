@@ -5,6 +5,7 @@ import { defaults } from '@/entities/settings';
 import { applyAppearance } from '@/features/chat-appearance';
 import { createLocaleStore } from '@/shared/i18n';
 import { ChatRows } from '@/widgets/chat-messages';
+import { runFixture } from './browser-fixture';
 
 type Dimensions = Pick<Emote, 'width' | 'height'>;
 
@@ -528,13 +529,5 @@ async function exercise(): Promise<void> {
 
 const result = document.querySelector<HTMLOutputElement>('#result');
 if (result) {
-  void exercise().then(
-    () => {
-      result.dataset.status = 'passed';
-    },
-    (error: unknown) => {
-      result.dataset.status = 'failed';
-      result.textContent = String(error);
-    },
-  );
+  void runFixture(result, exercise);
 }

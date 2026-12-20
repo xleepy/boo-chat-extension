@@ -136,14 +136,19 @@ export function watchPreviewSites(onChange: (patch: Partial<PreviewSites>) => vo
     }
   };
 
-  function publish(stored?: Record<string, unknown>): void {
+  async function publish(read: Promise<Record<string, unknown>>): Promise<void> {
+    let stored: Record<string, unknown> | undefined;
+    try {
+      stored = await read;
+    } catch {
+      // Start without permissions on the first failure. Keep observed lists on later failures.
+    }
     reading = undefined;
     if (!pending) {
       return;
     }
     const snapshot = pending;
     pending = undefined;
-    // Start without permissions on the first failure. Keep observed lists on later failures.
     if (!stored && initialized) {
       return;
     }
@@ -159,7 +164,7 @@ export function watchPreviewSites(onChange: (patch: Partial<PreviewSites>) => vo
       return reading;
     }
     pending = {};
-    reading = chrome.storage.local.get(Object.values(storageKeys)).then(publish, () => publish());
+    reading = publish(chrome.storage.local.get(Object.values(storageKeys)));
     return reading;
   }
 

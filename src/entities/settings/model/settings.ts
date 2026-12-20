@@ -171,17 +171,21 @@ export function watchSettings(onChange: (settings: Partial<Settings>) => void): 
   };
   chrome.storage.local.onChanged.addListener(listener);
   const stop = () => chrome.storage.local.onChanged.removeListener(listener);
-  const initial = chrome.storage.local.get(settingKeys).then(
-    (stored) => {
-      const settings = { ...defaults, ...normalizeSettings(stored), ...initialChanges };
-      initialChanges = undefined;
-      return settings;
-    },
-    (error) => {
+
+  async function loadInitialSettings(read: Promise<unknown>): Promise<Settings> {
+    let stored: unknown;
+    try {
+      stored = await read;
+    } catch (error) {
       stop();
       throw error;
-    },
-  );
+    }
+    const settings = { ...defaults, ...normalizeSettings(stored), ...initialChanges };
+    initialChanges = undefined;
+    return settings;
+  }
+
+  const initial = loadInitialSettings(chrome.storage.local.get(settingKeys));
   return { initial, stop };
 }
 

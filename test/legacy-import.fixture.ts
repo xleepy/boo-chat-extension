@@ -7,6 +7,7 @@ import {
   readLegacySettings,
   saveSettings,
 } from '@/entities/settings';
+import { runFixture } from './browser-fixture';
 
 const extensionId = 'fixture-extension';
 const optionsPage = 'chrome-extension://' + extensionId + '/options.html';
@@ -308,11 +309,29 @@ async function checkStorageAcknowledgement(local: ReturnType<typeof storage>): P
   try {
     const saved = await saveSettings({ blurPreviews: false });
     expect(saved === 'saved', 'Confirm committed settings after a storage error');
-    local.set = async () => {
-      throw new Error('Storage unavailable');
+    const writes: string[] = [];
+    local.set = async (patch) => {
+      if (patch.blurPreviews === true) {
+        await Promise.resolve();
+        writes.push('rejected');
+        throw new Error('Storage unavailable');
+      }
+      writes.push('next');
+      await set(patch);
     };
-    const rejected = await saveSettings({ blurPreviews: true }).catch(() => 'rejected');
-    expect(rejected === 'rejected', 'Report a storage error confirmed by a mismatched value');
+    const [rejected, next] = await Promise.allSettled([
+      saveSettings({ blurPreviews: true }),
+      saveSettings({ blurPreviews: false }),
+    ]);
+    expect(
+      rejected.status === 'rejected',
+      'Report a storage error confirmed by a mismatched value',
+    );
+    expect(writes.join() === 'rejected,next', 'Wait for the first write to settle before the next');
+    expect(
+      next.status === 'fulfilled' && next.value === 'saved',
+      'Resume writes after a rejection',
+    );
     local.get = async () => {
       throw new Error('Storage unavailable');
     };
@@ -664,12 +683,4 @@ async function exerciseImport(): Promise<void> {
 }
 
 const result = document.querySelector<HTMLOutputElement>('#result')!;
-void exerciseImport().then(
-  () => {
-    result.dataset.status = 'passed';
-  },
-  (error: unknown) => {
-    result.dataset.status = 'failed';
-    result.textContent = String(error);
-  },
-);
+void runFixture(result, exerciseImport);

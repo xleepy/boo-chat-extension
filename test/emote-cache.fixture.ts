@@ -1,4 +1,5 @@
 import { loadEmotes, requestEmoteSet } from '@/entities/emote';
+import { rejectionOf, runFixture } from './browser-fixture';
 
 function expect(condition: unknown, message: string): asserts condition {
   if (!condition) {
@@ -39,6 +40,34 @@ async function checkChannelRefresh(timing: 'pending' | 'cached'): Promise<void> 
   expect(refreshed?.emotes[0]?.code === 'New', 'Refresh the ' + timing + ' set after rollback');
   expect(otherTab?.emotes[0]?.code === 'New', 'Share the refreshed snapshot with other tabs');
   expect(reads === 2, 'Read the new set only once per notification');
+}
+
+async function checkRefreshAfterFailure(): Promise<void> {
+  const firstResponse = Promise.withResolvers<Response>();
+  const failure = new Error('First request failed');
+  let reads = 0;
+  globalThis.fetch = async () => {
+    reads++;
+    if (reads === 1) {
+      return firstResponse.promise;
+    }
+    return Response.json({ channelEmotes: [], sharedEmotes: [] });
+  };
+  const channelId = '103';
+  const first = rejectionOf(loadEmotes('betterTTV', { channelId }));
+  const refresh = { channelId, refreshAfter: Date.now() };
+  const followUp = loadEmotes('betterTTV', refresh);
+  const otherTab = loadEmotes('betterTTV', refresh);
+  expect(followUp === otherTab, 'Share the pending refresh across tabs');
+
+  // Give queued microtasks a chance to start a premature refresh.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const readsWhilePending = reads;
+  firstResponse.reject(failure);
+  const [original, refreshed] = await Promise.all([first, followUp]);
+  expect(readsWhilePending === 1, 'Wait for the first request to settle before refreshing');
+  expect(original?.reason === failure, 'Keep the error on the original request');
+  expect(reads === 2 && !refreshed.emotes.length, 'Refresh once even when the first request fails');
 }
 
 async function exercise(): Promise<void> {
@@ -87,15 +116,8 @@ async function exercise(): Promise<void> {
 
   await checkChannelRefresh('pending');
   await checkChannelRefresh('cached');
+  await checkRefreshAfterFailure();
 }
 
 const result = document.querySelector<HTMLOutputElement>('#result')!;
-void exercise().then(
-  () => {
-    result.dataset.status = 'passed';
-  },
-  (error: unknown) => {
-    result.dataset.status = 'failed';
-    result.textContent = String(error);
-  },
-);
+void runFixture(result, exercise);

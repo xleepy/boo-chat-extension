@@ -42,16 +42,17 @@ export function watchLegacyImport(
 ): () => void {
   let latestRead = 0;
 
-  function refresh(): void {
+  async function refresh(): Promise<void> {
     const read = ++latestRead;
-    void readLegacyImport().then(
-      (proposal) => {
-        if (read === latestRead) {
-          onChange(proposal);
-        }
-      },
-      () => {},
-    );
+    let proposal: Partial<Settings> | undefined;
+    try {
+      proposal = await readLegacyImport();
+    } catch {
+      return;
+    }
+    if (read === latestRead) {
+      onChange(proposal);
+    }
   }
 
   function onStorageChanged(
@@ -64,12 +65,12 @@ export function watchLegacyImport(
       (Object.hasOwn(changes, importMarker) ||
         Object.keys(changes).some((key) => Object.hasOwn(defaults, key)));
     if (proposalChanged || settingsChanged) {
-      refresh();
+      void refresh();
     }
   }
 
   chrome.storage.onChanged.addListener(onStorageChanged);
-  refresh();
+  void refresh();
   return () => {
     latestRead++;
     chrome.storage.onChanged.removeListener(onStorageChanged);
@@ -79,9 +80,13 @@ export function watchLegacyImport(
 export async function approveLegacyImport(
   settings: Partial<Settings>,
 ): Promise<LegacyImportResult> {
-  const reply: unknown = await chrome.runtime
-    .sendMessage({ type: 'import-settings', settings })
-    .catch(() => undefined);
+  const request = chrome.runtime.sendMessage({ type: 'import-settings', settings });
+  let reply: unknown;
+  try {
+    reply = await request;
+  } catch {
+    // The worker can commit the settings and marker before its reply is lost.
+  }
   if (isRecord(reply)) {
     const { ok, value } = reply;
     if (ok === false) {
@@ -93,9 +98,14 @@ export async function approveLegacyImport(
     }
   }
 
-  // The worker can commit the settings and marker before its reply is lost.
   const keys = Object.keys(settings) as SettingKey[];
-  const stored = await chrome.storage.local.get([importMarker, ...keys]).catch(() => undefined);
+  const read = chrome.storage.local.get([importMarker, ...keys]);
+  let stored: Record<string, unknown>;
+  try {
+    stored = await read;
+  } catch {
+    return 'unconfirmed';
+  }
   if (stored?.[importMarker] !== true) {
     return 'unconfirmed';
   }
@@ -112,6 +122,11 @@ export async function applyLegacyImport(input: unknown): Promise<LegacyImportRes
     return 'empty';
   }
   await chrome.storage.local.set({ ...settings, [importMarker]: true });
-  await chrome.storage.session.remove(pendingKey).catch(() => {});
+  const removal = chrome.storage.session.remove(pendingKey);
+  try {
+    await removal;
+  } catch {
+    // The saved marker already prevents a second import.
+  }
   return 'imported';
 }

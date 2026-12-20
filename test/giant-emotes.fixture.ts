@@ -6,6 +6,7 @@ import { defaults } from '@/entities/settings';
 import { createLocaleStore } from '@/shared/i18n';
 import { chatRoute, watchTwitchChatRewards } from '@/shared/lib/twitch';
 import { ChatRows } from '@/widgets/chat-messages';
+import { runFixture } from './browser-fixture';
 
 const pixel = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 const id = '01FAK3YXRR00093YGWG35GBM88';
@@ -309,12 +310,4 @@ async function exerciseGiantEmotes(): Promise<void> {
 
 const result = document.querySelector<HTMLOutputElement>('#result');
 expect(result, 'Missing result element');
-void exerciseGiantEmotes().then(
-  () => {
-    result.dataset.status = 'passed';
-  },
-  (error: unknown) => {
-    result.dataset.status = 'failed';
-    result.textContent = String(error);
-  },
-);
+void runFixture(result, exerciseGiantEmotes);

@@ -25,6 +25,7 @@ import {
   MessageChanges,
   MessageRenderer,
 } from '../src/widgets/chat-messages/model/message-content';
+import { rejectionOf, runFixture } from './browser-fixture';
 
 // Two-frame, 4×4 APNG and GIF samples.
 const samples = {
@@ -106,12 +107,12 @@ async function checkPreviewDownloads(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       },
     });
     window.fetch = async () => new Response(body, { headers: { 'Content-Type': 'image/jpeg' } });
-    const download = fetchPreviewImage(url, signal).catch((failure: unknown) => failure);
+    const download = rejectionOf(fetchPreviewImage(url, signal));
     try {
       await waitFor(() => cancelled, 'Cancel an oversized response before the stream ends');
       const failure = await download;
       expect(
-        failure instanceof Error && failure.message === 'Preview image too large',
+        failure?.reason instanceof Error && failure.reason.message === 'Preview image too large',
         'Reject a response over the 5 MiB limit without Content-Length',
       );
     } finally {
@@ -209,6 +210,8 @@ function makeAnchor(url: string): HTMLAnchorElement {
   return anchor;
 }
 
+type TestChat = { root: HTMLElement; rows: ChatRows };
+
 /**
  * Runs `check` against a chat on the page: an empty `<main>` root under the extension's chat
  * styles, with ChatRows mounted on it and `fetch` in place of `window.fetch`. ChatRows renders
@@ -218,7 +221,7 @@ function makeAnchor(url: string): HTMLAnchorElement {
  */
 async function withChat(
   { settings = defaults, fetch }: { settings?: Settings; fetch: typeof window.fetch },
-  check: (chat: { root: HTMLElement; rows: ChatRows }) => Promise<void>,
+  check: (chat: TestChat) => Promise<void>,
 ): Promise<void> {
   const root = document.createElement('main');
   const style = document.createElement('style');
@@ -1110,8 +1113,7 @@ async function checkLostSiteReply(): Promise<void> {
 async function checkAccessRecovery(): Promise<void> {
   const site = 'https://recovery.example.test';
   const pattern = site + '/*';
-  const request = () =>
-    requestBackgroundPreviewAccess(new URL(site + '/file.jpeg')).catch(() => 'failed');
+  const request = () => requestBackgroundPreviewAccess(new URL(site + '/file.jpeg'));
   const forget = () => changePreviewSite({ action: 'forget', purpose: 'all', site });
   const local = chrome.storage.local;
   const { get, set } = local;
@@ -1120,13 +1122,13 @@ async function checkAccessRecovery(): Promise<void> {
     local.set = async () => {
       throw new Error('Write rejected');
     };
-    const initialRequest = await request();
-    expect(initialRequest === 'failed', 'Report an unsaved grant');
+    const initialFailure = await rejectionOf(request());
+    expect(initialFailure, 'Report an unsaved grant');
     expect(!chromePreviewGrants.has(pattern), 'Roll back a newly acquired grant');
 
     chromePreviewGrants.add(pattern);
-    const retry = await request();
-    expect(retry === 'failed', 'Report a failed retry');
+    const retryFailure = await rejectionOf(request());
+    expect(retryFailure, 'Report a failed retry');
     expect(chromePreviewGrants.has(pattern), 'Keep a pre-existing permission on failure');
     local.set = set;
     await forget();
@@ -1152,8 +1154,8 @@ async function checkAccessRecovery(): Promise<void> {
       };
       throw new Error('Unknown outcome');
     };
-    const unconfirmed = await request();
-    expect(unconfirmed === 'failed', 'Report an unknown outcome');
+    const unconfirmed = await rejectionOf(request());
+    expect(unconfirmed, 'Report an unknown outcome');
     expect(chromePreviewGrants.has(pattern), 'Do not roll back an unverified write');
   } finally {
     Object.assign(local, { get, set });
@@ -1435,11 +1437,9 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
     try {
       for (const { reply, error } of invalidReplies) {
         overrideBackgroundPortReply = reply;
-        const failure: unknown = await fetchBackgroundPreview(new URL(otherUrl), signal).catch(
-          (failure: unknown) => failure,
-        );
+        const failure = await rejectionOf(fetchBackgroundPreview(new URL(otherUrl), signal));
         expect(
-          failure instanceof Error && failure.message === error,
+          failure?.reason instanceof Error && failure.reason.message === error,
           'Reject invalid preview replies',
         );
       }
@@ -1449,16 +1449,14 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
 
     const controller = new AbortController();
     const replyCount = backgroundPortReplies.length;
-    const download = fetchBackgroundPreview(new URL(pendingUrl), controller.signal).catch(
-      (failure: unknown) => failure,
-    );
+    const download = rejectionOf(fetchBackgroundPreview(new URL(pendingUrl), controller.signal));
     try {
       await waitFor(() => pendingSignal, 'Start the background fetch before aborting');
     } finally {
       controller.abort();
     }
     const downloadFailure = await download;
-    expect(downloadFailure === controller.signal.reason, 'Reject the aborted port request');
+    expect(downloadFailure?.reason === controller.signal.reason, 'Reject the aborted port request');
     await waitFor(() => pendingSignal?.aborted, 'Disconnecting aborts the worker fetch');
     expect(backgroundPortReplies.length === replyCount, 'Do not reply after aborting the fetch');
   }
@@ -1753,11 +1751,8 @@ async function checkPreviewQueue(): Promise<void> {
   await settle();
   expect(started.join() === 'first,second,third', 'Run three preview tasks at a time');
   dropped.abort();
-  const taskRejected = await droppedTask.then(
-    () => false,
-    () => true,
-  );
-  expect(taskRejected, 'Drop an aborted task before it starts');
+  const taskRejected = await rejectionOf(droppedTask);
+  expect(taskRejected?.reason === dropped.signal.reason, 'Drop an aborted task before it starts');
   finish.get('first')?.();
   await settle();
   expect(started.at(-1) === 'urgent', 'Start the user-selected preview before waiting ones');
@@ -1772,6 +1767,21 @@ async function checkPreviewQueue(): Promise<void> {
   }
   const results = await Promise.all([...ordinary, urgentTask]);
   expect(results.join() === 'first,second,third,fourth,urgent', 'Return each task result');
+
+  const error = new Error('Preview failed');
+  const { signal } = new AbortController();
+  const failed = runPreviewTask(signal, () => {
+    throw error;
+  });
+  const next = ['one', 'two', 'three'].map((name) => run(name));
+  const failure = await rejectionOf(failed);
+  expect(failure?.reason === error, 'Return a synchronous task error to its caller');
+  await settle();
+  expect(started.slice(-3).join() === 'one,two,three', 'Release the preview slot after an error');
+  for (const name of ['one', 'two', 'three']) {
+    finish.get(name)?.();
+  }
+  await Promise.all(next);
 }
 
 async function checkHeaderQueue(): Promise<void> {
@@ -1840,11 +1850,6 @@ async function checkOffscreenPreviews(mediaMode: 'both' | 'preview'): Promise<vo
     return new Response(images.get(url), { headers: { 'Content-Type': 'image/png' } });
   };
   const revoked = new Set<string>();
-  const originalRevoke = URL.revokeObjectURL;
-  URL.revokeObjectURL = (url) => {
-    revoked.add(url);
-    originalRevoke.call(URL, url);
-  };
   const image = (row: HTMLElement) =>
     row.querySelector<HTMLImageElement>('.tcl-preview-picture img[src]');
   const placeholder = (row: HTMLElement) => row.querySelector('.tcl-preview-placeholder');
@@ -1857,7 +1862,18 @@ async function checkOffscreenPreviews(mediaMode: 'both' | 'preview'): Promise<vo
   const label = ' in ' + mediaMode + ' mode';
   const settings = { ...defaults, mediaMode };
 
-  await withChat({ settings, fetch: serveImages }, async ({ root, rows }) => {
+  const originalRevoke = URL.revokeObjectURL;
+  URL.revokeObjectURL = (url) => {
+    revoked.add(url);
+    originalRevoke.call(URL, url);
+  };
+  try {
+    await withChat({ settings, fetch: serveImages }, checkScrolling);
+  } finally {
+    URL.revokeObjectURL = originalRevoke;
+  }
+
+  async function checkScrolling({ root, rows }: TestChat): Promise<void> {
     root.style.cssText = 'position: fixed; inset: 0 auto auto 0; width: 300px';
     root.append(scroll);
     rows.updatePreviewSites({ image: new Set([origin]) });
@@ -1957,9 +1973,7 @@ async function checkOffscreenPreviews(mediaMode: 'both' | 'preview'): Promise<vo
       () => image(late.row)?.naturalWidth === 4,
       'Request a cancelled preview again when it returns' + label,
     );
-  }).finally(() => {
-    URL.revokeObjectURL = originalRevoke;
-  });
+  }
 }
 
 async function checkOversizedDecodedPreview(png: Uint8Array<ArrayBuffer>): Promise<void> {
@@ -2056,11 +2070,4 @@ async function exercisePreviews(): Promise<void> {
 }
 
 const result = document.querySelector<HTMLOutputElement>('#result')!;
-void exercisePreviews()
-  .then(() => {
-    result.dataset.status = 'passed';
-  })
-  .catch((error: unknown) => {
-    result.dataset.status = 'failed';
-    result.textContent = String(error);
-  });
+void runFixture(result, exercisePreviews);

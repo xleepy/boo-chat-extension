@@ -1,4 +1,5 @@
 import chatStyles from '../extension/chat.css';
+import { runFixture } from './browser-fixture';
 
 type StorageListener = (changes: Record<string, chrome.storage.StorageChange>) => void;
 const storageListeners = new Set<StorageListener>();
@@ -538,12 +539,4 @@ async function exercise(): Promise<void> {
 }
 
 const result = document.querySelector<HTMLOutputElement>('#result')!;
-void exercise().then(
-  () => {
-    result.dataset.status = 'passed';
-  },
-  (error: unknown) => {
-    result.dataset.status = 'failed';
-    result.textContent = String(error);
-  },
-);
+void runFixture(result, exercise);

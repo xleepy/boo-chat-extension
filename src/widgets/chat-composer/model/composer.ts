@@ -261,7 +261,7 @@ export class EmoteComposer {
     }
     previewTwitchDraftEmote(session.editor.element, emote.code);
     if (recordHistory && !current.hidden) {
-      void recordRecentEmote(current).catch(() => {});
+      void recordRecentEmote(current);
     }
     return true;
   }

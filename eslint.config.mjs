@@ -12,6 +12,11 @@ const namedAwait = {
     ':not(ExpressionStatement, VariableDeclarator, AssignmentExpression, ReturnStatement, ArrowFunctionExpression) > AwaitExpression',
   message: 'Save the awaited result in a named variable before using it.',
 };
+const awaitWithoutChain = {
+  selector:
+    ':matches(AwaitExpression, AwaitExpression > ChainExpression) > CallExpression > MemberExpression.callee[computed=false][property.name=/^(then|catch|finally)$/]',
+  message: 'Use await with try/catch/finally instead of awaiting a promise chain.',
+};
 const jsx = ':matches(JSXElement, JSXFragment)';
 const lowercaseJsxDeclarations = [
   `:matches(Program, ExportNamedDeclaration, ExportDefaultDeclaration) > FunctionDeclaration[id.name=/^[a-z]/] > BlockStatement ReturnStatement > ${jsx}`,
@@ -45,7 +50,7 @@ const sliceRules = layers.map((layer, index) => ({
 export default [
   js.configs.recommended,
   {
-    rules: { 'no-restricted-syntax': ['error', namedAwait] },
+    rules: { 'no-restricted-syntax': ['error', namedAwait, awaitWithoutChain] },
   },
   {
     files: ['scripts/**/*.mjs', 'test/**/*.mjs', 'eslint.config.mjs'],
@@ -80,6 +85,7 @@ export default [
       'no-restricted-syntax': [
         'error',
         namedAwait,
+        awaitWithoutChain,
         {
           selector: lowercaseJsxDeclarations,
           message: 'Give React components a PascalCase name and render them as JSX.',

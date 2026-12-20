@@ -3,6 +3,7 @@ import type { EmoteSet } from '@/entities/emote';
 import { defaults } from '@/entities/settings';
 import { EmoteCatalogLoader } from '@/pages/twitch-chat/model/emote-catalog-loader';
 import { CHANNEL_REQUEST, CHANNEL_RESPONSE, chatRoute } from '@/shared/lib/twitch';
+import { rejectionOf, runFixture } from './browser-fixture';
 
 const channelId = '89057996';
 const userId = '01H215QB2G0000RZ6N0QXF6Z2H';
@@ -125,8 +126,11 @@ async function checkSevenTVSetIds(): Promise<void> {
       reads++;
       return response(connection);
     };
-    const error = await loadEmotes('sevenTV', request).catch((cause: unknown) => cause);
-    expect(error instanceof Error, 'Reject invalid 7TV set IDs: ' + JSON.stringify(connection));
+    const failure = await rejectionOf(loadEmotes('sevenTV', request));
+    expect(
+      failure?.reason instanceof Error,
+      'Reject invalid 7TV set IDs: ' + JSON.stringify(connection),
+    );
     expect(reads === 1, 'Reject malformed connections before requesting a separate set');
   }
 
@@ -170,13 +174,16 @@ async function checkChannelResponses(): Promise<void> {
 
     const mismatched = { ...sevenTVSet(secondSet, 'OtherSet'), emote_set_id: firstSet };
     globalThis.fetch = async () => response(mismatched);
-    const conflict = await sevenTV().catch((error: unknown) => error);
-    expect(conflict instanceof Error, 'Do not subscribe to one 7TV set and render another');
+    const conflict = await rejectionOf(sevenTV());
+    expect(conflict?.reason instanceof Error, 'Do not subscribe to one 7TV set and render another');
 
     globalThis.fetch = async () => response(null);
     for (const read of [sevenTV, betterTTV]) {
-      const error = await read().catch((cause: unknown) => cause);
-      expect(error instanceof Error, 'An HTTP 200 null response must not clear the channel');
+      const failure = await rejectionOf(read());
+      expect(
+        failure?.reason instanceof Error,
+        'An HTTP 200 null response must not clear the channel',
+      );
     }
 
     globalThis.fetch = async () => new Response(null, { status: 404 });
@@ -473,12 +480,4 @@ async function exercise(): Promise<void> {
 
 const result = document.querySelector<HTMLOutputElement>('#result');
 expect(result, 'Missing result element');
-void exercise().then(
-  () => {
-    result.dataset.status = 'passed';
-  },
-  (error: unknown) => {
-    result.dataset.status = 'failed';
-    result.textContent = String(error);
-  },
-);
+void runFixture(result, exercise);

@@ -81,10 +81,10 @@ export class EmoteMenu {
       return;
     }
     menu.palette.refresh();
-    this.refreshAvatar(menu);
+    void this.refreshAvatar(menu);
   }
 
-  private refreshAvatar(menu: OpenMenu): void {
+  private async refreshAvatar(menu: OpenMenu): Promise<void> {
     const login = this.options.emotes.current.channelLogin;
     if (!login || menu.avatarLogin === login) {
       return;
@@ -95,14 +95,11 @@ export class EmoteMenu {
 
     menu.avatarLogin = login;
     const { signal } = menu.events;
-    void loadChannelAvatar(login, signal).then((avatar) => {
-      if (!avatar || signal.aborted) {
-        return;
-      }
-      if (menu.avatarLogin === login) {
-        menu.palette.showChannelAvatar(avatar);
-      }
-    });
+    const avatar = await loadChannelAvatar(login, signal);
+    if (!avatar || signal.aborted || menu.avatarLogin !== login) {
+      return;
+    }
+    menu.palette.showChannelAvatar(avatar);
   }
 
   private toggle(root: HTMLElement, opener: HTMLButtonElement): boolean {
