@@ -111,6 +111,7 @@ async function exerciseSuggestions(): Promise<void> {
   const native = tray.appendChild(document.createElement('div'));
   native.className = 'autocomplete-match-list';
   native.id = 'native-suggestions';
+  const twitch = twitchOption('FixtureTwitch');
   root.prepend(tray);
 
   let reachedTwitch = false;
@@ -149,6 +150,32 @@ async function exerciseSuggestions(): Promise<void> {
       .join(' ');
   }
 
+  async function checkAriaOnEscape(expectedControls: string | null): Promise<void> {
+    await nextSuggestionsFrame();
+    expect(
+      editor.getAttribute('aria-controls') === LIST_ID,
+      'Keep the Boo list active when Twitch updates its ARIA references',
+    );
+    expect(
+      editor.getAttribute('aria-activedescendant') === LIST_ID + '-0',
+      'Keep the Boo selection active when Twitch updates its own selection',
+    );
+    press('Escape');
+    expect(!codes() && reachedTwitch, 'Close Boo and let Twitch clear its selection');
+    expect(
+      getComputedStyle(native).visibility === 'hidden',
+      'Keep the Twitch menu hidden after Escape',
+    );
+    expect(
+      editor.getAttribute('aria-controls') === expectedControls,
+      `Restore the latest Twitch aria-controls value (${expectedControls})`,
+    );
+    expect(
+      editor.getAttribute('aria-activedescendant') === twitch.id,
+      'Restore the Twitch selection independently of the list reference',
+    );
+  }
+
   composer.mount(root);
   try {
     const dock = root.querySelector<HTMLElement>('.tcl-composer');
@@ -165,7 +192,6 @@ async function exerciseSuggestions(): Promise<void> {
     expect(String(editor.value) === 'before CatBag ', 'Complete the FFZ code with Tab');
 
     type('before :fi');
-    const twitch = twitchOption('FixtureTwitch');
     const twitchImage = twitch.querySelector('img')!;
     twitchImage.srcset = [
       '//static-cdn.jtvnw.net/emoticons/v2/2/default/dark/1.0 1.0x',
@@ -284,25 +310,16 @@ async function exerciseSuggestions(): Promise<void> {
     expect(srcsetReads > 0, 'Read the Twitch image when its code matches again');
     twitch.id = 'native-fixture-twitch';
     editor.setAttribute('aria-activedescendant', twitch.id);
-    await nextSuggestionsFrame();
-    expect(
-      editor.getAttribute('aria-activedescendant') === LIST_ID + '-0',
-      'Keep the Boo selection active when Twitch updates its own selection',
-    );
-    press('Escape');
-    expect(!codes() && reachedTwitch, 'Close Boo and let Twitch clear its selection');
-    expect(
-      getComputedStyle(native).visibility === 'hidden',
-      'Keep the Twitch menu hidden after Escape',
-    );
-    expect(
-      editor.getAttribute('aria-controls') === native.id,
-      'Restore the original ARIA reference',
-    );
-    expect(
-      editor.getAttribute('aria-activedescendant') === twitch.id,
-      'Restore the latest Twitch selection independently of the original list reference',
-    );
+    await checkAriaOnEscape(native.id);
+
+    type(':fix');
+    native.id = 'updated-native-suggestions';
+    editor.setAttribute('aria-controls', native.id);
+    await checkAriaOnEscape(native.id);
+
+    type(':fi');
+    editor.removeAttribute('aria-controls');
+    await checkAriaOnEscape(null);
 
     const mention = document.createElement('button');
     mention.textContent = 'Native text suggestion';

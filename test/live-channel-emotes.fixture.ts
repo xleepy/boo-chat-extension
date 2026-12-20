@@ -220,15 +220,16 @@ function checkEmoteSetSnapshots(): void {
       'Preserve the initial sets',
     );
     expect(live.betterTTV.channel.emotes[0]?.code === 'Wave', 'Publish the new emote');
+    expect(updates === 1, 'Notify the catalog when the emote is added');
     expect(live.sevenTV === initial.sevenTV, 'Keep unrelated providers');
     expect(live.betterTTV.global === initial.betterTTV.global, 'Keep the global set');
 
-    socket.receive({
+    const unchangedAlias = {
       name: 'emote_update',
       data: { channel: bttvChannel, emote: { id: addedId, code: 'Wave' } },
-    });
+    };
+    socket.receive(unchangedAlias);
     expect(sets.current === live, 'Keep a pending addition when the alias is unchanged');
-    expect(updates === 1, 'Notify the catalog only when the live set changes');
 
     const confirmed = [{ ...live.betterTTV.channel.emotes[0], width: 42 }];
     sets.replace('betterTTV', 'channel', { emotes: confirmed });
@@ -241,6 +242,11 @@ function checkEmoteSetSnapshots(): void {
       saved !== live && live.betterTTV.channel.emotes[0].width === 28,
       'Preserve the live snapshot',
     );
+
+    socket.receive(unchangedAlias);
+    expect(sets.current === saved, 'Keep the confirmed set when the alias is unchanged');
+    expect(updates === 1, 'Only the initial addition should notify the catalog');
+
     sets.resetChannel();
     expect(!sets.current.betterTTV.channel.emotes.length, 'Clear channel emotes on navigation');
     expect(saved.betterTTV.channel.emotes === confirmed, 'Keep the previous channel snapshot');
