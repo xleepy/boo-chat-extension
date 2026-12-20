@@ -200,6 +200,7 @@ async function exercise(): Promise<void> {
   await checkChannelResponses();
   let onMessage: WorkerMessageHandler | undefined;
   const extensionId = 'boo-chat-fixture';
+  const sender = { id: extensionId, origin: 'https://www.twitch.tv' };
   Object.assign(globalThis, {
     WebSocket: FixtureSocket,
     async fetch(input: string, init?: RequestInit): Promise<Response> {
@@ -244,7 +245,6 @@ async function exercise(): Promise<void> {
         },
         sendMessage(request: unknown): Promise<unknown> {
           return new Promise((resolve, reject) => {
-            const sender = { id: extensionId, origin: 'https://www.twitch.tv' };
             if (!onMessage?.(request, sender, resolve)) {
               reject(new Error('Worker rejected request'));
             }
@@ -254,6 +254,23 @@ async function exercise(): Promise<void> {
     },
   });
   await import('@/app/entrypoints/worker');
+
+  expect(onMessage, 'The worker should listen for emote requests');
+  const invalidRequests = [
+    { channelId: '123x' },
+    { refreshAfter: 0 },
+    { channelId, refreshAfter: -1 },
+    { channelId, refreshAfter: 1.5 },
+    { channelId, refreshAfter: Number.MAX_SAFE_INTEGER },
+  ];
+  for (const fields of invalidRequests) {
+    const request = { type: 'load-emotes', provider: 'sevenTV', ...fields };
+    const accepted = onMessage(request, sender, () => {});
+    expect(
+      accepted === false,
+      'Reject invalid emote requests immediately: ' + JSON.stringify(fields),
+    );
+  }
 
   const route = chatRoute('/tomatosyell');
   const root = document.body.appendChild(document.createElement('div'));

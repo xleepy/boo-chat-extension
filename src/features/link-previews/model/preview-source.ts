@@ -8,42 +8,64 @@ export interface PreviewSource {
   readonly purpose: 'image' | 'link';
 }
 
-function providerImageUrl(url: URL): URL | undefined {
-  const { hostname, pathname } = url;
-  const name = pathname.split('/').filter(Boolean).at(-1) ?? '';
-
-  if (hostname === '7tv.app' || hostname === 'www.7tv.app') {
-    if (/^\/emotes\/[^/]+\/?$/.test(pathname) && isSevenTVId(name)) {
-      return new URL(sevenTVImageUrl(name));
-    }
+function sevenTVPreviewUrl({ hostname, pathname }: URL): URL | undefined {
+  if (hostname !== '7tv.app' && hostname !== 'www.7tv.app') {
+    return;
   }
-
-  const imgurHost = hostname === 'imgur.com' || hostname === 'www.imgur.com';
-  if (imgurHost && /^\/[a-z0-9]+\/?$/i.test(pathname)) {
-    return new URL('https://i.imgur.com/' + name + '.jpg');
+  const id = pathname.match(/^\/emotes\/([^/]+)\/?$/)?.[1];
+  if (isSevenTVId(id)) {
+    return new URL(sevenTVImageUrl(id));
   }
+}
 
-  if (hostname === 'giphy.com' || hostname.endsWith('.giphy.com')) {
-    // GIPHY can return 404 for the generated WebP URL of an available GIF.
-    if (url.protocol === 'https:' && /\.gif$/i.test(pathname)) {
-      return url;
-    }
-
-    let giphyId =
-      pathname.match(/\/media\/(?:v1\.[^/]+\/)?([a-z0-9]+)(?:\/|$)/i)?.[1] ??
-      pathname.match(/^\/embed\/([a-z0-9]+)\/?$/i)?.[1];
-    if (!giphyId && pathname.startsWith('/gifs/')) {
-      giphyId = name.split('-').at(-1);
-    }
-    if (giphyId && /^[a-z0-9]+$/i.test(giphyId)) {
-      return new URL('https://i.giphy.com/' + giphyId + '.webp');
-    }
+function imgurPreviewUrl({ hostname, pathname }: URL): URL | undefined {
+  if (hostname !== 'imgur.com' && hostname !== 'www.imgur.com') {
+    return;
   }
+  const id = pathname.match(/^\/([a-z0-9]+)\/?$/i)?.[1];
+  if (id) {
+    return new URL('https://i.imgur.com/' + id + '.jpg');
+  }
+}
 
-  const kappaHost = hostname === 'kappa.lol' || hostname.endsWith('.kappa.lol');
-  if (kappaHost && /^\/[a-z0-9_-]+\/?$/i.test(pathname)) {
+function isHostOrSubdomain(url: URL, domain: string): boolean {
+  return url.hostname === domain || url.hostname.endsWith('.' + domain);
+}
+
+function giphyPreviewUrl(url: URL): URL | undefined {
+  if (!isHostOrSubdomain(url, 'giphy.com')) {
+    return;
+  }
+  const { pathname } = url;
+  // GIPHY can return 404 for the generated WebP URL of an available GIF.
+  if (url.protocol === 'https:' && /\.gif$/i.test(pathname)) {
     return url;
   }
+
+  let id =
+    pathname.match(/\/media\/(?:v1\.[^/]+\/)?([a-z0-9]+)(?:\/|$)/i)?.[1] ??
+    pathname.match(/^\/embed\/([a-z0-9]+)\/?$/i)?.[1];
+  const slugPrefix = '/gifs/';
+  if (!id && pathname.startsWith(slugPrefix)) {
+    const slug = pathname.slice(slugPrefix.length).split('/').filter(Boolean).at(-1);
+    id = slug?.split('-').at(-1);
+  }
+  if (id && /^[a-z0-9]+$/i.test(id)) {
+    return new URL('https://i.giphy.com/' + id + '.webp');
+  }
+}
+
+function kappaPreviewUrl(url: URL): URL | undefined {
+  if (!isHostOrSubdomain(url, 'kappa.lol')) {
+    return;
+  }
+  return /^\/[a-z0-9_-]+\/?$/i.test(url.pathname) ? url : undefined;
+}
+
+function providerImageUrl(url: URL): URL | undefined {
+  return (
+    sevenTVPreviewUrl(url) ?? imgurPreviewUrl(url) ?? giphyPreviewUrl(url) ?? kappaPreviewUrl(url)
+  );
 }
 
 // Consent applies to the actual request host. A click always opens the original link.

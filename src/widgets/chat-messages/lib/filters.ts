@@ -39,15 +39,15 @@ export function matchRule(
     if (rule.channels && (!login || !rule.channels.has(login))) {
       return false;
     }
-    if (rule.type === 'user') {
-      return message.user.toLowerCase() === rule.pattern;
+    switch (rule.type) {
+      case 'user':
+        return message.user.toLowerCase() === rule.pattern;
+      case 'badge':
+        return message.badges.some((badge) => badge.toLowerCase().includes(rule.pattern));
+      case 'exact':
+        return text.trim() === rule.pattern;
+      case 'text':
+        return rule.word?.test(text);
     }
-    if (rule.type === 'badge') {
-      return message.badges.some((badge) => badge.toLowerCase().includes(rule.pattern));
-    }
-    if (rule.type === 'exact') {
-      return text.trim() === rule.pattern;
-    }
-    return rule.word?.test(text);
   });
 }

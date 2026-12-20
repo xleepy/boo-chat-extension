@@ -12,26 +12,32 @@ function indexEmotes(emotes: Emote[]): Map<string, Emote> {
 }
 
 function applyChange(emotes: Map<string, Emote>, change: BetterTTVEmoteChange): void {
-  if (change.kind === 'add') {
-    emotes.set(change.id, change.emote);
-  } else if (change.kind === 'remove') {
-    emotes.delete(change.id);
-  } else {
-    const previous = emotes.get(change.id);
-    if (previous) {
-      emotes.set(change.id, { ...previous, code: change.code });
+  switch (change.kind) {
+    case 'add':
+      emotes.set(change.id, change.emote);
+      return;
+    case 'remove':
+      emotes.delete(change.id);
+      return;
+    case 'rename': {
+      const previous = emotes.get(change.id);
+      if (previous) {
+        emotes.set(change.id, { ...previous, code: change.code });
+      }
+      return;
     }
   }
 }
 
 function includesChange(emote: Emote | undefined, change: BetterTTVEmoteChange): boolean {
-  if (change.kind === 'remove') {
-    return emote === undefined;
+  switch (change.kind) {
+    case 'add':
+      return emote?.code === change.emote.code;
+    case 'remove':
+      return emote === undefined;
+    case 'rename':
+      return emote?.code === change.code;
   }
-  if (change.kind === 'add') {
-    return emote?.code === change.emote.code;
-  }
-  return emote?.code === change.code;
 }
 
 export class BetterTTVChannelChanges {

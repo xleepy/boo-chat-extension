@@ -389,17 +389,11 @@ export class ChatRows {
     );
     if (notice && display.restored) {
       const text = restoreDeletedMessage(notice, display.message.text, changes);
-      renderer.fragment(text, display.message.text);
+      renderer.renderPart(text);
     }
 
     for (const part of parts) {
-      if (part instanceof HTMLAnchorElement) {
-        renderer.existingLink(part);
-      } else if (part instanceof HTMLImageElement) {
-        renderer.nativeEmote(part);
-      } else if (part.textContent) {
-        renderer.fragment(part, part.textContent);
-      }
+      renderer.renderPart(part);
     }
     if (body && isTwitchGiantEmoteReward(row)) {
       renderer.showGiantEmote(body);

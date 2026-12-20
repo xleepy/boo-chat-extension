@@ -16,6 +16,7 @@ import type { PreviewSites } from '@/entities/preview-site';
 import { defaults } from '@/entities/settings';
 import type { Settings } from '@/entities/settings';
 import { MessagePreviews } from '@/features/link-previews';
+import { resolvePreviewSource } from '@/features/link-previews/model/preview-source';
 import { createLocaleStore } from '@/shared/i18n';
 import { ChatRows } from '@/widgets/chat-messages';
 import chatStyles from '../extension/chat.css';
@@ -124,6 +125,38 @@ async function checkPreviewDownloads(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
   }
 }
 
+function checkProviderLinks(): void {
+  const id = '01H215QB2G0000RZ6N0QXF6Z2H';
+  const kappa = 'https://i.kappa.lol/a_B-2?size=4';
+  const images = [
+    ['https://www.7tv.app/emotes/' + id + '/', 'https://cdn.7tv.app/emote/' + id + '/2x.webp'],
+    ['https://imgur.com/Ab123/?source=chat', 'https://i.imgur.com/Ab123.jpg'],
+    ['https://giphy.com/embed/Boo123', 'https://i.giphy.com/Boo123.webp'],
+    ['https://giphy.com/gifs/boo-Boo123/', 'https://i.giphy.com/Boo123.webp'],
+    ['https://media.giphy.com/media/v1.fixture/Boo123/', 'https://i.giphy.com/Boo123.webp'],
+    [kappa, kappa],
+  ];
+  for (const [link, image] of images) {
+    const source = resolvePreviewSource(new URL(link), 'preview');
+    expect(source && source !== 'hide' && source.purpose === 'image', 'Recognize ' + link);
+    expect(source.target.href === link, 'Preserve the original link for clicks');
+    expect(source.requestUrl.href === image, 'Use the image URL for consent and download');
+  }
+  const ordinaryLinks = [
+    'https://notgiphy.com/embed/Boo123',
+    'https://other.imgur.com/Ab123',
+    'https://giphy.com/gifs/',
+    'https://giphy.com/gifs///?search=boo',
+  ];
+  for (const link of ordinaryLinks) {
+    const target = new URL(link);
+    const source = resolvePreviewSource(target, 'preview');
+    expect(source && source !== 'hide' && source.purpose === 'link', 'Keep ordinary link ' + link);
+    expect(source.requestUrl.href === link, 'Keep the original request URL for ' + link);
+    expect(resolvePreviewSource(target, 'hide') === undefined, 'Do not hide ' + link);
+  }
+}
+
 function checkUnsupportedImageLink(extension: string): void {
   const url = 'https://example.invalid/image.' + extension + '?size=4';
   expect(!backgroundPreviewTarget(url), 'Do not offer background access for ' + extension);
@@ -144,7 +177,7 @@ function checkUnsupportedImageLink(extension: string): void {
       previews,
     );
     try {
-      renderer.existingLink(anchor);
+      renderer.renderPart(anchor);
       previews.finish();
       expect(
         anchor.classList.contains('tcl-source-hidden') === (mode === 'hide'),
@@ -563,6 +596,13 @@ async function installPreviewStorage(origin: string): Promise<Record<string, unk
   );
   chromePreviewGrants.delete(retained + '/*');
   delete storedSettings.backgroundPreviewSites;
+
+  expect(receiveMessage, 'The worker should listen for preview requests');
+  const options = { id: extensionId, url: chrome.runtime.getURL('options.html') };
+  const request = { type: 'request-preview-access', url: origin + '/image.png' };
+  const accepted = receiveMessage(request, options, () => {});
+  expect(accepted === false, 'Only Twitch may request preview access');
+  expect(chromePreviewRequests.length === 0, 'Do not prompt for access from the options page');
   return storedSettings;
 }
 
@@ -578,15 +618,27 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
   await checkUnsubscribeDuringSiteUpdate();
   const storedSettings = await installPreviewStorage(origin);
   storedSettings.linkCheckSites = [savedLinkOrigin];
-  for (const mode of ['unknown', 'constructor', ['auto']]) {
+  const initialSites = JSON.stringify(storedSettings);
+  const invalidChanges = [
+    { action: 'set-link-mode', mode: 'unknown' },
+    { action: 'set-link-mode', mode: 'constructor' },
+    { action: 'set-link-mode', mode: ['auto'] },
+    { action: 'allow', purpose: 'background' },
+    { action: 'forget', purpose: 'constructor' },
+    { action: 'unknown', purpose: 'image' },
+  ];
+  for (const change of invalidChanges) {
     const reply: unknown = await chrome.runtime.sendMessage({
       type: 'change-preview-site',
-      action: 'set-link-mode',
       site: savedLinkOrigin,
-      mode,
+      ...change,
     });
-    expect(reply === undefined, 'Reject invalid link modes without changing saved rules');
+    expect(reply === undefined, 'Reject invalid preview site change ' + JSON.stringify(change));
   }
+  // Grant checks run on the same queue as permission changes.
+  await chrome.runtime.sendMessage({ type: 'has-preview-grant', site: savedLinkOrigin });
+  expect(JSON.stringify(storedSettings) === initialSites, 'Rejected changes must not alter sites');
+
   const knownImageUrl = origin + '/image.jpeg';
   const manualImageUrl = origin + '/manual';
   const imageUrl = origin + '/images?q=thumbnail&s=10';
@@ -654,9 +706,9 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
   );
   const renderLinks = () => {
     for (const link of inlineLinks) {
-      renderer.existingLink(link);
+      renderer.renderPart(link);
     }
-    renderer.fragment(articleText, articleUrl);
+    renderer.renderPart(articleText);
     previews.finish();
   };
   const previewButton = (link: HTMLAnchorElement, action: 'once' | 'remember') =>
@@ -1998,6 +2050,7 @@ async function exercisePreviews(): Promise<void> {
   const jpeg = canvasImage('image/jpeg');
   const webp = canvasImage('image/webp');
   await checkPreviewDownloads(jpeg);
+  checkProviderLinks();
   for (const extension of ['AVIF', 'tif', 'TiFf']) {
     checkUnsupportedImageLink(extension);
   }
