@@ -270,7 +270,13 @@ class LinkPreview {
     }
     this.backgroundAccess = 'requesting';
     this.refresh();
-    const allowed = await requestBackgroundPreviewAccess(requestUrl).catch(() => undefined);
+    let allowed: boolean | undefined;
+    try {
+      allowed = await requestBackgroundPreviewAccess(requestUrl);
+    } catch {
+      // A lost response leaves the grant unknown, distinct from an explicit denial.
+      allowed = undefined;
+    }
     if (this.backgroundAccess !== 'requesting') {
       return;
     }
@@ -297,12 +303,18 @@ class LinkPreview {
   private async remember(): Promise<void> {
     this.saving = 'pending';
     this.sync();
-    const result = await changePreviewSite({
-      action: 'allow',
-      purpose: this.source.purpose,
-      site: this.source.requestUrl.origin,
-    }).catch(() => 'unconfirmed');
-    if (result === 'saved' && this.saving === 'pending') {
+    let saved = false;
+    try {
+      const result = await changePreviewSite({
+        action: 'allow',
+        purpose: this.source.purpose,
+        site: this.source.requestUrl.origin,
+      });
+      saved = result === 'saved';
+    } catch {
+      // Keep the offer available unless a storage event has already confirmed it.
+    }
+    if (saved && this.saving === 'pending') {
       await refreshPreviewSites();
     }
     if (this.saving === 'pending') {

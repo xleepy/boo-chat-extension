@@ -12,6 +12,7 @@ import {
   previewTwitchDraftEmote,
   refreshTwitchDraftEmotes,
 } from '@/shared/lib/twitch';
+import { runFixture } from './browser-fixture';
 
 const result = document.querySelector<HTMLOutputElement>('#result')!;
 const image = 'https://cdn.7tv.app/emote/0123456789abcdef01234567/2x.webp';
@@ -231,7 +232,7 @@ async function testPartialRefresh(): Promise<void> {
   check(editor.string([]) === 'peepoHappy Wave ok', 'redo typing after two catalog changes');
 }
 
-async function testDraftEmotes(): Promise<void> {
+async function testDraftEmotes() {
   installTwitchDraftEmotes();
   await testCatalogRefresh();
   await testPartialRefresh();
@@ -388,17 +389,15 @@ async function testDraftEmotes(): Promise<void> {
   check(!unavailable.emotes().length, 'typing or picking an unavailable code must stay text');
 
   typed.input.remove();
-  lifetime.abort();
-  typed.checkDetached();
+  return typed;
 }
 
-void testDraftEmotes().then(
-  () => {
-    result.dataset.status = 'passed';
-  },
-  (error: unknown) => {
+void runFixture(result, async () => {
+  let typed;
+  try {
+    typed = await testDraftEmotes();
+  } finally {
     lifetime.abort();
-    result.dataset.status = 'failed';
-    result.textContent = String(error);
-  },
-);
+  }
+  typed.checkDetached();
+});

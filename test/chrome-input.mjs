@@ -89,7 +89,11 @@ export async function withChromeInput({ executable, args, url }, exercise) {
     throw processError ?? error;
   } finally {
     if (browser.pid && browser.exitCode === null && browser.signalCode === null) {
-      await command('Browser.close').catch(() => browser.kill());
+      try {
+        await command('Browser.close');
+      } catch {
+        browser.kill();
+      }
     }
     await replies.return();
     await closed;

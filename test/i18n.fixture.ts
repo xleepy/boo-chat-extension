@@ -4,6 +4,7 @@ import belarusian from '@/shared/i18n/locales/be.json';
 import english from '@/shared/i18n/locales/en.json';
 import russian from '@/shared/i18n/locales/ru.json';
 import ukrainian from '@/shared/i18n/locales/uk.json';
+import { runFixture } from './browser-fixture';
 
 function expect(condition: unknown, message: string): asserts condition {
   if (!condition) {
@@ -202,12 +203,4 @@ async function exerciseLocale(): Promise<void> {
 }
 
 const result = document.querySelector<HTMLOutputElement>('#result')!;
-void exerciseLocale().then(
-  () => {
-    result.dataset.status = 'passed';
-  },
-  (error: unknown) => {
-    result.dataset.status = 'failed';
-    result.textContent = String(error);
-  },
-);
+void runFixture(result, exerciseLocale);

@@ -3,6 +3,7 @@ import { createLocaleStore } from '@/shared/i18n';
 import english from '@/shared/i18n/locales/en.json';
 import ukrainian from '@/shared/i18n/locales/uk.json';
 import { ChatRows } from '@/widgets/chat-messages';
+import { runFixture } from './browser-fixture';
 
 function expect(condition: unknown, message: string): asserts condition {
   if (!condition) {
@@ -253,14 +254,7 @@ async function exerciseNativeGifs(): Promise<void> {
 }
 
 const result = document.querySelector<HTMLOutputElement>('#result')!;
-void exerciseCopyActions()
-  .then(exerciseNativeGifs)
-  .then(
-    () => {
-      result.dataset.status = 'passed';
-    },
-    (error: unknown) => {
-      result.dataset.status = 'failed';
-      result.textContent = String(error);
-    },
-  );
+void runFixture(result, async () => {
+  await exerciseCopyActions();
+  await exerciseNativeGifs();
+});

@@ -208,9 +208,13 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
     slot.refreshAfter = undefined;
     slot.pending = true;
     slot.due = Infinity;
-    const result = await requestEmoteSet({ provider, channelId, refreshAfter }).catch(
-      () => undefined,
-    );
+    let result;
+    try {
+      result = await requestEmoteSet({ provider, channelId, refreshAfter });
+    } catch {
+      // A lost worker reply follows the same retry schedule as an invalid snapshot.
+      result = undefined;
+    }
     // Channel slots are replaced on navigation. Global requests can finish across routes.
     if (this.slots[provider][scope] !== slot) {
       return;

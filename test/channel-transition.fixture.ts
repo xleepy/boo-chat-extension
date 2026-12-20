@@ -7,6 +7,7 @@ import {
   chatRoute,
   loadChannelAvatar,
 } from '@/shared/lib/twitch';
+import { runFixture } from './browser-fixture';
 
 interface SetRequest {
   provider: EmoteProvider;
@@ -201,14 +202,7 @@ async function exerciseAvatar(): Promise<void> {
 
 const result = document.querySelector<HTMLOutputElement>('#result');
 expect(result, 'Missing result element');
-void exerciseCatalog()
-  .then(exerciseAvatar)
-  .then(
-    () => {
-      result.dataset.status = 'passed';
-    },
-    (error: unknown) => {
-      result.dataset.status = 'failed';
-      result.textContent = String(error);
-    },
-  );
+void runFixture(result, async () => {
+  await exerciseCatalog();
+  await exerciseAvatar();
+});

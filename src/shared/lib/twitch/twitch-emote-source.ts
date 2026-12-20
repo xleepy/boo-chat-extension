@@ -31,12 +31,20 @@ export async function loadTwitchEmoteSets(
     if (!pending) {
       break;
     }
-    await pending.catch(() => {});
+    try {
+      await pending;
+    } catch {
+      // The previous menu owns its error. This menu only waits for the picker to close.
+    }
   }
 
-  const request = readFromChat(root, opener).finally(() => pendingReads.delete(root));
+  const request = readFromChat(root, opener);
   pendingReads.set(root, request);
-  return request;
+  try {
+    return await request;
+  } finally {
+    pendingReads.delete(root);
+  }
 }
 
 async function readFromChat(

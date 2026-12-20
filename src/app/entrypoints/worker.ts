@@ -20,8 +20,9 @@ import { StorageWriteError, writeLocalChanges } from '@/shared/lib/worker-write'
 let pendingWrite: Promise<unknown> = Promise.resolve();
 
 function queueWrite<Result>(write: () => Promise<Result>): Promise<Result> {
-  const operation = pendingWrite.then(write);
-  pendingWrite = operation.catch(() => {});
+  // Each caller receives its own error. A failed write must not block the next one.
+  const operation = pendingWrite.then(write, write);
+  pendingWrite = operation;
   return operation;
 }
 
@@ -35,25 +36,31 @@ function writeSettings(input: unknown): Promise<void> {
   });
 }
 
-function pruneBackgroundPreviewAccess(): Promise<void> {
-  return queueWrite(async () => {
-    const sites = await readPreviewSites('background');
-    const previousSize = sites.size;
-    for (const site of sites) {
-      const target = backgroundPreviewTarget(site);
-      if (!target) {
-        sites.delete(site);
-        continue;
-      }
-      const granted = await chrome.permissions.contains(target.permission);
-      if (!granted) {
-        sites.delete(site);
-      }
+async function removeRevokedSites(): Promise<void> {
+  const sites = await readPreviewSites('background');
+  const previousSize = sites.size;
+  for (const site of sites) {
+    const target = backgroundPreviewTarget(site);
+    if (!target) {
+      sites.delete(site);
+      continue;
     }
-    if (sites.size !== previousSize) {
-      await writePreviewSites('background', sites);
+    const granted = await chrome.permissions.contains(target.permission);
+    if (!granted) {
+      sites.delete(site);
     }
-  });
+  }
+  if (sites.size !== previousSize) {
+    await writePreviewSites('background', sites);
+  }
+}
+
+async function pruneBackgroundPreviewAccess(): Promise<void> {
+  try {
+    await queueWrite(removeRevokedSites);
+  } catch {
+    // Each background download still checks Chrome's current permission.
+  }
 }
 
 const pendingPreviewAccess = new Map<string, Promise<boolean>>();
@@ -83,10 +90,19 @@ async function savePreviewAccess(
   }
 }
 
+async function checkPreviousAccess(target: BackgroundPreviewTarget): Promise<boolean | undefined> {
+  try {
+    return await chrome.permissions.contains(target.permission);
+  } catch {
+    // An unknown previous grant must never be rolled back.
+    return undefined;
+  }
+}
+
 async function grantPreviewAccess(target: BackgroundPreviewTarget): Promise<boolean> {
   // Start the permission check first, but request access in the same click.
   const [hadAccess, granted] = await Promise.all([
-    chrome.permissions.contains(target.permission).catch(() => undefined),
+    checkPreviousAccess(target),
     chrome.permissions.request(target.permission),
   ]);
   if (!granted) {
@@ -100,9 +116,13 @@ function requestPreviewAccess(value: unknown): Promise<boolean> | undefined {
   if (!target) {
     return;
   }
-  return pendingPreviewAccess.getOrInsertComputed(target.url.origin, (site) =>
-    grantPreviewAccess(target).finally(() => pendingPreviewAccess.delete(site)),
-  );
+  return pendingPreviewAccess.getOrInsertComputed(target.url.origin, async (site) => {
+    try {
+      return await grantPreviewAccess(target);
+    } finally {
+      pendingPreviewAccess.delete(site);
+    }
+  });
 }
 
 async function hasExactHostGrant(pattern: string): Promise<boolean> {
@@ -137,9 +157,13 @@ async function revokePreviewAccess(site: string): Promise<void> {
   if (!permission) {
     return;
   }
-  const removed = await chrome.permissions.remove(permission).catch(() => false);
-  if (removed) {
-    return;
+  try {
+    const removed = await chrome.permissions.remove(permission);
+    if (removed) {
+      return;
+    }
+  } catch {
+    // Chrome may have revoked access before the reply was lost.
   }
   const stillGranted = await hasExactHostGrant(permission.origins[0]);
   if (stillGranted) {
@@ -165,13 +189,31 @@ chrome.permissions.onRemoved.addListener(({ origins }) => {
   if (!origins?.length) {
     return;
   }
-  void pruneBackgroundPreviewAccess().catch(() => {});
+  void pruneBackgroundPreviewAccess();
 });
-void pruneBackgroundPreviewAccess().catch(() => {});
+void pruneBackgroundPreviewAccess();
 installBackgroundPreviewLoader(async (site) => {
   const sites = await readPreviewSites('background');
   return sites.has(site);
 });
+
+async function sendResponse(
+  result: Promise<unknown>,
+  respond: (reply: unknown) => void,
+): Promise<void> {
+  let value: unknown;
+  try {
+    value = await result;
+  } catch (error) {
+    if (error instanceof StorageWriteError) {
+      respond({ ok: false, error: 'storage' });
+    } else {
+      respond({ ok: false });
+    }
+    return;
+  }
+  respond({ ok: true, value });
+}
 
 chrome.runtime.onMessage.addListener((raw: unknown, sender, respond) => {
   if (sender.id !== chrome.runtime.id || !isRecord(raw)) {
@@ -237,15 +279,6 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, respond) => {
     return false;
   }
 
-  result.then(
-    (value) => respond({ ok: true, value }),
-    (error: unknown) => {
-      if (error instanceof StorageWriteError) {
-        respond({ ok: false, error: 'storage' });
-        return;
-      }
-      respond({ ok: false });
-    },
-  );
+  void sendResponse(result, respond);
   return true;
 });
