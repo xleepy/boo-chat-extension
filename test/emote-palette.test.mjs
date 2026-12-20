@@ -810,6 +810,35 @@ testInBrowser(
   (launch) => withChromeInput(launch, checkSettingsDialog),
 );
 testInBrowser(
+  'Boo settings follow the new chat opener when Twitch keeps its menu',
+  'chat-settings.fixture.ts',
+  (launch) =>
+    withChromeInput(launch, (input) =>
+      confirmFixtureActions(input, { dataKey: 'settings', steps: ['open'] }),
+    ),
+  { pathname: '/retained-settings-menu' },
+);
+testInBrowser(
+  'filter drafts survive delayed storage notifications and commit on blur',
+  'legacy-import.fixture.ts',
+  (launch) =>
+    withChromeInput(launch, async ({ send, evaluate }) => {
+      await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+      await waitForFixtureAction(evaluate, 'draft', 'start');
+      await send('Input.insertText', { text: '=abc' });
+      await waitForFixtureAction(evaluate, 'draft', 'resume');
+      await send('Input.insertText', { text: 'd' });
+      await checkRenderedFixtureOutput({ evaluate });
+    }),
+  { pathname: '/filter-draft' },
+);
+testInBrowser(
+  'legacy import reconciles a lost storage acknowledgement without retrying',
+  'legacy-import.fixture.ts',
+  checkFixtureOutput,
+  { pathname: '/import-acknowledgement' },
+);
+testInBrowser(
   'locale updates reach separate React roots and keep the options page independent',
   'i18n.fixture.ts',
 );
