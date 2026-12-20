@@ -447,8 +447,37 @@ async function checkFilterDraft(container: HTMLElement, local: ReturnType<typeof
     hide.blur();
     await waitFor(() => local.data.hideRules === '=abcd', 'Save the latest draft on the next blur');
     hide.focus();
-    await local.set({ hideRules: '=other' });
-    await waitFor(() => hide.value === '=other', 'Sync a focused field without new edits');
+    await local.set({ hideRules: '=abc' });
+    await waitFor(() => hide.value === '=abc', 'Sync a focused field without new edits');
+
+    hide.blur();
+    hide.focus();
+    hide.setSelectionRange(hide.value.length, hide.value.length);
+    result.dataset.draft = 'edit';
+    await waitFor(() => hide.value === '=abcd', 'Edit the saved filter again');
+    await local.set({ hideRules: '=other', highlightRules: '=second' });
+    await waitFor(
+      () => highlight.value === '=second',
+      'Receive a concurrent edit from another tab',
+    );
+    expect(hide.value === '=abcd', 'Keep the unfinished edit until blur');
+    result.dataset.draft = 'revert';
+    await waitFor(() => hide.value === '=abc', 'Delete the last character to undo the draft');
+    let committed = false;
+    hide.addEventListener(
+      'change',
+      () => {
+        committed = true;
+      },
+      { once: true },
+    );
+    hide.blur();
+    expect(!committed, 'Leaving a reverted filter should not commit a new value');
+    expect(local.data.hideRules === '=other', 'Do not overwrite the other tab');
+    await waitFor(
+      () => hide.value === '=other',
+      'Apply the deferred update after reverting the draft',
+    );
   } finally {
     local.set = set;
   }

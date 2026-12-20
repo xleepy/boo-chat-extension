@@ -828,6 +828,12 @@ testInBrowser(
       await send('Input.insertText', { text: '=abc' });
       await waitForFixtureAction(evaluate, 'draft', 'resume');
       await send('Input.insertText', { text: 'd' });
+      await waitForFixtureAction(evaluate, 'draft', 'edit');
+      await send('Input.insertText', { text: 'd' });
+      await waitForFixtureAction(evaluate, 'draft', 'revert');
+      const backspace = { key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 };
+      await send('Input.dispatchKeyEvent', { ...backspace, type: 'rawKeyDown' });
+      await send('Input.dispatchKeyEvent', { ...backspace, type: 'keyUp' });
       await checkRenderedFixtureOutput({ evaluate });
     }),
   { pathname: '/filter-draft' },
