@@ -597,6 +597,14 @@ async function checkEmoteReplacement(input) {
   const inline = await evaluate("recentEmotesFixture.replaceEditableSelection(true, 'inline')");
   assert.deepEqual(inline, { text: ' FixtureWave ', start: 0, end: 5 });
 
+  for (const space of ['', ' ']) {
+    await evaluate(`recentEmotesFixture.focusAfterEmote('${space}')`);
+    await clickRecentEmoteTarget(input, opener);
+    await clickRecentEmoteTarget(input, tile);
+    const insertion = await evaluate('recentEmotesFixture.takeSlateInsertion()');
+    assert.equal(space + insertion, ' ChannelAlias ', 'Keep one space after a pasted preview');
+  }
+
   await evaluate("recentEmotesFixture.reset('old draft', 4)");
   await clickRecentEmoteTarget(input, opener);
   await evaluate(`(() => {

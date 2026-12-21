@@ -140,6 +140,39 @@ Object.assign(globalThis, {
       editor.setSelectionRange(start, text.length);
       composer.refresh();
     },
+    focusAfterEmote(space: '' | ' ') {
+      const input = document.createElement('div');
+      input.dataset.aTarget = 'chat-input';
+      input.dataset.slateEditor = 'true';
+      input.contentEditable = 'true';
+      const preview = input.appendChild(document.createElement('span'));
+      preview.dataset.aTarget = 'wysiwyg-chat-input-emote';
+      preview.contentEditable = 'false';
+      preview.appendChild(document.createElement('p')).textContent = emote.code;
+      const text = input.appendChild(document.createElement('span'));
+      text.dataset.slateNode = 'text';
+      const leaf = text.appendChild(document.createElement('span'));
+      if (space) {
+        leaf.dataset.slateString = 'true';
+      } else {
+        leaf.dataset.slateZeroWidth = 'n';
+      }
+      const caret = leaf.appendChild(document.createTextNode(space || '\uFEFF'));
+      input.addEventListener('beforeinput', (event) => {
+        event.preventDefault();
+        input.dataset.insertion = event.data ?? '';
+      });
+      editor.replaceWith(input);
+      composer.mount(root);
+      input.focus();
+      getSelection()?.collapse(caret, caret.length);
+    },
+    takeSlateInsertion() {
+      const input = root.querySelector<HTMLElement>('[data-slate-editor]')!;
+      input.replaceWith(editor);
+      composer.mount(root);
+      return input.dataset.insertion;
+    },
     replaceEditableSelection(slate: boolean, boundary?: 'br' | 'block' | 'inline') {
       const input = document.createElement('div');
       input.dataset.aTarget = 'chat-input';

@@ -311,6 +311,18 @@ async function testPastedEmotes(): Promise<void> {
     'keep the caret before existing spaces',
   );
 
+  const replacement = draft('');
+  const pair = { type: 'text', text: 'peepoHappy peepoHappy' };
+  const second = { type: 'text', text: ' peepoHappy' };
+  replacement.editor.insertFragment([pair]);
+  replacement.editor.select({
+    anchor: replacement.editor.start([0, 2]),
+    focus: replacement.editor.end([]),
+  });
+  replacement.editor.insertFragment([second]);
+  check(replacement.emotes().length === 2, 'keep the preview before the replaced separator');
+  check(replacement.editor.string([]) === ' ', 'keep one space between the previews');
+
   const mixed = draft('');
   const native = { type: 'emote', emoteName: 'Kappa', children: [{ text: '' }] };
   const words = { type: 'text', text: ' peepoHappy  notpeepoHappy peepoHappy! ' };

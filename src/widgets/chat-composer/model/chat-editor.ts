@@ -167,14 +167,22 @@ function insertSlateText(editor: HTMLElement, text: string, range: Range): boole
   return !editor.dispatchEvent(input);
 }
 
-function emoteText(code: string, prefix: string): string {
-  const separator = /\S$/u.test(prefix) ? ' ' : '';
-  return separator + code + ' ';
+function emoteText(code: string, needsSeparator: boolean): string {
+  return (needsSeparator ? ' ' : '') + code + ' ';
 }
 
-function lineBeforeSelection(editor: HTMLElement, range: Range): string {
+function needsEmoteSeparator(editor: HTMLElement, range: Range): boolean {
   const prefix = range.cloneRange();
   prefix.collapse(true);
+  const text = prefix.startContainer.parentElement?.closest('[data-slate-node="text"]');
+  if (text?.previousElementSibling?.matches('[data-a-target="wysiwyg-chat-input-emote"]')) {
+    // Twitch renders block elements inside the emote. Only the text between it
+    // and the caret counts, and Slate's zero-width caret marker is not a space.
+    prefix.setStart(text, 0);
+    const between = prefix.toString();
+    return !between || between === '\uFEFF' || /\S$/u.test(between);
+  }
+
   prefix.setStart(editor, 0);
   // Range.toString() joins text across line breaks and paragraph boundaries.
   for (const boundary of editor.querySelectorAll('br, div, p')) {
@@ -187,7 +195,7 @@ function lineBeforeSelection(editor: HTMLElement, range: Range): string {
       prefix.setStartAfter(boundary);
     }
   }
-  return prefix.toString();
+  return /\S$/u.test(prefix.toString());
 }
 
 function insertIntoTextarea(
@@ -199,7 +207,7 @@ function insertIntoTextarea(
   if (start < 0) {
     return false;
   }
-  const text = emoteText(code, editor.value.slice(0, start));
+  const text = emoteText(code, /\S$/u.test(editor.value.slice(0, start)));
   editor.setSelectionRange(start, editor.selectionEnd);
   if (document.execCommand('insertText', false, text)) {
     return true;
@@ -238,7 +246,7 @@ function insertIntoContentEditable(
     }
   }
   const range = selection.getRangeAt(0);
-  const text = emoteText(code, lineBeforeSelection(editor, range));
+  const text = emoteText(code, needsEmoteSeparator(editor, range));
   if (slate) {
     return insertSlateText(editor, text, range);
   }

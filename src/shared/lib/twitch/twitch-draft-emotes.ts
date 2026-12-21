@@ -303,11 +303,12 @@ function isWholeDraftWord(children: readonly unknown[], index: number): boolean 
     return false;
   }
 
-  // The empty caret leaf at the end of a paste may still precede existing text.
-  const next = index + 1;
-  const after = leafText(children[next]) === '' ? next + 1 : next;
-  if (after < children.length) {
-    return /^\s/u.test(leafText(children[after]) ?? '');
+  // Replacing a selection can leave several empty text leaves until Slate normalizes them.
+  for (let next = index + 1; next < children.length; next++) {
+    const text = leafText(children[next]);
+    if (text !== '') {
+      return text !== undefined && /^\s/u.test(text);
+    }
   }
 
   // Pasting can complete the last word without a space. For typed words,
