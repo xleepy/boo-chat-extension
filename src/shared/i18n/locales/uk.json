@@ -299,6 +299,9 @@
   "settingsHighlightRules": {
     "message": "Виділяти повідомлення"
   },
+  "settingsHighlightRepliesToMe": {
+    "message": "Виділяти відповіді на мої повідомлення"
+  },
   "settingsHighlightColor": {
     "message": "Колір виділення"
   },

@@ -299,6 +299,9 @@
   "settingsHighlightRules": {
     "message": "Highlight messages"
   },
+  "settingsHighlightRepliesToMe": {
+    "message": "Highlight replies to me"
+  },
   "settingsHighlightColor": {
     "message": "Highlight color"
   },

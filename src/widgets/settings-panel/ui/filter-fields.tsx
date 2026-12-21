@@ -2,6 +2,7 @@ import { TextareaField } from '@/shared/ui/form-fields';
 import { useI18n } from '@/shared/ui/i18n';
 import type { SettingsFields } from '../model/form';
 import { settingLabel } from '../model/setting-labels';
+import { SettingCheckbox } from './setting-checkbox';
 import { SettingColor } from './setting-color';
 import { SettingNumber } from './setting-number';
 
@@ -51,6 +52,7 @@ export function FilterFields(fields: SettingsFields) {
         value={fields.settings.highlightRules}
         disabled={fields.disabled}
       />
+      <SettingCheckbox {...fields} name="highlightRepliesToMe" />
       <SettingColor {...fields} name="highlightColor" />
       <SettingNumber {...fields} name="highlightOpacity" step={5} />
     </>

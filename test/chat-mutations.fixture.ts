@@ -5,7 +5,7 @@ import { expect, runFixture } from './browser-fixture';
 type StorageListener = (changes: Record<string, chrome.storage.StorageChange>) => void;
 const storageListeners = new Set<StorageListener>();
 
-function changeSetting(key: string, value: boolean | string): void {
+function changeSetting(key: string, value: boolean | string | number): void {
   for (const listener of storageListeners) {
     listener({ [key]: { newValue: value } });
   }
@@ -44,6 +44,52 @@ function appendRow(root: HTMLElement, message: string) {
 async function startChat(): Promise<void> {
   const { startTwitchChat } = await import('@/pages/twitch-chat');
   await startTwitchChat();
+}
+
+async function exerciseReplyHighlights(root: HTMLElement): Promise<void> {
+  const { row, body } = appendRow(root, 'PrivetDog');
+  const quote = document.createElement('p');
+  const author = document.createElement('span');
+  author.className = 'reply-line--mentioned';
+  author.textContent = '@viewer';
+  quote.append('В ответ ', author, ': PrivetDog');
+  quote.title = 'PrivetDog';
+  body.before(quote);
+  const mention = appendRow(root, '@viewer').row;
+
+  await startChat();
+  const background = (element: HTMLElement) => getComputedStyle(element).backgroundColor;
+  const reference = root.appendChild(document.createElement('span'));
+  function highlightColor(color: string, opacity: number): string {
+    reference.style.backgroundColor = `color-mix(in srgb, ${color} ${opacity}%, transparent)`;
+    return background(reference);
+  }
+
+  const plain = background(mention);
+  expect(background(row) === plain, 'Leave replies unhighlighted by default');
+
+  changeSetting('highlightRepliesToMe', true);
+  const highlighted = background(row);
+  expect(highlighted !== plain, 'Highlight the whole existing reply without a text rule');
+  expect(background(mention) === plain, 'Ignore ordinary mentions');
+
+  author.classList.remove('reply-line--mentioned');
+  expect(background(row) === plain, 'Clear the highlight when Twitch changes the recipient');
+  author.classList.add('reply-line--mentioned');
+  expect(background(row) === highlighted, 'Highlight the row again when the viewer is marked');
+
+  changeSetting('highlightColor', '#ff0000');
+  expect(background(row) === highlightColor('#ff0000', 25), 'Use red at the default opacity');
+  changeSetting('highlightOpacity', 30);
+  expect(background(row) === highlightColor('#ff0000', 30), 'Update the red highlight to 30%');
+
+  changeSetting('highlightRules', '{#00ff00} !PrivetDog');
+  const ruleColor = highlightColor('#00ff00', 30);
+  await waitFor(() => background(row) === ruleColor, 'Prefer the green rule color at 30%');
+  changeSetting('highlightRepliesToMe', false);
+  expect(background(row) === ruleColor, 'Keep the rule color after disabling reply highlights');
+  changeSetting('highlightRules', '');
+  await waitFor(() => background(row) === plain, 'Clear the last highlight');
 }
 
 async function exercisePreviewFocus(root: HTMLElement): Promise<void> {
@@ -686,6 +732,8 @@ async function exerciseChatUpdates(root: HTMLElement): Promise<void> {
 
 function runScenario(root: HTMLElement): Promise<void> {
   switch (location.pathname) {
+    case '/reply-highlights':
+      return exerciseReplyHighlights(root);
     case '/editor-switch':
       return exerciseEditorChanges(root);
     case '/control-search':

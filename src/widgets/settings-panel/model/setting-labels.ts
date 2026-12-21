@@ -38,6 +38,7 @@ const labelKeys = {
   dimDeleted: 'settingsDimDeleted',
   hideRules: 'settingsHideRules',
   highlightRules: 'settingsHighlightRules',
+  highlightRepliesToMe: 'settingsHighlightRepliesToMe',
   highlightColor: 'settingsHighlightColor',
   highlightOpacity: 'settingsHighlightOpacity',
 } satisfies Record<SettingKey, MessageKey>;

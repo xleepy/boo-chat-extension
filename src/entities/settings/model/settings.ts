@@ -45,6 +45,7 @@ const defaultValues = {
   dimDeleted: true,
   hideRules: '',
   highlightRules: '',
+  highlightRepliesToMe: false,
   highlightColor: '#d2a8ff',
   highlightOpacity: 25,
 };
