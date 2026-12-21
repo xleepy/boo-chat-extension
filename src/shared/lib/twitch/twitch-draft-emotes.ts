@@ -1,8 +1,11 @@
+import type { Operation, Path as SlatePath, Range as SlateRange, Text as SlateText } from 'slate';
 import { isRecord } from '../validation';
 import { requestPageData } from './page-events';
 import { EDITOR } from './twitch-dom';
 import { connectDraftHistory } from './twitch-draft-history';
-import type { DraftDisplay, SlateHistoryEditor, SlateOperation } from './twitch-draft-history';
+import type { DraftDisplay, DraftHistory, SlateHistoryEditor } from './twitch-draft-history';
+import { isDraftWord, moveDraftSelection, showDraftText } from './twitch-draft-layout';
+import type { DraftWord } from './twitch-draft-layout';
 import { reactProps } from './twitch-react';
 
 const SLATE_INPUT = EDITOR + '[data-slate-editor="true"]';
@@ -73,22 +76,7 @@ export function refreshTwitchDraftEmotes(input: HTMLElement, settings: DraftSett
   input.dispatchEvent(new CustomEvent(REFRESH, { detail: settings }));
 }
 
-type SlatePath = number[];
 type SlateEntry = [unknown, SlatePath];
-
-interface SlatePoint {
-  path: SlatePath;
-  offset: number;
-}
-
-interface SlateRange {
-  anchor: SlatePoint;
-  focus: SlatePoint;
-}
-
-interface SlateText {
-  text: string;
-}
 
 function draftEmoteData(code: string, image: string) {
   return {
@@ -98,12 +86,13 @@ function draftEmoteData(code: string, image: string) {
   };
 }
 
-function twitchDraftEmote(text: SlateText, image: string) {
+function twitchDraftEmote(word: DraftWord, image: string) {
+  const code = word.tclDraftText.text;
   return {
     type: 'emote',
-    emoteName: text.text,
-    tclDraftText: text,
-    emoteData: draftEmoteData(text.text, image),
+    emoteName: code,
+    ...word,
+    emoteData: draftEmoteData(code, image),
     children: [{ type: 'text', text: '' }],
   } as const;
 }
@@ -111,10 +100,9 @@ function twitchDraftEmote(text: SlateText, image: string) {
 type TwitchDraftEmote = ReturnType<typeof twitchDraftEmote>;
 
 interface SlateEditor extends SlateHistoryEditor {
-  children: unknown[];
-  selection: SlateRange | null;
-  operations: SlateOperation[];
+  operations: Operation[];
   insertText(text: string): void;
+  insertFragment(fragment: unknown[], options?: unknown): void;
   leaf(path: SlatePath): [SlateText, SlatePath];
   isInline(node: TwitchDraftEmote): boolean;
   isVoid(node: TwitchDraftEmote): boolean;
@@ -130,6 +118,7 @@ interface SlateEditor extends SlateHistoryEditor {
 
 const editorMethods = [
   'insertText',
+  'insertFragment',
   'leaf',
   'isInline',
   'isVoid',
@@ -143,6 +132,7 @@ const editorMethods = [
 
 const historyMethods = [
   'apply',
+  'select',
   'undo',
   'redo',
   'writeHistory',
@@ -194,16 +184,6 @@ function readImage(value: unknown): string | undefined {
   }
 }
 
-function readDraftText(node: unknown): SlateText | undefined {
-  if (!isRecord(node) || node.type !== 'emote' || typeof node.emoteName !== 'string') {
-    return;
-  }
-  const { tclDraftText, emoteName } = node;
-  if (isRecord(tclDraftText) && tclDraftText.text === emoteName) {
-    return { ...tclDraftText, text: emoteName };
-  }
-}
-
 function restoreDraftText(editor: SlateEditor, path: SlatePath, text: SlateText): void {
   const next = [...path];
   next[next.length - 1]++;
@@ -244,6 +224,26 @@ function resolveDraftImage(
   }
 }
 
+function restoreDraftParagraphs(editor: SlateEditor, missing: ReadonlySet<DraftWord>): void {
+  const { children, selection } = editor;
+  for (const [index, paragraph] of children.entries()) {
+    if (!('children' in paragraph)) {
+      continue;
+    }
+    if (!paragraph.children.some((node) => isDraftWord(node) && missing.has(node))) {
+      continue;
+    }
+    // Keep a single reversible replacement per affected paragraph, even for
+    // a draft containing hundreds of previews.
+    const node = { ...paragraph, children: showDraftText(paragraph.children, missing) };
+    editor.apply({ type: 'remove_node', path: [index], node: paragraph });
+    editor.apply({ type: 'insert_node', path: [index], node });
+  }
+  if (selection) {
+    editor.select(moveDraftSelection(selection, children, editor.children));
+  }
+}
+
 function syncDraftPreviews(
   editor: SlateEditor,
   display: DraftDisplay,
@@ -254,20 +254,20 @@ function syncDraftPreviews(
     display.restorePreviews((code) => Boolean(findImage(code)));
   }
   const images: { path: SlatePath; emoteData: TwitchDraftEmote['emoteData'] }[] = [];
-  const missing: { path: SlatePath; text: SlateText }[] = [];
+  const missing = new Set<DraftWord>();
   const previews = editor.nodes({
     at: [],
     match: (node) => isRecord(node) && node.type === 'emote',
   });
   for (const [node, path] of previews) {
-    const text = readDraftText(node);
-    if (!text) {
+    if (!isDraftWord(node)) {
       continue;
     }
+    const text = node.tclDraftText;
     const previous = currentImage(node);
     const image = resolveDraftImage(text.text, previous, settings, findImage);
     if (!image) {
-      missing.push({ path, text });
+      missing.add(node);
     } else if (image !== previous) {
       images.push({ path, emoteData: draftEmoteData(text.text, image) });
     }
@@ -279,13 +279,9 @@ function syncDraftPreviews(
       }
     });
   }
-  if (missing.length) {
-    const codes = missing.map(({ text }) => text.text);
-    display.showText(codes, () => {
-      for (const { path, text } of missing.reverse()) {
-        restoreDraftText(editor, path, text);
-      }
-    });
+  if (missing.size) {
+    const codes = Array.from(missing, (word) => word.tclDraftText.text);
+    display.showText(codes, () => restoreDraftParagraphs(editor, missing));
   }
 }
 
@@ -295,6 +291,25 @@ function leafText(node: unknown): string | undefined {
   }
 }
 
+function isWholeDraftWord(children: readonly unknown[], index: number, word: DraftWord): boolean {
+  const before = leafText(children[index - 1]);
+  if (before && !/[ \n]$/u.test(before)) {
+    return false;
+  }
+
+  // Replacing a selection can leave several empty text leaves until Slate normalizes them.
+  for (let next = index + 1; next < children.length; next++) {
+    const text = leafText(children[next]);
+    if (text !== '') {
+      return text !== undefined && /^[ \n]/u.test(text);
+    }
+  }
+
+  // Pasting can complete the last word without a space. For typed words,
+  // deleting the space must still turn the preview back into editable text.
+  return word.tclDraftEnd === true;
+}
+
 function keepDraftWordBoundaries(editor: SlateEditor, signal: AbortSignal): void {
   const normalize = editor.normalizeNode;
   const normalizeDraft = (entry: SlateEntry, options?: unknown) => {
@@ -302,20 +317,14 @@ function keepDraftWordBoundaries(editor: SlateEditor, signal: AbortSignal): void
     if (isRecord(node) && Array.isArray(node.children)) {
       const children: unknown[] = node.children;
       for (const [index, child] of children.entries()) {
-        const text = readDraftText(child);
-        if (!text) {
-          continue;
-        }
-        const before = leafText(children[index - 1]) ?? '';
-        const after = leafText(children[index + 1]) ?? '';
-        const startsWord = !before || /\s$/u.test(before);
-        const hasTrailingSpace = /^\s/u.test(after);
-        if (startsWord && hasTrailingSpace) {
+        if (!isDraftWord(child) || isWholeDraftWord(children, index, child)) {
           continue;
         }
 
         // Twitch adds separators around its emote nodes when it reads the draft.
-        editor.withoutNormalizing(() => restoreDraftText(editor, [...path, index], text));
+        editor.withoutNormalizing(() =>
+          restoreDraftText(editor, [...path, index], child.tclDraftText),
+        );
         return;
       }
     }
@@ -333,6 +342,61 @@ function keepDraftWordBoundaries(editor: SlateEditor, signal: AbortSignal): void
   );
 }
 
+function draftPreview(
+  editor: SlateEditor,
+  word: DraftWord,
+  findImage: EmoteImageLookup,
+): TwitchDraftEmote | undefined {
+  const code = word.tclDraftText.text;
+  if (!EMOTE_CODE.test(code)) {
+    return;
+  }
+  const image = findImage(code);
+  if (!image) {
+    return;
+  }
+  const emote = twitchDraftEmote(word, image);
+  if (editor.isInline(emote) && editor.isVoid(emote)) {
+    return emote;
+  }
+}
+
+function previewPastedText(
+  editor: SlateEditor,
+  node: unknown,
+  findImage: EmoteImageLookup,
+): unknown[] {
+  if (!isRecord(node) || typeof node.text !== 'string') {
+    return [node];
+  }
+  const parts: unknown[] = [];
+  let textStart = 0;
+  // Twitch adds a space next to a preview unless the separator is a space or LF.
+  // Leave words touching other whitespace as text so copying preserves the original.
+  for (const match of node.text.matchAll(/[^ \n]+/gu)) {
+    const code = match[0];
+    const end = match.index + code.length;
+    const tclDraftText = { ...node, text: code };
+    const word: DraftWord =
+      end === node.text.length ? { tclDraftText, tclDraftEnd: true } : { tclDraftText };
+    const emote = draftPreview(editor, word, findImage);
+    if (!emote) {
+      continue;
+    }
+    if (match.index > textStart) {
+      parts.push({ ...node, text: node.text.slice(textStart, match.index) });
+    }
+    textStart = end;
+    parts.push(emote);
+  }
+  if (!parts.length) {
+    return [node];
+  }
+  // Slate selects the end of the last leaf. Keep an empty text leaf after a final emote.
+  parts.push({ ...node, text: node.text.slice(textStart) });
+  return parts;
+}
+
 function previewCompletedWord(editor: SlateEditor, findImage: EmoteImageLookup): void {
   const selection = editor.selection;
   if (!selection) {
@@ -347,17 +411,12 @@ function previewCompletedWord(editor: SlateEditor, findImage: EmoteImageLookup):
     return;
   }
   const [leaf] = editor.leaf(focus.path);
-  const code = /(?:^|\s)(\S+) $/u.exec(leaf.text.slice(0, focus.offset))?.[1];
-  if (!code || !EMOTE_CODE.test(code)) {
+  const code = /(?:^|[ \n])(\S+) $/u.exec(leaf.text.slice(0, focus.offset))?.[1];
+  if (!code) {
     return;
   }
-  const image = findImage(code);
-  if (!image) {
-    return;
-  }
-
-  const emote = twitchDraftEmote({ ...leaf, text: code }, image);
-  if (!editor.isInline(emote) || !editor.isVoid(emote)) {
+  const emote = draftPreview(editor, { tclDraftText: { ...leaf, text: code } }, findImage);
+  if (!emote) {
     return;
   }
   const end = focus.offset - 1;
@@ -369,6 +428,58 @@ function previewCompletedWord(editor: SlateEditor, findImage: EmoteImageLookup):
     },
     select: false,
   });
+}
+
+function connectDraftInsertions(
+  editor: SlateEditor,
+  signal: AbortSignal,
+  {
+    canPreview,
+    findImage,
+    recordPaste,
+  }: {
+    canPreview: () => boolean;
+    findImage: EmoteImageLookup;
+    recordPaste: DraftHistory['recordPaste'];
+  },
+): void {
+  const { insertText, insertFragment } = editor;
+  const insertAndPreview = (text: string) => {
+    const previous = editor.operations.length;
+    insertText.call(editor, text);
+    if (!canPreview() || text !== ' ' || lastInsertedText(editor, previous) !== ' ') {
+      return;
+    }
+    previewCompletedWord(editor, findImage);
+  };
+
+  // Twitch has already applied its length limit and parsed native emotes.
+  // Pass the fragment to Slate once so the whole paste remains one undoable edit.
+  const pasteAndPreview = (fragment: unknown[], options?: unknown) => {
+    if (signal.aborted) {
+      insertFragment.call(editor, fragment, options);
+      return;
+    }
+    const nodes = canPreview()
+      ? fragment.flatMap((node) => previewPastedText(editor, node, findImage))
+      : fragment;
+    recordPaste(nodes, () => insertFragment.call(editor, nodes, options));
+  };
+
+  editor.insertText = insertAndPreview;
+  editor.insertFragment = pasteAndPreview;
+  signal.addEventListener(
+    'abort',
+    () => {
+      if (editor.insertText === insertAndPreview) {
+        editor.insertText = insertText;
+      }
+      if (editor.insertFragment === pasteAndPreview) {
+        editor.insertFragment = insertFragment;
+      }
+    },
+    { once: true },
+  );
 }
 
 export function installTwitchDraftEmotes(): void {
@@ -394,11 +505,10 @@ export function installTwitchDraftEmotes(): void {
     const lifetime = new AbortController();
     const { signal } = lifetime;
     const findImage = (code: string) => requestPageData(input, IMAGE_REQUEST, readImage, code);
-    // Twitch routes typing and normalization through this editor. Wrap insertText
-    // and normalizeNode until detach, preserving any later replacements by Twitch.
+    // Restore the editor methods on detach unless Twitch has since replaced them.
     keepDraftWordBoundaries(editor, signal);
     let settings: DraftSettings = { enabled: true, loadingProviders: [] };
-    const refresh = connectDraftHistory(editor, signal, (display) =>
+    const { refresh, recordPaste } = connectDraftHistory(editor, signal, (display) =>
       syncDraftPreviews(editor, display, settings, findImage),
     );
     let composing = false;
@@ -412,17 +522,8 @@ export function installTwitchDraftEmotes(): void {
       { signal },
     );
 
-    const insertText = editor.insertText;
-    const insertAndPreview = (text: string) => {
-      const previous = editor.operations.length;
-      insertText.call(editor, text);
-      const canPreview = settings.enabled && !signal.aborted && !composing;
-      if (!canPreview || text !== ' ' || lastInsertedText(editor, previous) !== ' ') {
-        return;
-      }
-      previewCompletedWord(editor, findImage);
-    };
-    editor.insertText = insertAndPreview;
+    const canPreview = () => settings.enabled && !signal.aborted && !composing;
+    connectDraftInsertions(editor, signal, { canPreview, findImage, recordPaste });
 
     input.addEventListener(
       PREVIEW,
@@ -468,9 +569,6 @@ export function installTwitchDraftEmotes(): void {
       () => {
         lifetime.abort();
         connected.delete(input);
-        if (editor.insertText === insertAndPreview) {
-          editor.insertText = insertText;
-        }
       },
       { once: true, signal },
     );

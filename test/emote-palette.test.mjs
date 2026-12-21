@@ -575,16 +575,17 @@ async function checkEmoteReplacement(input) {
   await waitForRecentEmotes(evaluate);
   const opener = 'document.querySelector("[data-a-target=emote-picker-button]")';
   const tile = `document.getElementById('tcl-emote-menu').shadowRoot.querySelector('[data-group=sevenTV-recent] button.emote')`;
-  for (const text of ['helloWorld', 'hello World']) {
-    await evaluate(`recentEmotesFixture.reset('${text}', ${text.indexOf('World')})`);
+  for (const [text, expected] of [
+    ['helloWorld', 'hello ChannelAlias '],
+    ['hello World', 'hello ChannelAlias '],
+    ['hello\tWorld', 'hello\tChannelAlias '],
+    ['hello\u00a0World', 'hello\u00a0ChannelAlias '],
+  ]) {
+    await evaluate(`recentEmotesFixture.reset(${JSON.stringify(text)}, ${text.indexOf('World')})`);
     await clickRecentEmoteTarget(input, opener);
     await clickRecentEmoteTarget(input, tile);
     const result = await evaluate('recentEmotesFixture.read()');
-    assert.equal(
-      result.draft,
-      'hello ChannelAlias ',
-      'Keep one separator before the selected emote',
-    );
+    assert.equal(result.draft, expected, 'Keep one separator before the selected emote');
   }
   const editable = await evaluate('recentEmotesFixture.replaceEditableSelection(false)');
   assert.equal(editable, 'hello FixtureWave ', 'Separate the code in a contenteditable field');
@@ -596,6 +597,51 @@ async function checkEmoteReplacement(input) {
   assert.deepEqual(newBlock, { text: 'FixtureWave ', start: 0, end: 5 });
   const inline = await evaluate("recentEmotesFixture.replaceEditableSelection(true, 'inline')");
   assert.deepEqual(inline, { text: ' FixtureWave ', start: 0, end: 5 });
+
+  for (const [draft, expected] of [
+    [{ prefix: '' }, 'ChannelAlias '],
+    [{ prefix: 'hi ' }, 'ChannelAlias '],
+    [{ prefix: 'hi\n' }, 'ChannelAlias '],
+    [{ prefix: 'hi\t' }, ' ChannelAlias '],
+    [{ prefix: 'hi\u00a0' }, ' ChannelAlias '],
+    [{ afterEmote: true, prefix: '' }, ' ChannelAlias '],
+    [{ afterEmote: true, prefix: ' ' }, 'ChannelAlias '],
+    [{ afterEmote: true, prefix: '\t' }, ' ChannelAlias '],
+    [{ afterEmote: true, prefix: '\u00a0' }, ' ChannelAlias '],
+  ]) {
+    await evaluate(`recentEmotesFixture.focusSlate(${JSON.stringify(draft)})`);
+    await clickRecentEmoteTarget(input, opener);
+    await clickRecentEmoteTarget(input, tile);
+    const insertion = await evaluate('recentEmotesFixture.takeSlateInsertion()');
+    const caret = draft.prefix.length || 1;
+    assert.deepEqual(
+      insertion,
+      { text: expected, selected: '', start: caret, end: caret },
+      `Insert the selected emote at the Slate caret after ${JSON.stringify(draft)}`,
+    );
+  }
+
+  const selected = { afterEmote: true, prefix: ' abc def', selectFrom: 5 };
+  for (const [draft, value, expected] of [
+    [
+      selected,
+      'FixtureWave abc def',
+      { text: 'ChannelAlias ', selected: 'def', start: 16, end: 19 },
+    ],
+    [selected, 'FixtureWave abc xyz', { text: ' ChannelAlias ', selected: '', start: 19, end: 19 }],
+    [
+      { afterEmote: true, prefix: '' },
+      'FixtureWave',
+      { text: ' ChannelAlias ', selected: '', start: 11, end: 11 },
+    ],
+  ]) {
+    await evaluate(`recentEmotesFixture.focusSlate(${JSON.stringify(draft)})`);
+    await clickRecentEmoteTarget(input, opener);
+    await evaluate(`recentEmotesFixture.replaceSlateText(${JSON.stringify(value)})`);
+    await clickRecentEmoteTarget(input, tile);
+    const insertion = await evaluate('recentEmotesFixture.takeSlateInsertion()');
+    assert.deepEqual(insertion, expected, 'Restore the selection only in the same draft');
+  }
 
   await evaluate("recentEmotesFixture.reset('old draft', 4)");
   await clickRecentEmoteTarget(input, opener);

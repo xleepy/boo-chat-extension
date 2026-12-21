@@ -1,29 +1,62 @@
-export interface SlateOperation {
-  type: string;
-  text?: string;
+import type { Descendant, Editor, Operation, Range } from 'slate';
+import type { History } from 'slate-history';
+import { isDraftWord, moveDraftSelection } from './twitch-draft-layout';
+
+type HistoryBatch = History['undos'][number];
+
+interface DisplayChange {
+  history: History;
+  previewChildren: Descendant[];
+  selection: Range | null | undefined;
+  codes: ReadonlySet<string>;
 }
 
-interface HistoryBatch {
-  operations: SlateOperation[];
-  selectionBefore: unknown;
+interface DraftSelection {
+  readonly selection: Range;
+  readonly children: readonly Descendant[];
 }
 
-interface SlateHistory {
-  undos: HistoryBatch[];
-  redos: HistoryBatch[];
+interface DetachedSelection {
+  readonly preview: DraftSelection;
+  readonly text: DraftSelection;
 }
 
 export interface SlateHistoryEditor {
-  history: SlateHistory;
-  readonly selection: unknown;
-  apply(operation: SlateOperation): void;
+  history: History;
+  marks: Editor['marks'];
+  readonly children: Descendant[];
+  readonly selection: Range | null;
+  select(selection: Range): void;
+  apply(operation: Operation): void;
   undo(): void;
   redo(): void;
   withoutNormalizing(action: () => void): void;
-  writeHistory(stack: keyof SlateHistory, batch: HistoryBatch): void;
+  writeHistory(stack: keyof History, batch: HistoryBatch): void;
 }
 
 const HISTORY_LIMIT = 100;
+
+// An inline image cannot represent a position inside its code. Keep the exact
+// text range for undo and for Twitch reconnecting the editor to another input.
+const textSelections = new WeakMap<HistoryBatch, DraftSelection>();
+const detachedSelections = new WeakMap<SlateHistoryEditor, DetachedSelection>();
+
+function takeDetachedSelection(editor: SlateHistoryEditor): DraftSelection | undefined {
+  const saved = detachedSelections.get(editor);
+  if (!saved) {
+    return;
+  }
+  detachedSelections.delete(editor);
+  // Twitch may have edited the draft or moved the caret while detached.
+  if (editor.children === saved.preview.children && editor.selection === saved.preview.selection) {
+    return saved.text;
+  }
+}
+
+export interface DraftHistory {
+  refresh(): void;
+  recordPaste(fragment: readonly unknown[], insert: () => void): void;
+}
 
 export interface DraftDisplay {
   restorePreviews(available: (code: string) => boolean): void;
@@ -31,16 +64,45 @@ export interface DraftDisplay {
   showText(codes: string[], action: () => void): void;
 }
 
+// Slate skips selection changes in history. Replay with no caret so undo
+// doesn't search for a new position at every inline removal. Twitch's Slate
+// cannot restore selectionBefore from null, so record both endpoints.
+function preserveSelection(batch: HistoryBatch, selection: Range | null): void {
+  if (!batch.selectionBefore || !selection) {
+    return;
+  }
+  batch.operations.unshift({
+    type: 'set_selection',
+    properties: batch.selectionBefore,
+    newProperties: null,
+  });
+  batch.operations.push({ type: 'set_selection', properties: null, newProperties: selection });
+}
+
 export function connectDraftHistory(
   editor: SlateHistoryEditor,
   signal: AbortSignal,
   syncPreviews: (display: DraftDisplay) => void,
-) {
+): DraftHistory {
   const { apply, undo, redo } = editor;
-  let displayChange: { history: SlateHistory; selection: unknown; codes: string[] } | undefined;
+  let displayChange: DisplayChange | undefined;
   let updatingDisplay = false;
 
-  function withHistory(history: SlateHistory, action: () => void): void {
+  function recordPaste(fragment: readonly unknown[], insert: () => void): void {
+    // Hidden previews still need a history transition on the first edit.
+    const hasPreviews =
+      displayChange ||
+      fragment.some(isDraftWord) ||
+      editor.children.some((node) => 'children' in node && node.children.some(isDraftWord));
+    const previous = editor.history.undos.at(-1)?.operations.at(-1);
+    insert();
+    const batch = editor.history.undos.at(-1);
+    if (hasPreviews && batch && batch.operations.at(-1) !== previous) {
+      preserveSelection(batch, editor.selection);
+    }
+  }
+
+  function withHistory(history: History, action: () => void): void {
     // Slate records edits on the live editor. Swap histories only for this
     // synchronous action to keep preview changes out of the user's undo stack.
     const previous = editor.history;
@@ -54,35 +116,63 @@ export function connectDraftHistory(
     }
   }
 
-  function undoDisplayChange(): void {
-    const history = displayChange?.history;
-    if (!history) {
+  function selectionsFor(change: DisplayChange) {
+    const { selection, children } = editor;
+    if (!selection || selection === change.selection) {
+      return { preview: change.history.undos[0].selectionBefore };
+    }
+    // The editor may have had no focus when the images disappeared. Map
+    // the user's current selection back to the original preview layout.
+    return {
+      preview: moveDraftSelection(selection, children, change.previewChildren),
+      text: { selection, children },
+    };
+  }
+
+  function undoDisplayChange(): DraftSelection | undefined {
+    if (!displayChange) {
       return;
     }
+    const { history } = displayChange;
+    const { preview, text } = selectionsFor(displayChange);
     displayChange = undefined;
-    withHistory(history, () => {
+    applyDisplayChange(history, () => {
       for (let remaining = history.undos.length; remaining > 0; remaining--) {
         undo.call(editor);
       }
+      if (preview) {
+        editor.select(preview);
+      }
     });
+    return text;
   }
 
-  function applyEdit(operation: SlateOperation): void {
-    const history = displayChange?.history;
-    if (!history || updatingDisplay || operation.type === 'set_selection') {
+  function applyEdit(operation: Operation): void {
+    if (!displayChange || updatingDisplay || operation.type === 'set_selection') {
       apply.call(editor, operation);
       return;
     }
+    const { history } = displayChange;
+    const { preview, text } = selectionsFor(displayChange);
     displayChange = undefined;
-    const selectionBefore = history.undos[0].selectionBefore;
-    // Undoing this edit must also restore the node paths expected by earlier edits.
+    // Redo must enter the text layout at the caret chosen by the user before
+    // applying the edit. Undo must leave it with the original image paths.
+    const batch = {
+      selectionBefore: preview,
+      operations: history.undos.flatMap((entry) => entry.operations),
+    };
+    preserveSelection(batch, editor.selection);
+    if (text) {
+      textSelections.set(batch, text);
+    }
+    const edit: History = { undos: [], redos: [] };
     try {
-      withHistory(history, () => apply.call(editor, operation));
+      withHistory(edit, () => apply.call(editor, operation));
     } finally {
-      editor.writeHistory('undos', {
-        selectionBefore,
-        operations: history.undos.flatMap((batch) => batch.operations),
-      });
+      for (const entry of edit.undos) {
+        batch.operations.push(...entry.operations);
+      }
+      editor.writeHistory('undos', batch);
       if (editor.history.undos.length > HISTORY_LIMIT) {
         editor.history.undos.shift();
       }
@@ -90,9 +180,17 @@ export function connectDraftHistory(
     }
   }
 
-  function applyDisplayChange(history: SlateHistory, action: () => void): void {
+  function applyDisplayChange(history: History, action: () => void): void {
     // Include Slate's final normalization in the same temporary history as the changed nodes.
-    withHistory(history, () => editor.withoutNormalizing(action));
+    const { marks } = editor;
+    try {
+      withHistory(history, () => editor.withoutNormalizing(action));
+    } finally {
+      // Selecting the equivalent text position clears pending formatting in Slate.
+      if (marks) {
+        editor.marks = marks;
+      }
+    }
   }
 
   const display: DraftDisplay = {
@@ -101,7 +199,7 @@ export function connectDraftHistory(
       if (!displayChange || displayChange.selection !== editor.selection) {
         return;
       }
-      if (displayChange.codes.some(available)) {
+      if (displayChange.codes.values().some(available)) {
         undoDisplayChange();
       }
     },
@@ -112,26 +210,51 @@ export function connectDraftHistory(
     showText(codes, action) {
       // Keep structural changes together until the next edit depends on the new text paths.
       const history = displayChange?.history ?? { undos: [], redos: [] };
+      const previewChildren = displayChange?.previewChildren ?? editor.children;
       const canRestore = !displayChange || displayChange.selection === editor.selection;
       applyDisplayChange(history, action);
       if (!history.undos.length) {
         return;
       }
-      let selection: unknown;
+      let selection: Range | null | undefined;
       if (canRestore) {
         selection = editor.selection;
       }
-      displayChange = { history, selection, codes: [...(displayChange?.codes ?? []), ...codes] };
+      displayChange = {
+        history,
+        previewChildren,
+        selection,
+        codes: new Set([...(displayChange?.codes ?? []), ...codes]),
+      };
     },
   };
 
-  function replay(stack: keyof SlateHistory, action: () => void): void {
-    if (!editor.history[stack].length) {
+  function refresh(saved?: DraftSelection): void {
+    syncPreviews(display);
+    if (saved) {
+      editor.select(moveDraftSelection(saved.selection, saved.children, editor.children));
+    }
+  }
+
+  function replay(stack: keyof History, action: () => void): void {
+    const batch = editor.history[stack].at(-1);
+    if (!batch) {
       return;
     }
     undoDisplayChange();
     action.call(editor);
-    syncPreviews(display);
+    refresh(stack === 'undos' ? textSelections.get(batch) : undefined);
+  }
+
+  function detach(): void {
+    // Leave the original layout for Slate's unwrapped undo/redo methods.
+    const text = undoDisplayChange();
+    if (text && editor.selection) {
+      detachedSelections.set(editor, {
+        preview: { selection: editor.selection, children: editor.children },
+        text,
+      });
+    }
   }
 
   const undoEdit = () => replay('undos', undo);
@@ -145,7 +268,7 @@ export function connectDraftHistory(
     'abort',
     () => {
       try {
-        undoDisplayChange();
+        detach();
       } finally {
         if (editor.apply === applyEdit) {
           editor.apply = apply;
@@ -161,5 +284,5 @@ export function connectDraftHistory(
     { once: true },
   );
 
-  return () => syncPreviews(display);
+  return { refresh: () => refresh(takeDetachedSelection(editor)), recordPaste };
 }

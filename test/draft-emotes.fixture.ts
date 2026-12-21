@@ -1,5 +1,5 @@
-import { createEditor } from 'slate';
-import type { Element as SlateElement } from 'slate';
+import { createEditor, Range } from 'slate';
+import type { Editor, Element as SlateElement } from 'slate';
 import { withHistory } from 'slate-history';
 import { createEmoteCatalog, mapEmoteProviders } from '@/entities/emote';
 import type { Emote, EmoteSets, EmoteSetStatus } from '@/entities/emote';
@@ -16,8 +16,14 @@ import { runFixture } from './browser-fixture';
 
 const result = document.querySelector<HTMLOutputElement>('#result')!;
 const image = 'https://cdn.7tv.app/emote/0123456789abcdef01234567/2x.webp';
+const bttv = 'https://cdn.betterttv.net/emote/0123456789abcdef01234567/2x';
 const ffz = 'https://cdn.frankerfacez.com/emote/739826/';
 const isEmote = (node: SlateElement) => 'type' in node && node.type === 'emote';
+
+interface EmoteNode extends SlateElement {
+  emoteName: string;
+  emoteData?: { content: { images: { sources: { '1x': string } } } };
+}
 
 function check(condition: boolean, message: string): void {
   if (!condition) {
@@ -26,6 +32,18 @@ function check(condition: boolean, message: string): void {
 }
 
 const lifetime = new AbortController();
+
+function draftInput(editor: Editor): HTMLElement {
+  const input = document.createElement('div');
+  input.dataset.aTarget = 'chat-input';
+  input.dataset.slateEditor = 'true';
+  Object.defineProperty(input, '__reactFiber$fixture', {
+    enumerable: true,
+    value: { memoizedProps: { editor } },
+  });
+  document.body.append(input);
+  return input;
+}
 
 function draftEditor(text: string, offset = text.length) {
   const editor = withHistory(createEditor());
@@ -36,22 +54,19 @@ function draftEditor(text: string, offset = text.length) {
   editor.isInline = isEmote;
   editor.isVoid = isEmote;
 
-  const input = document.createElement('div');
-  input.dataset.aTarget = 'chat-input';
-  input.dataset.slateEditor = 'true';
-  Object.defineProperty(input, '__reactFiber$fixture', {
-    enumerable: true,
-    value: { memoizedProps: { editor } },
-  });
-  document.body.append(input);
-  const { insertText, normalizeNode, apply, undo, redo } = editor;
+  const input = draftInput(editor);
+  const { insertText, insertFragment, normalizeNode, apply, undo, redo } = editor;
   return {
     editor,
     input,
     emotes: () =>
-      Array.from(editor.nodes({ at: [], match: (node) => 'children' in node && isEmote(node) })),
+      Array.from(
+        editor.nodes<EmoteNode>({ at: [], match: (node) => 'children' in node && isEmote(node) }),
+        ([node]) => node,
+      ),
     checkDetached() {
       check(editor.insertText === insertText, 'detach must restore the original insertion method');
+      check(editor.insertFragment === insertFragment, 'detach must restore fragment insertion');
       check(editor.normalizeNode === normalizeNode, 'detach must restore normalization');
       check(
         editor.apply === apply && editor.undo === undo && editor.redo === redo,
@@ -124,11 +139,8 @@ async function testCatalogRefresh(): Promise<void> {
   root.append(input);
   composer.mount(root);
   function expectImage(url: string) {
-    const [node] = emotes()[0] ?? [];
-    check(
-      JSON.stringify(node)?.includes(JSON.stringify({ '1x': url })),
-      'expected draft image ' + url,
-    );
+    const [node] = emotes();
+    check(node?.emoteData?.content.images.sources['1x'] === url, 'expected draft image ' + url);
   }
   editor.insertText(' ');
   expectImage(channel.image);
@@ -213,7 +225,6 @@ async function testCatalogRefresh(): Promise<void> {
 
 async function testPartialRefresh(): Promise<void> {
   const { editor, setCatalog, emotes, setPreview } = draft('peepoHappy');
-  const bttv = 'https://cdn.betterttv.net/emote/0123456789abcdef01234567/2x';
   setCatalog({ peepoHappy: image, Wave: bttv });
   editor.insertText(' ');
   await Promise.resolve();
@@ -230,7 +241,7 @@ async function testPartialRefresh(): Promise<void> {
   setCatalog({ Wave: bttv + '.png' });
   setPreview(true);
   check(
-    JSON.stringify(emotes()).includes(bttv + '.png'),
+    emotes()[0]?.emoteData?.content.images.sources['1x'] === bttv + '.png',
     'the remaining preview must still update',
   );
   await Promise.resolve();
@@ -252,14 +263,470 @@ async function testPartialRefresh(): Promise<void> {
   check(editor.string([]) === 'peepoHappy Wave ok', 'redo typing after two catalog changes');
 }
 
+function testPasteSeparators(): void {
+  for (const separator of ['\t', '\r', '\u00a0', '\u2009']) {
+    const { editor, emotes } = draft('');
+    const text = 'peepoHappy' + separator + 'peepoHappy';
+    const fragment = { type: 'text', text };
+    editor.insertFragment([fragment]);
+    check(
+      !emotes().length && editor.string([]) === text,
+      'keep separators Twitch would pad with spaces',
+    );
+  }
+
+  const { editor, emotes, setPreview } = draft('');
+  const text = 'peepoHappy\r\npeepoHappy peepoHappy';
+  const fragment = { type: 'text', text };
+  editor.insertFragment([fragment]);
+  check(emotes().length === 2, 'preview words after LF and space while preserving CR');
+  editor.insertText('\t');
+  check(emotes().length === 1, 'restore a preview when a tab touches it');
+  setPreview(false);
+  check(editor.string([]) === text + '\t', 'preserve mixed separators across edits');
+}
+
+async function pasteEmotePair(separator: string) {
+  const pair = draft('');
+  pair.setCatalog({ peepoHappy: image, Wave: bttv });
+  const fragment = { type: 'text', text: 'peepoHappy' + separator + 'Wave' };
+  pair.editor.insertFragment([fragment]);
+  await Promise.resolve();
+  return pair;
+}
+
+async function testPastedEmoteImages(): Promise<void> {
+  const { editor, emotes } = await pasteEmotePair('\n');
+  function checkImages() {
+    const previews = emotes();
+    check(previews.length === 2 && editor.string([]) === '\n', 'preview both lines in order');
+    const [first, second] = previews;
+    check(
+      first.emoteName === 'peepoHappy' && first.emoteData?.content.images.sources['1x'] === image,
+      'use the 7TV image for peepoHappy on the first line',
+    );
+    check(
+      second.emoteName === 'Wave' && second.emoteData?.content.images.sources['1x'] === bttv,
+      'use the BetterTTV image for Wave on the second line',
+    );
+  }
+  checkImages();
+  editor.undo();
+  check(!emotes().length && editor.string([]) === '', 'undo both lines in one step');
+  await Promise.resolve();
+  editor.redo();
+  checkImages();
+}
+
+async function testPickerAfterPaste(): Promise<void> {
+  const { input, editor, emotes, setCatalog, setPreview } = draft('');
+  setCatalog({ peepoHappy: image, Wave: bttv });
+  const code = { type: 'text', text: 'peepoHappy' };
+  editor.insertFragment([code]);
+  await Promise.resolve();
+  editor.insertText(' Wave ');
+  previewTwitchDraftEmote(input, 'Wave');
+  await Promise.resolve();
+  const previews = emotes();
+  check(previews.length === 2, 'preview both the pasted and picked emotes');
+  check(
+    previews[0].emoteData?.content.images.sources['1x'] === image &&
+      previews[1].emoteData?.content.images.sources['1x'] === bttv,
+    'keep the pasted preview before the picked preview',
+  );
+  check(
+    !!editor.selection && Range.equals(editor.selection, editor.range(editor.end([]))),
+    'place the caret after the picked emote and its space',
+  );
+  setPreview(false);
+  check(editor.string([]) === 'peepoHappy Wave ', 'keep both codes and their separators');
+}
+
+async function testSelectionBesideRestoredText(): Promise<void> {
+  const code = { type: 'text', text: 'peepoHappy ' };
+  const marked = draft('');
+  const bold = { type: 'text', text: 'abc', bold: true };
+  marked.editor.insertFragment([code, bold]);
+  marked.editor.select(marked.editor.start([0, 3]));
+  marked.setPreview(false);
+  marked.editor.insertText('X');
+  check(marked.editor.string([0, 1]) === 'Xabc', 'keep typing in the marked leaf');
+
+  const pending = draft('');
+  pending.editor.insertFragment([code]);
+  await Promise.resolve();
+  pending.editor.addMark('bold', true);
+  pending.setPreview(false);
+  const marks = pending.editor.marks;
+  check(
+    !!marks && 'bold' in marks && marks.bold === true,
+    'keep pending formatting when hiding previews',
+  );
+  await Promise.resolve();
+  pending.setPreview(true);
+  check(pending.emotes().length === 1, 'restore the preview beside the formatted caret');
+  await Promise.resolve();
+  pending.editor.insertText('!');
+  const [typed] = pending.editor.leaf(pending.editor.end([]));
+  check(
+    typed.text === '!' && 'bold' in typed && typed.bold === true,
+    'apply pending formatting to the next character after restoring previews',
+  );
+
+  const mixed = draft('');
+  const native = { type: 'emote', emoteName: 'Kappa', children: [{ text: '' }] };
+  const tail = { type: 'text', text: ' ok' };
+  mixed.editor.insertFragment([code, native, tail]);
+  mixed.editor.select({
+    anchor: mixed.editor.end([0, 2]),
+    focus: mixed.editor.start([0, 3]),
+  });
+  mixed.setPreview(false);
+  const selection = mixed.editor.selection;
+  check(
+    !!selection &&
+      Range.equals(selection, {
+        anchor: mixed.editor.end([0, 0]),
+        focus: mixed.editor.start([0, 1]),
+      }),
+    'preserve a selection extending into a native emote',
+  );
+}
+
+async function testUndoAfterCatalogSwap(): Promise<void> {
+  const { editor, emotes, setCatalog, setPreview } = await pasteEmotePair(' ');
+  setCatalog({ Wave: bttv });
+  setPreview(true);
+  check(
+    emotes()[0]?.emoteName === 'Wave' && editor.string([]) === 'peepoHappy ',
+    'leave only Wave as a preview',
+  );
+  await Promise.resolve();
+  editor.select({ path: [0, 0], offset: 'peepoHappy'.length });
+  editor.insertText('X');
+  await Promise.resolve();
+  setCatalog({ peepoHappy: image });
+  setPreview(true);
+  await Promise.resolve();
+  editor.undo();
+  check(
+    emotes()[0]?.emoteName === 'peepoHappy' && editor.string([]) === ' Wave',
+    'undo with only peepoHappy available',
+  );
+  const afterPreview = editor.start([0, 2]);
+  check(
+    !!editor.selection && Range.equals(editor.selection, editor.range(afterPreview)),
+    'restore both ends of the selection between peepoHappy and the space',
+  );
+  await Promise.resolve();
+  editor.insertText('!');
+  setPreview(false);
+  check(editor.string([]) === 'peepoHappy! Wave', 'type after the newly restored preview');
+}
+
+async function testReconnectWithHiddenPreview(): Promise<void> {
+  const { editor, input, emotes, checkDetached } = draftEditor('');
+  const first = new AbortController();
+  const findImage = (code: string) => (code === 'catDespair' ? image : undefined);
+  const settings = { enabled: false, loadingProviders: [] };
+  connectTwitchDraftEmotes(input, first.signal, findImage);
+  const fragment = { type: 'text', text: 'hi catDespair' };
+  editor.insertFragment([fragment]);
+  await Promise.resolve();
+  check(emotes().length === 1, 'preview the pasted code before reconnecting');
+  refreshTwitchDraftEmotes(input, settings);
+  const selection = { anchor: editor.start([]), focus: { path: [0, 0], offset: 'hi ca'.length } };
+  editor.select(selection);
+  await Promise.resolve();
+
+  input.remove();
+  first.abort();
+  checkDetached();
+  const replacement = draftInput(editor);
+  const second = new AbortController();
+  connectTwitchDraftEmotes(replacement, second.signal, findImage);
+  refreshTwitchDraftEmotes(replacement, settings);
+  await Promise.resolve();
+  check(
+    !!editor.selection && Range.equals(editor.selection, selection),
+    'keep the selection ending inside the hidden code on a new input',
+  );
+  editor.insertText('X');
+  check(editor.string([]) === 'XtDespair', 'replace only the selected prefix after reconnecting');
+  await Promise.resolve();
+  editor.undo();
+  check(
+    !!editor.selection && Range.equals(editor.selection, selection),
+    'undo must recover the selection inside the code',
+  );
+  second.abort();
+  editor.select(editor.start([]));
+  connectTwitchDraftEmotes(replacement, lifetime.signal, findImage);
+  refreshTwitchDraftEmotes(replacement, settings);
+  await Promise.resolve();
+  editor.insertText('!');
+  check(editor.string([]) === '!hi catDespair', 'respect a new caret chosen while detached');
+}
+
+async function testRedoAfterBlur(): Promise<void> {
+  const { editor, emotes, setPreview } = draft('hi peepoHappy');
+  editor.insertText(' ');
+  await Promise.resolve();
+  check(emotes().length === 1, 'preview the completed word before losing focus');
+  editor.deselect();
+  await Promise.resolve();
+  setPreview(false);
+  await Promise.resolve();
+  editor.select(editor.start([]));
+  editor.insertText('X');
+  await Promise.resolve();
+  editor.undo();
+  check(editor.string([]) === 'hi peepoHappy ', 'undo typing after hiding previews without focus');
+  await Promise.resolve();
+  editor.redo();
+  await Promise.resolve();
+  editor.insertText('!');
+  check(editor.string([]) === 'X!hi peepoHappy ', 'continue at the redone caret after blur');
+}
+
+async function draftAtStartWithPreviewsOff() {
+  const message = draft('');
+  message.setCatalog({ o7: image });
+  const fragment = { type: 'text', text: 'hi o7' };
+  message.editor.insertFragment([fragment]);
+  await Promise.resolve();
+  check(message.emotes().length === 1, 'preview o7 before disabling previews');
+  message.setPreview(false);
+  message.editor.select(message.editor.start([]));
+  return message;
+}
+
+async function testCaretAfterPreviewChanges(): Promise<void> {
+  const typed = await draftAtStartWithPreviewsOff();
+  typed.editor.insertText('X');
+  await Promise.resolve();
+  typed.editor.undo();
+  check(typed.editor.string([]) === 'hi o7', 'undo typing with previews off');
+  await Promise.resolve();
+  typed.editor.redo();
+  await Promise.resolve();
+  typed.editor.insertText('!');
+  check(typed.editor.string([]) === 'X!hi o7', 'type after the redone character');
+
+  const restored = await draftAtStartWithPreviewsOff();
+  restored.editor.insertText('X');
+  await Promise.resolve();
+  restored.editor.undo();
+  await Promise.resolve();
+  restored.setPreview(true);
+  check(restored.emotes()[0]?.emoteName === 'o7', 'restore the preview when re-enabled after undo');
+  await Promise.resolve();
+  restored.editor.insertText('!');
+  restored.setPreview(false);
+  check(restored.editor.string([]) === '!hi o7', 'keep the caret at the start on re-enable');
+
+  const pasted = await draftAtStartWithPreviewsOff();
+  const greeting = { type: 'text', text: 'Hello ' };
+  pasted.editor.insertFragment([greeting]);
+  await Promise.resolve();
+  pasted.setPreview(true);
+  await Promise.resolve();
+  pasted.editor.undo();
+  check(pasted.emotes().length === 1, 'restore the o7 preview on undo');
+  await Promise.resolve();
+  pasted.editor.insertText('!');
+  pasted.setPreview(false);
+  check(pasted.editor.string([]) === '!hi o7', 'type at the start after undoing the paste');
+
+  const replaced = await draftAtStartWithPreviewsOff();
+  replaced.editor.select(replaced.editor.range([]));
+  const word = { type: 'text', text: 'Hello' };
+  replaced.editor.insertFragment([word]);
+  await Promise.resolve();
+  replaced.editor.undo();
+  check(replaced.editor.string([]) === 'hi o7', 'restore the selected text with previews off');
+  await Promise.resolve();
+  replaced.editor.redo();
+  replaced.editor.insertText('!');
+  check(replaced.editor.string([]) === 'Hello!', 'keep the end of the redone replacement');
+}
+
+async function testPasteHistory(): Promise<void> {
+  const { editor } = draft('');
+  const code = { type: 'text', text: 'peepoHappy' };
+  const greeting = { type: 'text', text: 'Hello ' };
+  editor.insertFragment([code]);
+  await Promise.resolve();
+  editor.select(editor.start([]));
+  const before = editor.selection;
+  editor.insertFragment([greeting]);
+  await Promise.resolve();
+  editor.undo();
+  check(
+    JSON.stringify(editor.selection) === JSON.stringify(before),
+    'undo to the caret before the preview',
+  );
+  editor.redo();
+  editor.insertText('!');
+  check(editor.string([]) === 'Hello !peepoHappy', 'type at the paste boundary after redo');
+
+  const changed = draft('');
+  const messageBefore = { type: 'text', text: 'hi peepoHappy' };
+  const replacement = { type: 'text', text: 'Wave ' };
+  changed.editor.insertFragment([messageBefore]);
+  await Promise.resolve();
+  changed.setCatalog({ Wave: ffz + '2' });
+  changed.setPreview(true);
+  changed.editor.select(changed.editor.start([]));
+  changed.editor.insertFragment([replacement]);
+  await Promise.resolve();
+  changed.editor.undo();
+  changed.editor.insertText('!');
+  check(
+    changed.editor.string([]) === '!hi peepoHappy',
+    'undo to the caret moved after a catalog change',
+  );
+
+  const dense = draft('');
+  dense.setCatalog({ o7: image });
+  const message = { type: 'text', text: Array(167).fill('o7').join(' ') };
+  dense.editor.insertFragment([message]);
+  check(dense.emotes().length === 167, 'preview every code in a 500-character draft');
+  await Promise.resolve();
+  dense.editor.undo();
+  const [first] = dense.editor.operations;
+  check(
+    first.type === 'set_selection' && first.newProperties === null,
+    'clear the caret once before removing hundreds of inline nodes',
+  );
+  check(dense.editor.string([]) === '' && !dense.emotes().length, 'undo a dense paste in one step');
+  dense.editor.redo();
+  const caret = dense.editor.selection?.focus;
+  check(
+    dense.emotes().length === 167 && !!caret && dense.editor.isEnd(caret, []),
+    'redo the whole draft and restore its caret',
+  );
+  await Promise.resolve();
+  dense.setPreview(false);
+  check(dense.editor.string([]) === message.text, 'restore all 500 characters');
+  const changes = dense.editor.operations.filter((op) => op.type !== 'set_selection');
+  check(changes.length <= 2, 'replace one paragraph without recording a change per code');
+  await Promise.resolve();
+  dense.editor.undo();
+  check(
+    dense.editor.string([]) === '' && !dense.emotes().length,
+    'undo the hidden previews in one step',
+  );
+  await Promise.resolve();
+  dense.editor.redo();
+  check(dense.editor.string([]) === message.text, 'redo the paste with all previews hidden');
+}
+
+async function testPastedEmotes(): Promise<void> {
+  const { editor, emotes, setCatalog, setPreview } = draft('');
+  setCatalog({ catDespair: image });
+  const line = 'Никогда не кончится catDespair';
+  const text = [line, line, line].join('\n');
+  // Twitch passes the entire clipboard text, including line breaks, as an inline fragment.
+  const fragment = [{ type: 'text', text }];
+  editor.insertFragment(fragment);
+  check(emotes().length === 3, 'preview every pasted code, including the last without a space');
+  check(editor.string([]) === text.replaceAll('catDespair', ''), 'keep pasted line breaks');
+  const caret = editor.selection?.focus;
+  check(!!caret && editor.isEnd(caret, []), 'place the caret after the final preview');
+  await Promise.resolve();
+  editor.undo();
+  check(!emotes().length && editor.string([]) === '', 'undo the entire paste in one step');
+  editor.redo();
+  check(emotes().length === 3, 'redo the paste with its previews');
+  setPreview(false);
+  check(editor.string([]) === text, 'restore the exact clipboard text without adding a space');
+
+  const suffix = draft('');
+  const code = { type: 'text', text: 'peepoHappy' };
+  suffix.editor.insertFragment([code]);
+  check(suffix.emotes().length === 1, 'preview a single pasted code');
+  suffix.editor.insertText('ness');
+  check(suffix.editor.string([]) === 'peepoHappyness', 'typing a suffix restores the pasted word');
+
+  const middle = draft('hello', 0);
+  middle.editor.insertFragment([code]);
+  check(middle.editor.string([]) === 'peepoHappyhello', 'respect text after the paste');
+  middle.editor.insertText('!');
+  check(middle.editor.string([]) === 'peepoHappy!hello', 'keep the caret at the paste boundary');
+
+  const prefix = draft('hello');
+  prefix.editor.insertFragment([code]);
+  check(prefix.editor.string([]) === 'hellopeepoHappy', 'respect text before the paste');
+
+  const adjacent = draft('');
+  adjacent.editor.insertFragment([code]);
+  adjacent.editor.insertFragment([code]);
+  check(
+    adjacent.editor.string([]) === code.text.repeat(2),
+    'pastes without a separator join into one word',
+  );
+
+  const selection = draft('a word here');
+  selection.editor.select({
+    anchor: { path: [0, 0], offset: 2 },
+    focus: { path: [0, 0], offset: 6 },
+  });
+  selection.editor.insertFragment([code]);
+  check(selection.emotes().length === 1, 'preview a pasted code between existing spaces');
+  selection.editor.insertText('!');
+  check(
+    selection.editor.string([]) === 'a peepoHappy! here',
+    'keep the caret before existing spaces',
+  );
+
+  const replacement = draft('');
+  replacement.setCatalog({ peepoHappy: image, Wave: ffz + '2' });
+  const pair = { type: 'text', text: 'peepoHappy peepoHappy' };
+  const second = { type: 'text', text: ' Wave' };
+  replacement.editor.insertFragment([pair]);
+  replacement.editor.select({
+    anchor: replacement.editor.start([0, 2]),
+    focus: replacement.editor.end([]),
+  });
+  replacement.editor.insertFragment([second]);
+  check(replacement.emotes().length === 2, 'keep the preview before the replaced separator');
+  check(replacement.editor.string([]) === ' ', 'keep one space between the previews');
+  replacement.setPreview(false);
+  check(replacement.editor.string([]) === 'peepoHappy Wave', 'replace only the selected code');
+
+  const mixed = draft('');
+  const native = { type: 'emote', emoteName: 'Kappa', children: [{ text: '' }] };
+  const words = { type: 'text', text: ' peepoHappy  notpeepoHappy peepoHappy! ' };
+  mixed.editor.insertFragment([native, words]);
+  const previews = mixed.emotes();
+  check(previews.length === 2 && previews[0] === native, 'preserve Twitch emotes in a paste');
+  check(mixed.editor.string([]) === '   notpeepoHappy peepoHappy! ', 'match whole words only');
+
+  const disabled = draft('');
+  disabled.setPreview(false);
+  disabled.editor.insertFragment([code]);
+  check(disabled.editor.string([]) === code.text, 'leave pasted codes editable with previews off');
+}
+
 async function testDraftEmotes() {
   installTwitchDraftEmotes();
   await testCatalogRefresh();
   await testPartialRefresh();
+  testPasteSeparators();
+  await testSelectionBesideRestoredText();
+  await testPastedEmoteImages();
+  await testPickerAfterPaste();
+  await testUndoAfterCatalogSwap();
+  await testReconnectWithHiddenPreview();
+  await testRedoAfterBlur();
+  await testCaretAfterPreviewChanges();
+  await testPasteHistory();
+  await testPastedEmotes();
   const typed = draft('hi peepoHappy');
   check(!typed.emotes().length, 'typing the code alone must leave it editable as text');
   typed.editor.insertText(' ');
-  const [node] = typed.emotes()[0] ?? [];
+  const [node] = typed.emotes();
   check(
     JSON.stringify(node) ===
       JSON.stringify({
@@ -356,8 +823,7 @@ async function testDraftEmotes() {
   mixed.editor.insertNodes(nativeEmote);
   mixed.setPreview(false);
   const remainingEmotes = mixed.emotes();
-  const [remaining] = remainingEmotes[0] ?? [];
-  const preservedNativeEmote = remainingEmotes.length === 1 && remaining === nativeEmote;
+  const preservedNativeEmote = remainingEmotes.length === 1 && remainingEmotes[0] === nativeEmote;
   check(preservedNativeEmote, 'turning off previews must preserve Twitch emotes');
 
   const picked = draft('');
