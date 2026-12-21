@@ -125,6 +125,26 @@ const composer = new EmoteComposer({
 });
 composer.mount(root);
 
+// Twitch reads the selection from selectionchange before handling beforeinput.
+document.addEventListener('selectionchange', () => {
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && active.hasAttribute('data-slate-editor')) {
+    active.dataset.selected = getSelection()?.toString() ?? '';
+  }
+});
+
+function addSlateText(input: HTMLElement, value: string): Text {
+  const text = input.appendChild(document.createElement('span'));
+  text.dataset.slateNode = 'text';
+  const leaf = text.appendChild(document.createElement('span'));
+  if (value) {
+    leaf.dataset.slateString = 'true';
+  } else {
+    leaf.dataset.slateZeroWidth = 'n';
+  }
+  return leaf.appendChild(document.createTextNode(value || '\uFEFF'));
+}
+
 Object.assign(globalThis, {
   recentEmotesFixture: {
     identity,
@@ -140,7 +160,15 @@ Object.assign(globalThis, {
       editor.setSelectionRange(start, text.length);
       composer.refresh();
     },
-    focusSlate({ prefix, afterEmote }: { prefix: string; afterEmote?: boolean }) {
+    focusSlate({
+      prefix,
+      afterEmote,
+      selectFrom,
+    }: {
+      prefix: string;
+      afterEmote?: boolean;
+      selectFrom?: number;
+    }) {
       const input = document.createElement('div');
       input.dataset.aTarget = 'chat-input';
       input.dataset.slateEditor = 'true';
@@ -150,39 +178,48 @@ Object.assign(globalThis, {
         const preview = input.appendChild(document.createElement('span'));
         preview.dataset.aTarget = 'wysiwyg-chat-input-emote';
         preview.contentEditable = 'false';
+        preview.appendChild(document.createElement('img')).alt = emote.code;
+        addSlateText(preview, '');
         preview.appendChild(document.createElement('p')).textContent = emote.code;
       }
-      const text = input.appendChild(document.createElement('span'));
-      text.dataset.slateNode = 'text';
-      const leaf = text.appendChild(document.createElement('span'));
-      if (prefix) {
-        leaf.dataset.slateString = 'true';
-      } else {
-        leaf.dataset.slateZeroWidth = 'n';
-      }
-      const caret = leaf.appendChild(document.createTextNode(prefix || '\uFEFF'));
+      const caret = addSlateText(input, prefix);
+      input.addEventListener('blur', () => delete input.dataset.selected);
       input.addEventListener('beforeinput', (event) => {
         event.preventDefault();
+        input.dataset.selectedAtInsertion = input.dataset.selected ?? '';
         const ranges = event.getTargetRanges();
         const [range] = ranges;
-        const atCaret =
+        const current = input.querySelector(':scope > [data-slate-node="text"] > span')?.firstChild;
+        if (
           ranges.length === 1 &&
-          range.collapsed &&
-          range.startContainer === caret &&
-          range.startOffset === caret.length;
-        input.dataset.atCaret = String(atCaret);
-        input.dataset.insertion = event.data ?? '';
+          range.startContainer === current &&
+          range.endContainer === current
+        ) {
+          input.dataset.start = String(range.startOffset);
+          input.dataset.end = String(range.endOffset);
+          input.dataset.insertion = event.data ?? '';
+        }
       });
       editor.replaceWith(input);
       composer.mount(root);
       input.focus();
-      getSelection()?.collapse(caret, caret.length);
+      getSelection()?.setBaseAndExtent(caret, selectFrom ?? caret.length, caret, caret.length);
+    },
+    replaceSlateText(value: string) {
+      const input = root.querySelector<HTMLElement>('[data-slate-editor]')!;
+      input.replaceChildren();
+      addSlateText(input, value);
     },
     takeSlateInsertion() {
       const input = root.querySelector<HTMLElement>('[data-slate-editor]')!;
       input.replaceWith(editor);
       composer.mount(root);
-      return { text: input.dataset.insertion, atCaret: input.dataset.atCaret === 'true' };
+      return {
+        text: input.dataset.insertion,
+        selected: input.dataset.selectedAtInsertion,
+        start: Number(input.dataset.start),
+        end: Number(input.dataset.end),
+      };
     },
     replaceEditableSelection(slate: boolean, boundary?: 'br' | 'block' | 'inline') {
       const input = document.createElement('div');

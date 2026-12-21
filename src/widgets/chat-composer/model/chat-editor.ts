@@ -1,6 +1,13 @@
 const SLATE_TEXT = '[data-slate-string], [data-slate-zero-width]';
+const SLATE_EMOTE = '[data-a-target="wysiwyg-chat-input-emote"]';
 
-type Caret = Range | { start: number; end: number };
+interface SlateSelection {
+  readonly draft: string;
+  readonly start: number;
+  readonly end: number;
+}
+
+type Caret = { range: Range; slate?: SlateSelection } | { start: number; end: number };
 
 export class ChatEditor {
   private savedSelection?: Caret;
@@ -68,27 +75,104 @@ function contentCaret(editor: HTMLElement, selection: Selection): Range | undefi
   }
 }
 
+// A preview and its code have the same draft offsets. Only Slate's empty
+// leaves contribute zero characters, even when they contain a caret marker.
+function slateLayout(editor: HTMLElement) {
+  let draft = '';
+  const leaves = [];
+  for (const leaf of editor.querySelectorAll<HTMLElement>(`${SLATE_TEXT}, ${SLATE_EMOTE}`)) {
+    if (leaf.matches(SLATE_EMOTE)) {
+      draft += leaf.querySelector('img')?.alt ?? leaf.textContent;
+      continue;
+    }
+    const node = leaf.firstChild;
+    if (!leaf.isContentEditable || !(node instanceof Text)) {
+      continue;
+    }
+    const start = draft.length;
+    if (leaf.hasAttribute('data-slate-string')) {
+      draft += node.data;
+    }
+    leaves.push({ node, start, end: draft.length });
+  }
+  return { draft, leaves };
+}
+
+function readSlateSelection(editor: HTMLElement, range: Range): SlateSelection | undefined {
+  if (!editor.hasAttribute('data-slate-editor')) {
+    return;
+  }
+  const { draft, leaves } = slateLayout(editor);
+  const first = leaves.find(({ node }) => node === range.startContainer);
+  const last = leaves.find(({ node }) => node === range.endContainer);
+  if (first && last) {
+    return {
+      draft,
+      start: Math.min(first.start + range.startOffset, first.end),
+      end: Math.min(last.start + range.endOffset, last.end),
+    };
+  }
+}
+
+function resolveSlateRange(editor: HTMLElement, saved: SlateSelection): Range | undefined {
+  const { draft, leaves } = slateLayout(editor);
+  if (draft !== saved.draft) {
+    return;
+  }
+  function point(offset: number) {
+    const leaf = leaves.find(({ start, end }) => start <= offset && offset <= end);
+    if (leaf) {
+      const position = leaf.start === leaf.end ? leaf.node.length : offset - leaf.start;
+      return { node: leaf.node, offset: position };
+    }
+  }
+  const start = point(saved.start);
+  const end = point(saved.end);
+  if (start && end) {
+    const range = document.createRange();
+    range.setStart(start.node, start.offset);
+    range.setEnd(end.node, end.offset);
+    return range;
+  }
+}
+
 function readCaret(editor: HTMLElement): Caret | undefined {
   if (editor instanceof HTMLTextAreaElement) {
     return { start: editor.selectionStart, end: editor.selectionEnd };
   }
   const selection = getSelection();
-  if (selection) {
-    return contentCaret(editor, selection)?.cloneRange();
+  const range = selection && contentCaret(editor, selection);
+  if (range) {
+    return { range: range.cloneRange(), slate: readSlateSelection(editor, range) };
   }
 }
 
 function restoreCaret(editor: HTMLElement, caret: Caret): void {
   editor.focus({ preventScroll: true });
-  if (caret instanceof Range) {
-    if (!editor.contains(caret.commonAncestorContainer)) {
-      return;
+  if (!('range' in caret)) {
+    if (editor instanceof HTMLTextAreaElement) {
+      editor.setSelectionRange(caret.start, caret.end);
     }
-    const selection = getSelection();
-    selection?.removeAllRanges();
-    selection?.addRange(caret);
-  } else if (editor instanceof HTMLTextAreaElement) {
-    editor.setSelectionRange(caret.start, caret.end);
+    return;
+  }
+  const { range, slate } = caret;
+  const selection = getSelection();
+  if (!selection || !editor.contains(range.commonAncestorContainer)) {
+    return;
+  }
+  // Replacing a paragraph while the picker is open moves its live Range
+  // to the parent. Recover the old offsets only for the same draft.
+  const intact = range.startContainer instanceof Text && range.endContainer instanceof Text;
+  const restored = slate && !intact ? resolveSlateRange(editor, slate) : range;
+  selection.removeAllRanges();
+  if (!restored) {
+    return;
+  }
+  selection.addRange(restored);
+  if (slate) {
+    // The picker inserts synchronously, before Chrome delivers selectionchange.
+    // Let Slate pick up the restored range before it handles beforeinput.
+    document.dispatchEvent(new Event('selectionchange'));
   }
 }
 
@@ -178,7 +262,7 @@ function needsEmoteSeparator(editor: HTMLElement, range: Range, slate: boolean):
   prefix.collapse(true);
   const leaf = prefix.startContainer.parentElement;
   const text = leaf?.closest('[data-slate-node="text"]');
-  if (text?.previousElementSibling?.matches('[data-a-target="wysiwyg-chat-input-emote"]')) {
+  if (text?.previousElementSibling?.matches(SLATE_EMOTE)) {
     // Twitch renders block elements inside the emote. Only the text between it
     // and the caret counts, and Slate's zero-width caret marker is not a space.
     prefix.setStart(text, 0);

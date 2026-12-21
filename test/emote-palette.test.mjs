@@ -613,11 +613,34 @@ async function checkEmoteReplacement(input) {
     await clickRecentEmoteTarget(input, opener);
     await clickRecentEmoteTarget(input, tile);
     const insertion = await evaluate('recentEmotesFixture.takeSlateInsertion()');
+    const caret = draft.prefix.length || 1;
     assert.deepEqual(
       insertion,
-      { text: expected, atCaret: true },
+      { text: expected, selected: '', start: caret, end: caret },
       `Insert the selected emote at the Slate caret after ${JSON.stringify(draft)}`,
     );
+  }
+
+  const selected = { afterEmote: true, prefix: ' abc def', selectFrom: 5 };
+  for (const [draft, value, expected] of [
+    [
+      selected,
+      'FixtureWave abc def',
+      { text: 'ChannelAlias ', selected: 'def', start: 16, end: 19 },
+    ],
+    [selected, 'FixtureWave abc xyz', { text: ' ChannelAlias ', selected: '', start: 19, end: 19 }],
+    [
+      { afterEmote: true, prefix: '' },
+      'FixtureWave',
+      { text: ' ChannelAlias ', selected: '', start: 11, end: 11 },
+    ],
+  ]) {
+    await evaluate(`recentEmotesFixture.focusSlate(${JSON.stringify(draft)})`);
+    await clickRecentEmoteTarget(input, opener);
+    await evaluate(`recentEmotesFixture.replaceSlateText(${JSON.stringify(value)})`);
+    await clickRecentEmoteTarget(input, tile);
+    const insertion = await evaluate('recentEmotesFixture.takeSlateInsertion()');
+    assert.deepEqual(insertion, expected, 'Restore the selection only in the same draft');
   }
 
   await evaluate("recentEmotesFixture.reset('old draft', 4)");
