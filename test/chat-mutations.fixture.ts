@@ -59,6 +59,12 @@ async function exerciseReplyHighlights(root: HTMLElement): Promise<void> {
 
   await startChat();
   const background = (element: HTMLElement) => getComputedStyle(element).backgroundColor;
+  const reference = root.appendChild(document.createElement('span'));
+  function highlightColor(color: string, opacity: number): string {
+    reference.style.backgroundColor = `color-mix(in srgb, ${color} ${opacity}%, transparent)`;
+    return background(reference);
+  }
+
   const plain = background(mention);
   expect(background(row) === plain, 'Leave replies unhighlighted by default');
 
@@ -71,16 +77,15 @@ async function exerciseReplyHighlights(root: HTMLElement): Promise<void> {
   expect(background(row) === plain, 'Clear the highlight when Twitch changes the recipient');
   author.classList.add('reply-line--mentioned');
   expect(background(row) === highlighted, 'Highlight the row again when the viewer is marked');
+
   changeSetting('highlightColor', '#ff0000');
-  const red = background(row);
-  expect(red !== highlighted, 'Follow changes to the highlight color');
+  expect(background(row) === highlightColor('#ff0000', 25), 'Use red at the default opacity');
   changeSetting('highlightOpacity', 30);
-  const replyColor = background(row);
-  expect(replyColor !== red, 'Follow changes to the highlight opacity');
+  expect(background(row) === highlightColor('#ff0000', 30), 'Update the red highlight to 30%');
 
   changeSetting('highlightRules', '{#00ff00} !PrivetDog');
-  await waitFor(() => background(row) !== replyColor, 'Prefer the explicit rule color');
-  const ruleColor = background(row);
+  const ruleColor = highlightColor('#00ff00', 30);
+  await waitFor(() => background(row) === ruleColor, 'Prefer the green rule color at 30%');
   changeSetting('highlightRepliesToMe', false);
   expect(background(row) === ruleColor, 'Keep the rule color after disabling reply highlights');
   changeSetting('highlightRules', '');
