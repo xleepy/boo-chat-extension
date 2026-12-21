@@ -160,6 +160,14 @@ Object.assign(globalThis, {
       const caret = leaf.appendChild(document.createTextNode(space || '\uFEFF'));
       input.addEventListener('beforeinput', (event) => {
         event.preventDefault();
+        const ranges = event.getTargetRanges();
+        const [range] = ranges;
+        const atCaret =
+          ranges.length === 1 &&
+          range.collapsed &&
+          range.startContainer === caret &&
+          range.startOffset === caret.length;
+        input.dataset.atCaret = String(atCaret);
         input.dataset.insertion = event.data ?? '';
       });
       editor.replaceWith(input);
@@ -171,7 +179,7 @@ Object.assign(globalThis, {
       const input = root.querySelector<HTMLElement>('[data-slate-editor]')!;
       input.replaceWith(editor);
       composer.mount(root);
-      return input.dataset.insertion;
+      return { text: input.dataset.insertion, atCaret: input.dataset.atCaret === 'true' };
     },
     replaceEditableSelection(slate: boolean, boundary?: 'br' | 'block' | 'inline') {
       const input = document.createElement('div');

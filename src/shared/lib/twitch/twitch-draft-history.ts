@@ -13,9 +13,15 @@ interface SlateHistory {
   redos: HistoryBatch[];
 }
 
+interface TextSelection {
+  selection: unknown;
+  codes: ReadonlySet<string>;
+}
+
 export interface SlateHistoryEditor {
   history: SlateHistory;
   readonly selection: unknown;
+  select(selection: unknown): void;
   apply(operation: SlateOperation): void;
   undo(): void;
   redo(): void;
@@ -31,13 +37,34 @@ export interface DraftDisplay {
   showText(codes: string[], action: () => void): void;
 }
 
+export function recordDraftPaste(editor: SlateHistoryEditor, insert: () => void): void {
+  const previous = editor.history.undos.at(-1)?.operations.at(-1);
+  insert();
+  const batch = editor.history.undos.at(-1);
+  if (!batch || batch.operations.at(-1) === previous) {
+    return;
+  }
+  if (!batch.selectionBefore || !editor.selection) {
+    return;
+  }
+
+  // Slate skips selection changes in history. Replay the paste with no caret so
+  // undo doesn't search for a new position at every inline removal. Twitch's
+  // Slate cannot restore selectionBefore from null, so record both endpoints.
+  const before = { type: 'set_selection', properties: batch.selectionBefore, newProperties: null };
+  const after = { type: 'set_selection', properties: null, newProperties: editor.selection };
+  batch.operations.unshift(before);
+  batch.operations.push(after);
+}
+
 export function connectDraftHistory(
   editor: SlateHistoryEditor,
   signal: AbortSignal,
   syncPreviews: (display: DraftDisplay) => void,
 ) {
   const { apply, undo, redo } = editor;
-  let displayChange: { history: SlateHistory; selection: unknown; codes: string[] } | undefined;
+  const textSelections = new WeakMap<HistoryBatch, TextSelection>();
+  let displayChange: (TextSelection & { history: SlateHistory }) | undefined;
   let updatingDisplay = false;
 
   function withHistory(history: SlateHistory, action: () => void): void {
@@ -68,21 +95,28 @@ export function connectDraftHistory(
   }
 
   function applyEdit(operation: SlateOperation): void {
-    const history = displayChange?.history;
-    if (!history || updatingDisplay || operation.type === 'set_selection') {
+    if (!displayChange || updatingDisplay || operation.type === 'set_selection') {
       apply.call(editor, operation);
       return;
     }
+    const { history, codes, selection } = displayChange;
+    const textSelection = editor.selection;
     displayChange = undefined;
     const selectionBefore = history.undos[0].selectionBefore;
     // Undoing this edit must also restore the node paths expected by earlier edits.
     try {
       withHistory(history, () => apply.call(editor, operation));
     } finally {
-      editor.writeHistory('undos', {
+      const batch = {
         selectionBefore,
         operations: history.undos.flatMap((batch) => batch.operations),
-      });
+      };
+      // The user may have moved the caret after previews became text. Its path
+      // belongs to that text layout, while selectionBefore still refers to images.
+      if (textSelection && textSelection !== selection) {
+        textSelections.set(batch, { selection: textSelection, codes });
+      }
+      editor.writeHistory('undos', batch);
       if (editor.history.undos.length > HISTORY_LIMIT) {
         editor.history.undos.shift();
       }
@@ -101,7 +135,7 @@ export function connectDraftHistory(
       if (!displayChange || displayChange.selection !== editor.selection) {
         return;
       }
-      if (displayChange.codes.some(available)) {
+      if (displayChange.codes.values().some(available)) {
         undoDisplayChange();
       }
     },
@@ -121,17 +155,33 @@ export function connectDraftHistory(
       if (canRestore) {
         selection = editor.selection;
       }
-      displayChange = { history, selection, codes: [...(displayChange?.codes ?? []), ...codes] };
+      displayChange = {
+        history,
+        selection,
+        codes: new Set([...(displayChange?.codes ?? []), ...codes]),
+      };
     },
   };
 
   function replay(stack: keyof SlateHistory, action: () => void): void {
-    if (!editor.history[stack].length) {
+    const batch = editor.history[stack].at(-1);
+    if (!batch) {
       return;
     }
     undoDisplayChange();
     action.call(editor);
     syncPreviews(display);
+    if (stack !== 'undos' || !displayChange) {
+      return;
+    }
+
+    // The catalog can change again before undo. Reuse text paths only when
+    // exactly the same codes are displayed as text, regardless of refresh order.
+    const saved = textSelections.get(batch);
+    const { codes } = displayChange;
+    if (saved && saved.codes.size === codes.size && saved.codes.isSubsetOf(codes)) {
+      editor.select(saved.selection);
+    }
   }
 
   const undoEdit = () => replay('undos', undo);

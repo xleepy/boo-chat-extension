@@ -601,8 +601,9 @@ async function checkEmoteReplacement(input) {
     await evaluate(`recentEmotesFixture.focusAfterEmote('${space}')`);
     await clickRecentEmoteTarget(input, opener);
     await clickRecentEmoteTarget(input, tile);
-    const insertion = await evaluate('recentEmotesFixture.takeSlateInsertion()');
-    assert.equal(space + insertion, ' ChannelAlias ', 'Keep one space after a pasted preview');
+    const { text, atCaret } = await evaluate('recentEmotesFixture.takeSlateInsertion()');
+    assert.equal(atCaret, true, 'Insert at the caret without replacing the existing separator');
+    assert.equal(space + text, ' ChannelAlias ', 'Keep one space after a pasted preview');
   }
 
   await evaluate("recentEmotesFixture.reset('old draft', 4)");
