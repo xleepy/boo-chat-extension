@@ -171,18 +171,24 @@ function emoteText(code: string, needsSeparator: boolean): string {
   return (needsSeparator ? ' ' : '') + code + ' ';
 }
 
-function needsEmoteSeparator(editor: HTMLElement, range: Range): boolean {
+function needsEmoteSeparator(editor: HTMLElement, range: Range, slate: boolean): boolean {
+  // Twitch recognizes only a space or LF before a draft emote.
+  const needsSpace = slate ? /[^ \n]$/u : /\S$/u;
   const prefix = range.cloneRange();
   prefix.collapse(true);
-  const text = prefix.startContainer.parentElement?.closest('[data-slate-node="text"]');
+  const leaf = prefix.startContainer.parentElement;
+  const text = leaf?.closest('[data-slate-node="text"]');
   if (text?.previousElementSibling?.matches('[data-a-target="wysiwyg-chat-input-emote"]')) {
     // Twitch renders block elements inside the emote. Only the text between it
     // and the caret counts, and Slate's zero-width caret marker is not a space.
     prefix.setStart(text, 0);
     const between = prefix.toString();
-    return !between || between === '\uFEFF' || /\S$/u.test(between);
+    return !between || between === '\uFEFF' || needsSpace.test(between);
   }
 
+  if (slate && leaf?.hasAttribute('data-slate-zero-width')) {
+    prefix.setEnd(leaf, 0);
+  }
   prefix.setStart(editor, 0);
   // Range.toString() joins text across line breaks and paragraph boundaries.
   for (const boundary of editor.querySelectorAll('br, div, p')) {
@@ -195,7 +201,7 @@ function needsEmoteSeparator(editor: HTMLElement, range: Range): boolean {
       prefix.setStartAfter(boundary);
     }
   }
-  return /\S$/u.test(prefix.toString());
+  return needsSpace.test(prefix.toString());
 }
 
 function insertIntoTextarea(
@@ -246,7 +252,7 @@ function insertIntoContentEditable(
     }
   }
   const range = selection.getRangeAt(0);
-  const text = emoteText(code, needsEmoteSeparator(editor, range));
+  const text = emoteText(code, needsEmoteSeparator(editor, range, slate));
   if (slate) {
     return insertSlateText(editor, text, range);
   }

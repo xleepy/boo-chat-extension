@@ -140,24 +140,27 @@ Object.assign(globalThis, {
       editor.setSelectionRange(start, text.length);
       composer.refresh();
     },
-    focusAfterEmote(space: '' | ' ') {
+    focusSlate({ prefix, afterEmote }: { prefix: string; afterEmote?: boolean }) {
       const input = document.createElement('div');
       input.dataset.aTarget = 'chat-input';
       input.dataset.slateEditor = 'true';
       input.contentEditable = 'true';
-      const preview = input.appendChild(document.createElement('span'));
-      preview.dataset.aTarget = 'wysiwyg-chat-input-emote';
-      preview.contentEditable = 'false';
-      preview.appendChild(document.createElement('p')).textContent = emote.code;
+      input.style.whiteSpace = 'pre-wrap';
+      if (afterEmote) {
+        const preview = input.appendChild(document.createElement('span'));
+        preview.dataset.aTarget = 'wysiwyg-chat-input-emote';
+        preview.contentEditable = 'false';
+        preview.appendChild(document.createElement('p')).textContent = emote.code;
+      }
       const text = input.appendChild(document.createElement('span'));
       text.dataset.slateNode = 'text';
       const leaf = text.appendChild(document.createElement('span'));
-      if (space) {
+      if (prefix) {
         leaf.dataset.slateString = 'true';
       } else {
         leaf.dataset.slateZeroWidth = 'n';
       }
-      const caret = leaf.appendChild(document.createTextNode(space || '\uFEFF'));
+      const caret = leaf.appendChild(document.createTextNode(prefix || '\uFEFF'));
       input.addEventListener('beforeinput', (event) => {
         event.preventDefault();
         const ranges = event.getTargetRanges();

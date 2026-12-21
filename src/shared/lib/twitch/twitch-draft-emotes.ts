@@ -1,8 +1,11 @@
+import type { Operation, Path as SlatePath, Range as SlateRange, Text as SlateText } from 'slate';
 import { isRecord } from '../validation';
 import { requestPageData } from './page-events';
 import { EDITOR } from './twitch-dom';
-import { connectDraftHistory, recordDraftPaste } from './twitch-draft-history';
-import type { DraftDisplay, SlateHistoryEditor, SlateOperation } from './twitch-draft-history';
+import { connectDraftHistory } from './twitch-draft-history';
+import type { DraftDisplay, DraftHistory, SlateHistoryEditor } from './twitch-draft-history';
+import { isDraftWord, moveDraftSelection, showDraftText } from './twitch-draft-layout';
+import type { DraftWord } from './twitch-draft-layout';
 import { reactProps } from './twitch-react';
 
 const SLATE_INPUT = EDITOR + '[data-slate-editor="true"]';
@@ -73,27 +76,7 @@ export function refreshTwitchDraftEmotes(input: HTMLElement, settings: DraftSett
   input.dispatchEvent(new CustomEvent(REFRESH, { detail: settings }));
 }
 
-type SlatePath = number[];
 type SlateEntry = [unknown, SlatePath];
-
-interface SlatePoint {
-  path: SlatePath;
-  offset: number;
-}
-
-interface SlateRange {
-  anchor: SlatePoint;
-  focus: SlatePoint;
-}
-
-interface SlateText {
-  text: string;
-}
-
-interface DraftWord {
-  readonly tclDraftText: SlateText;
-  readonly tclDraftEnd?: true;
-}
 
 function draftEmoteData(code: string, image: string) {
   return {
@@ -117,9 +100,7 @@ function twitchDraftEmote(word: DraftWord, image: string) {
 type TwitchDraftEmote = ReturnType<typeof twitchDraftEmote>;
 
 interface SlateEditor extends SlateHistoryEditor {
-  children: unknown[];
-  selection: SlateRange | null;
-  operations: SlateOperation[];
+  operations: Operation[];
   insertText(text: string): void;
   insertFragment(fragment: unknown[], options?: unknown): void;
   leaf(path: SlatePath): [SlateText, SlatePath];
@@ -131,10 +112,7 @@ interface SlateEditor extends SlateHistoryEditor {
   ): void;
   removeNodes(options: { at: SlatePath }): void;
   setNodes(props: Pick<TwitchDraftEmote, 'emoteData'>, options: { at: SlatePath }): void;
-  nodes(options: {
-    at: SlatePath;
-    match: (node: unknown) => boolean;
-  }): IterableIterator<SlateEntry>;
+  nodes(options: { at: SlatePath; match: (node: unknown) => boolean }): Iterable<SlateEntry>;
   normalizeNode(entry: SlateEntry, options?: unknown): void;
 }
 
@@ -206,17 +184,6 @@ function readImage(value: unknown): string | undefined {
   }
 }
 
-function isDraftWord(node: unknown): node is DraftWord {
-  if (!isRecord(node) || node.type !== 'emote' || typeof node.emoteName !== 'string') {
-    return false;
-  }
-  const { tclDraftText, tclDraftEnd, emoteName } = node;
-  if (tclDraftEnd !== undefined && tclDraftEnd !== true) {
-    return false;
-  }
-  return isRecord(tclDraftText) && tclDraftText.text === emoteName;
-}
-
 function restoreDraftText(editor: SlateEditor, path: SlatePath, text: SlateText): void {
   const next = [...path];
   next[next.length - 1]++;
@@ -257,6 +224,26 @@ function resolveDraftImage(
   }
 }
 
+function restoreDraftParagraphs(editor: SlateEditor, missing: ReadonlySet<DraftWord>): void {
+  const { children, selection } = editor;
+  for (const [index, paragraph] of children.entries()) {
+    if (!('children' in paragraph)) {
+      continue;
+    }
+    if (!paragraph.children.some((node) => isDraftWord(node) && missing.has(node))) {
+      continue;
+    }
+    // Keep a single reversible replacement per affected paragraph, even for
+    // a draft containing hundreds of previews.
+    const node = { ...paragraph, children: showDraftText(paragraph.children, missing) };
+    editor.apply({ type: 'remove_node', path: [index], node: paragraph });
+    editor.apply({ type: 'insert_node', path: [index], node });
+  }
+  if (selection) {
+    editor.select(moveDraftSelection(selection, children, editor.children));
+  }
+}
+
 function syncDraftPreviews(
   editor: SlateEditor,
   display: DraftDisplay,
@@ -267,7 +254,7 @@ function syncDraftPreviews(
     display.restorePreviews((code) => Boolean(findImage(code)));
   }
   const images: { path: SlatePath; emoteData: TwitchDraftEmote['emoteData'] }[] = [];
-  const missing: { path: SlatePath; text: SlateText }[] = [];
+  const missing = new Set<DraftWord>();
   const previews = editor.nodes({
     at: [],
     match: (node) => isRecord(node) && node.type === 'emote',
@@ -280,7 +267,7 @@ function syncDraftPreviews(
     const previous = currentImage(node);
     const image = resolveDraftImage(text.text, previous, settings, findImage);
     if (!image) {
-      missing.push({ path, text });
+      missing.add(node);
     } else if (image !== previous) {
       images.push({ path, emoteData: draftEmoteData(text.text, image) });
     }
@@ -292,13 +279,9 @@ function syncDraftPreviews(
       }
     });
   }
-  if (missing.length) {
-    const codes = missing.map(({ text }) => text.text);
-    display.showText(codes, () => {
-      for (const { path, text } of missing.reverse()) {
-        restoreDraftText(editor, path, text);
-      }
-    });
+  if (missing.size) {
+    const codes = Array.from(missing, (word) => word.tclDraftText.text);
+    display.showText(codes, () => restoreDraftParagraphs(editor, missing));
   }
 }
 
@@ -450,8 +433,15 @@ function previewCompletedWord(editor: SlateEditor, findImage: EmoteImageLookup):
 function connectDraftInsertions(
   editor: SlateEditor,
   signal: AbortSignal,
-  canPreview: () => boolean,
-  findImage: EmoteImageLookup,
+  {
+    canPreview,
+    findImage,
+    recordPaste,
+  }: {
+    canPreview: () => boolean;
+    findImage: EmoteImageLookup;
+    recordPaste: DraftHistory['recordPaste'];
+  },
 ): void {
   const { insertText, insertFragment } = editor;
   const insertAndPreview = (text: string) => {
@@ -466,19 +456,14 @@ function connectDraftInsertions(
   // Twitch has already applied its length limit and parsed native emotes.
   // Pass the fragment to Slate once so the whole paste remains one undoable edit.
   const pasteAndPreview = (fragment: unknown[], options?: unknown) => {
-    if (!canPreview()) {
+    if (signal.aborted) {
       insertFragment.call(editor, fragment, options);
       return;
     }
-    const nodes = fragment.flatMap((node) => previewPastedText(editor, node, findImage));
-    const insert = () => insertFragment.call(editor, nodes, options);
-    const hasPreview =
-      nodes.some(isDraftWord) || !editor.nodes({ at: [], match: isDraftWord }).next().done;
-    if (hasPreview) {
-      recordDraftPaste(editor, insert);
-    } else {
-      insert();
-    }
+    const nodes = canPreview()
+      ? fragment.flatMap((node) => previewPastedText(editor, node, findImage))
+      : fragment;
+    recordPaste(nodes, () => insertFragment.call(editor, nodes, options));
   };
 
   editor.insertText = insertAndPreview;
@@ -523,7 +508,7 @@ export function installTwitchDraftEmotes(): void {
     // Restore the editor methods on detach unless Twitch has since replaced them.
     keepDraftWordBoundaries(editor, signal);
     let settings: DraftSettings = { enabled: true, loadingProviders: [] };
-    const refresh = connectDraftHistory(editor, signal, (display) =>
+    const { refresh, recordPaste } = connectDraftHistory(editor, signal, (display) =>
       syncDraftPreviews(editor, display, settings, findImage),
     );
     let composing = false;
@@ -538,7 +523,7 @@ export function installTwitchDraftEmotes(): void {
     );
 
     const canPreview = () => settings.enabled && !signal.aborted && !composing;
-    connectDraftInsertions(editor, signal, canPreview, findImage);
+    connectDraftInsertions(editor, signal, { canPreview, findImage, recordPaste });
 
     input.addEventListener(
       PREVIEW,
