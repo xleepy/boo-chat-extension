@@ -296,6 +296,9 @@
   "settingsHighlightRules": {
     "message": "Вылучаць паведамленні"
   },
+  "settingsHighlightRepliesToMe": {
+    "message": "Вылучаць адказы на мае паведамленні"
+  },
   "settingsHighlightColor": {
     "message": "Колер вылучэння"
   },

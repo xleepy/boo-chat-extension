@@ -137,16 +137,26 @@ async function exerciseLocale(): Promise<void> {
     );
     const ffz = (pane: HTMLElement) =>
       pane.querySelector<HTMLInputElement>('#emotes input[name="ffz"]');
+    const replyHighlight = (pane: HTMLElement) =>
+      pane.querySelector<HTMLInputElement>('#filters input[name="highlightRepliesToMe"]');
     await waitFor(
       () => ffz(options)?.checked && ffz(dialog)?.checked,
       'Enable FrankerFaceZ by default in both settings panels for existing profiles',
     );
+    expect(
+      replyHighlight(options)?.checked === false && replyHighlight(dialog)?.checked === false,
+      'Keep reply highlights off by default in both settings panels',
+    );
     for (const listener of listeners) {
-      listener({ ffz: { newValue: false } });
+      listener({ ffz: { newValue: false }, highlightRepliesToMe: { newValue: true } });
     }
     await waitFor(
       () => ffz(options)?.checked === false && ffz(dialog)?.checked === false,
       'Sync a disabled FrankerFaceZ setting across both panels',
+    );
+    await waitFor(
+      () => replyHighlight(options)?.checked && replyHighlight(dialog)?.checked,
+      'Sync reply highlighting across both settings panels',
     );
 
     for (const listener of listeners) {
@@ -176,6 +186,11 @@ async function exerciseLocale(): Promise<void> {
         dialog.querySelector('#tab-emotes')?.textContent === catalog.emoteMenu.message &&
           ffz(dialog)?.labels?.[0]?.textContent === catalog.settingsFrankerFaceZ.message,
         'Translate the Emotes tab and FrankerFaceZ setting in ' + language,
+      );
+      expect(
+        replyHighlight(dialog)?.labels?.[0]?.textContent ===
+          catalog.settingsHighlightRepliesToMe.message,
+        'Translate the reply highlight checkbox in ' + language,
       );
       const mode = dialog.querySelector<HTMLSelectElement>('.tcl-preview-sites select');
       expect(

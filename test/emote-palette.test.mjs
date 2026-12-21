@@ -859,6 +859,12 @@ testInBrowser(
   { pathname: '/editor-switch' },
 );
 testInBrowser(
+  'only replies to the viewer use the optional reply highlight and respect explicit rule colors',
+  'chat-mutations.fixture.ts',
+  (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
+  { pathname: '/reply-highlights' },
+);
+testInBrowser(
   'chat updates preserve preview focus, refresh pinned rows and discover bonus controls',
   'chat-mutations.fixture.ts',
   (launch) => withChromeInput(launch, checkRenderedFixtureOutput),

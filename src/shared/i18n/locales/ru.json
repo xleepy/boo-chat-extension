@@ -299,6 +299,9 @@
   "settingsHighlightRules": {
     "message": "Подсвечивать сообщения"
   },
+  "settingsHighlightRepliesToMe": {
+    "message": "Подсвечивать ответы на мои сообщения"
+  },
   "settingsHighlightColor": {
     "message": "Цвет подсветки"
   },

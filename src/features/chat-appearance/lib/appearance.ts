@@ -9,6 +9,7 @@ export function applyAppearance(settings: Settings): void {
     'tcl-chat-left': settings.chatSide === 'left',
     'tcl-chat-reversed': settings.reverseChat,
     'tcl-chat-striped': settings.stripeChat,
+    'tcl-highlight-replies-to-me': settings.highlightRepliesToMe,
     'tcl-no-name-colors': !settings.showNameColors,
     'tcl-no-badges': !settings.showBadges,
     'tcl-no-replies': !settings.showReplies,

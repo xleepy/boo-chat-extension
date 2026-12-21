@@ -236,6 +236,14 @@
   :is(.chat-line__message) {
   background: var(--tcl-stripe, color-mix(in srgb, currentColor 7%, transparent));
 }
+/* Twitch marks the viewer's name in the reply header, outside the message body. */
+.tcl-highlight-replies-to-me :is(
+  [data-a-target="chat-line-message"],
+  .chat-line__message,
+  .video-chat__message,
+  .vod-message,
+  .thread-message__message
+):has(.reply-line--mentioned),
 .tcl-row-highlighted {
   background: color-mix(in srgb, var(--tcl-line-highlight, var(--tcl-highlight)) var(--tcl-highlight-opacity), transparent) !important;
 }
