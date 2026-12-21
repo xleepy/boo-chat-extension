@@ -44,7 +44,7 @@ function draftEditor(text: string, offset = text.length) {
     value: { memoizedProps: { editor } },
   });
   document.body.append(input);
-  const { insertText, normalizeNode, apply, undo, redo } = editor;
+  const { insertText, insertFragment, normalizeNode, apply, undo, redo } = editor;
   return {
     editor,
     input,
@@ -52,6 +52,7 @@ function draftEditor(text: string, offset = text.length) {
       Array.from(editor.nodes({ at: [], match: (node) => 'children' in node && isEmote(node) })),
     checkDetached() {
       check(editor.insertText === insertText, 'detach must restore the original insertion method');
+      check(editor.insertFragment === insertFragment, 'detach must restore fragment insertion');
       check(editor.normalizeNode === normalizeNode, 'detach must restore normalization');
       check(
         editor.apply === apply && editor.undo === undo && editor.redo === redo,
@@ -252,10 +253,83 @@ async function testPartialRefresh(): Promise<void> {
   check(editor.string([]) === 'peepoHappy Wave ok', 'redo typing after two catalog changes');
 }
 
+async function testPastedEmotes(): Promise<void> {
+  const { editor, emotes, setCatalog, setPreview } = draft('');
+  setCatalog({ catDespair: image });
+  const line = 'Никогда не кончится catDespair';
+  const text = [line, line, line].join('\n');
+  // Twitch passes the entire clipboard text, including line breaks, as an inline fragment.
+  const fragment = [{ type: 'text', text }];
+  editor.insertFragment(fragment);
+  check(emotes().length === 3, 'preview every pasted code, including the last without a space');
+  check(editor.string([]) === text.replaceAll('catDespair', ''), 'keep pasted line breaks');
+  const caret = editor.selection?.focus;
+  check(!!caret && editor.isEnd(caret, []), 'place the caret after the final preview');
+  await Promise.resolve();
+  editor.undo();
+  check(!emotes().length && editor.string([]) === '', 'undo the entire paste in one step');
+  editor.redo();
+  check(emotes().length === 3, 'redo the paste with its previews');
+  setPreview(false);
+  check(editor.string([]) === text, 'restore the exact clipboard text without adding a space');
+
+  const suffix = draft('');
+  const code = { type: 'text', text: 'peepoHappy' };
+  suffix.editor.insertFragment([code]);
+  check(suffix.emotes().length === 1, 'preview a single pasted code');
+  suffix.editor.insertText('ness');
+  check(suffix.editor.string([]) === 'peepoHappyness', 'typing a suffix restores the pasted word');
+
+  const middle = draft('hello', 0);
+  middle.editor.insertFragment([code]);
+  check(middle.editor.string([]) === 'peepoHappyhello', 'respect text after the paste');
+  middle.editor.insertText('!');
+  check(middle.editor.string([]) === 'peepoHappy!hello', 'keep the caret at the paste boundary');
+
+  const prefix = draft('hello');
+  prefix.editor.insertFragment([code]);
+  check(prefix.editor.string([]) === 'hellopeepoHappy', 'respect text before the paste');
+
+  const adjacent = draft('');
+  adjacent.editor.insertFragment([code]);
+  adjacent.editor.insertFragment([code]);
+  check(
+    adjacent.editor.string([]) === code.text.repeat(2),
+    'pastes without a separator join into one word',
+  );
+
+  const selection = draft('a word here');
+  selection.editor.select({
+    anchor: { path: [0, 0], offset: 2 },
+    focus: { path: [0, 0], offset: 6 },
+  });
+  selection.editor.insertFragment([code]);
+  check(selection.emotes().length === 1, 'preview a pasted code between existing spaces');
+  selection.editor.insertText('!');
+  check(
+    selection.editor.string([]) === 'a peepoHappy! here',
+    'keep the caret before existing spaces',
+  );
+
+  const mixed = draft('');
+  const native = { type: 'emote', emoteName: 'Kappa', children: [{ text: '' }] };
+  const words = { type: 'text', text: ' peepoHappy  notpeepoHappy peepoHappy! ' };
+  mixed.editor.insertFragment([native, words]);
+  const previews = mixed.emotes();
+  check(previews.length === 2 && previews[0][0] === native, 'preserve Twitch emotes in a paste');
+  check(mixed.editor.string([]) === '   notpeepoHappy peepoHappy! ', 'match whole words only');
+
+  const disabled = draft('');
+  disabled.setPreview(false);
+  disabled.editor.insertFragment([code]);
+  check(disabled.editor.string([]) === code.text, 'leave pasted codes editable with previews off');
+}
+
 async function testDraftEmotes() {
   installTwitchDraftEmotes();
   await testCatalogRefresh();
   await testPartialRefresh();
+  await testPastedEmotes();
   const typed = draft('hi peepoHappy');
   check(!typed.emotes().length, 'typing the code alone must leave it editable as text');
   typed.editor.insertText(' ');
