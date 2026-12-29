@@ -25,10 +25,6 @@ export interface PickerGroup {
   emotes: readonly PickerEmote[];
 }
 
-export interface PickerPage extends PickerGroup {
-  nextOffset?: number;
-}
-
 export type TwitchCatalog =
   | { status: 'loading' }
   | { status: 'ready'; groups: readonly PickerGroup[] }

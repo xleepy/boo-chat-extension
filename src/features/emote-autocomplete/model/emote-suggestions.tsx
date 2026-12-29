@@ -61,6 +61,7 @@ export class EmoteSuggestions {
   private readonly store = createStore<SuggestionState>()(() => ({}));
   private readonly scope: HTMLElement;
   private readonly suppression: NativeCompletionSuppression;
+  private lastToken?: string;
   private dismissedToken?: string;
   private keyboardSelectedCode?: string;
   private previousAria?: { readonly controls: string | null; readonly active: string | null };
@@ -121,7 +122,15 @@ export class EmoteSuggestions {
     document.addEventListener(
       'selectionchange',
       () => {
-        if (editor === document.activeElement) {
+        if (
+          this.frame ||
+          editor !== document.activeElement ||
+          !this.options.settings().autocomplete
+        ) {
+          return;
+        }
+        // Chrome also reports the caret movement after input has refreshed the same token.
+        if (this.query?.token !== this.lastToken) {
           this.scheduleRefresh();
         }
       },
@@ -221,6 +230,10 @@ export class EmoteSuggestions {
   }
 
   refresh(): void {
+    if (this.frame) {
+      cancelAnimationFrame(this.frame);
+      this.frame = 0;
+    }
     const { editor } = this.options;
     const settings = this.options.settings();
     const enabled = this.dock.isConnected && settings.autocomplete;
@@ -231,6 +244,7 @@ export class EmoteSuggestions {
     }
 
     const query = this.query;
+    this.lastToken = query?.token;
     const emoteQuery = query?.kind === 'emote';
     this.suppression.refresh(emoteQuery);
     const dismissed = query?.token === this.dismissedToken;
