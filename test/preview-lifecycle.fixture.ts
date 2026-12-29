@@ -1,4 +1,4 @@
-import { runPreviewTask } from '@/entities/preview-image';
+import { queuePreviewTask, runPreviewTask } from '@/entities/preview-image';
 import { readPreview } from '@/features/link-previews/model/preview-loader';
 import { allowedPreviewTask } from '@/features/link-previews/model/preview-policy';
 import { expect, rejectionOf, runFixture } from './browser-fixture';
@@ -61,6 +61,7 @@ async function checkCancellation(): Promise<void> {
   const decoding = Promise.withResolvers<HTMLImageElement>();
   const finish = Promise.withResolvers<void>();
   const controller = new AbortController();
+  const retry = new AbortController();
   try {
     window.fetch = async () => gifResponse();
     HTMLImageElement.prototype.decode = function () {
@@ -73,14 +74,20 @@ async function checkCancellation(): Promise<void> {
     };
 
     const url = new URL('https://images.example.test/picture.png');
-    const pending = readPreview('image', url, controller.signal);
+    const pending = rejectionOf(readPreview('image', url, controller.signal));
     const decoder = await decoding.promise;
     const source = decoder.src;
     controller.abort();
     expect(!decoder.hasAttribute('src'), 'Cancel the decoder immediately');
     expect(revoked.length === 1 && revoked[0] === source, 'Release the in-flight image URL');
+    HTMLImageElement.prototype.decode = originalDecode;
+    const fresh = await readPreview('image', url, retry.signal);
+    expect(
+      fresh?.kind === 'ready' && fresh.objectUrl !== source,
+      'Retry before the old decode finishes',
+    );
     finish.resolve();
-    const failure = await rejectionOf(pending);
+    const failure = await pending;
     expect(
       failure?.reason === controller.signal.reason,
       'Discard a late decode after cancellation',
@@ -88,6 +95,7 @@ async function checkCancellation(): Promise<void> {
     expect(revoked.length === 1, 'Release the image URL once');
   } finally {
     controller.abort();
+    retry.abort();
     finish.resolve();
     HTMLImageElement.prototype.decode = originalDecode;
     URL.revokeObjectURL = originalRevoke;
@@ -190,6 +198,26 @@ async function checkSharedImage(): Promise<void> {
   }
 }
 
+async function checkTaskPriority(): Promise<void> {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const gate = Promise.withResolvers<void>();
+  const blockers = Array.from({ length: 3 }, () => runPreviewTask(signal, () => gate.promise));
+  const started: string[] = [];
+  try {
+    const first = queuePreviewTask(signal, async () => started.push('first'));
+    const second = queuePreviewTask(signal, async () => started.push('second'));
+    second.prioritize();
+    gate.resolve();
+    await Promise.all([first.result, second.result]);
+    expect(started.join() === 'second,first', 'Prioritize just one of two tasks sharing a signal');
+  } finally {
+    gate.resolve();
+    controller.abort();
+    await Promise.all(blockers);
+  }
+}
+
 async function checkSharedPriority(): Promise<void> {
   const originalFetch = window.fetch;
   const controller = new AbortController();
@@ -228,6 +256,7 @@ async function exercisePreview(): Promise<void> {
   await checkCancellation();
   await checkPixelBudget();
   await checkSharedImage();
+  await checkTaskPriority();
   await checkSharedPriority();
 }
 

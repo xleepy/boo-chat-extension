@@ -3,9 +3,10 @@ import {
   fetchPreviewImage,
   hasPreviewHeaders,
   maxPreviewPixels,
-  prioritizePreviewTask,
+  queuePreviewTask,
   runPreviewTask,
 } from '@/entities/preview-image';
+import type { QueuedPreviewTask } from '@/entities/preview-image';
 import type { ImagePreviewRequest, PreviewRequest } from './preview-policy';
 
 const timeoutMs = 8_000;
@@ -15,14 +16,19 @@ export interface PreviewSize {
   height: number;
 }
 
-export type PreviewResult =
-  | { kind: 'consent' }
-  | { kind: 'ready'; request: ImagePreviewRequest; objectUrl: string; size: PreviewSize };
+export interface ReadyPreview {
+  kind: 'ready';
+  request: ImagePreviewRequest;
+  objectUrl: string;
+  size: PreviewSize;
+}
+
+type PreviewResult = { kind: 'consent' } | ReadyPreview;
 
 interface SharedImage {
-  readonly controller: AbortController;
-  readonly result: Promise<PreviewResult | undefined>;
+  readonly task: QueuedPreviewTask<ReadyPreview | undefined>;
   readers: number;
+  dispose(): void;
 }
 
 // One queue slot and one Blob URL per transport and URL while any reader needs the image.
@@ -68,21 +74,18 @@ async function decodeSize(
   }
 }
 
-async function loadPreview(
-  request: PreviewRequest,
-  url: URL,
-  lifetime: AbortSignal,
-): Promise<PreviewResult | undefined> {
-  // Start the deadline only after a queue slot opens. It must not expire a displayed URL.
+// The deadline starts when a slot opens and must not expire an already displayed image.
+function downloadSignal(lifetime: AbortSignal): AbortSignal {
   lifetime.throwIfAborted();
-  const signal = AbortSignal.any([lifetime, AbortSignal.timeout(timeoutMs)]);
-  if (request === 'headers') {
-    const offersPreview = await hasPreviewHeaders(url, signal);
-    if (offersPreview) {
-      return { kind: 'consent' };
-    }
-    return;
-  }
+  return AbortSignal.any([lifetime, AbortSignal.timeout(timeoutMs)]);
+}
+
+async function loadImage(
+  request: ImagePreviewRequest,
+  url: URL,
+  imageSignal: AbortSignal,
+): Promise<ReadyPreview | undefined> {
+  const signal = downloadSignal(imageSignal);
   let blob: Blob;
   if (request === 'background-image') {
     blob = await fetchBackgroundPreview(url, signal);
@@ -91,7 +94,7 @@ async function loadPreview(
   }
   signal.throwIfAborted();
   const objectUrl = URL.createObjectURL(blob);
-  lifetime.addEventListener('abort', () => URL.revokeObjectURL(objectUrl), { once: true });
+  imageSignal.addEventListener('abort', () => URL.revokeObjectURL(objectUrl), { once: true });
   const size = await decodeSize(objectUrl, signal);
   signal.throwIfAborted();
   if (size) {
@@ -99,56 +102,73 @@ async function loadPreview(
   }
 }
 
-// Each link checks its own permissions before calling. Aborting a link releases only its share.
+function getSharedImage(request: ImagePreviewRequest, url: URL): SharedImage {
+  const key = request + ':' + url.href;
+  return images.getOrInsertComputed(key, () => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    return {
+      task: queuePreviewTask(signal, () => loadImage(request, url, signal)),
+      readers: 0,
+      dispose() {
+        images.delete(key);
+        controller.abort();
+      },
+    };
+  });
+}
+
+async function subscribeToImage(
+  image: SharedImage,
+  readerSignal: AbortSignal,
+): Promise<ReadyPreview | undefined> {
+  image.readers++;
+  const reader = Promise.withResolvers<ReadyPreview | undefined>();
+
+  function release(): void {
+    image.readers--;
+    if (image.readers === 0) {
+      image.dispose();
+    }
+  }
+
+  // Release synchronously on abort, even if the decoder has not settled yet.
+  const cancel = () => reader.reject(readerSignal.reason);
+  readerSignal.addEventListener('abort', release, { once: true });
+  readerSignal.addEventListener('abort', cancel, { once: true });
+  void image.task.result.then(reader.resolve, reader.reject);
+  let result: ReadyPreview | undefined;
+  try {
+    result = await reader.promise;
+    readerSignal.throwIfAborted();
+    return result;
+  } finally {
+    readerSignal.removeEventListener('abort', cancel);
+    // A displayed image stays subscribed until the link is removed.
+    if (!result && !readerSignal.aborted) {
+      readerSignal.removeEventListener('abort', release);
+      release();
+    }
+  }
+}
+
+// Each link checks its own permissions before calling. Only downloads share an image.
 export async function readPreview(
   request: PreviewRequest,
   url: URL,
-  signal: AbortSignal,
+  readerSignal: AbortSignal,
   urgent = false,
 ): Promise<PreviewResult | undefined> {
-  signal.throwIfAborted();
+  readerSignal.throwIfAborted();
   if (request === 'headers') {
-    return runPreviewTask(signal, () => loadPreview(request, url, signal), urgent);
+    const check = () => hasPreviewHeaders(url, downloadSignal(readerSignal));
+    const offersPreview = await runPreviewTask(readerSignal, check, urgent);
+    return offersPreview ? { kind: 'consent' } : undefined;
   }
 
-  const key = request + ':' + url.href;
-  const image = images.getOrInsertComputed(key, () => {
-    const controller = new AbortController();
-    const load = () => loadPreview(request, url, controller.signal);
-    const result = runPreviewTask(controller.signal, load);
-    return { controller, result, readers: 0 };
-  });
+  const image = getSharedImage(request, url);
   if (urgent) {
-    prioritizePreviewTask(image.controller.signal);
+    image.task.prioritize();
   }
-  image.readers++;
-  const reader = Promise.withResolvers<PreviewResult | undefined>();
-  const release = () => {
-    image.readers--;
-    if (!image.readers) {
-      images.delete(key);
-      image.controller.abort();
-    }
-  };
-  const cancel = () => {
-    release();
-    reader.reject(signal.reason);
-  };
-  signal.addEventListener('abort', cancel, { once: true });
-  void image.result.then(reader.resolve, reader.reject);
-  let result: PreviewResult | undefined;
-  try {
-    result = await reader.promise;
-    signal.throwIfAborted();
-    return result;
-  } finally {
-    signal.removeEventListener('abort', cancel);
-    if (!signal.aborted) {
-      if (result) {
-        signal.addEventListener('abort', release, { once: true });
-      } else {
-        release();
-      }
-    }
-  }
+  return subscribeToImage(image, readerSignal);
 }

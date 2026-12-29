@@ -10,7 +10,7 @@ import type { ChoosePreview, PreviewDisplay, PreviewPlacement } from './preview'
 import { resolvePreviewSource } from './preview-source';
 import type { PreviewSource } from './preview-source';
 import { readPreview } from './preview-loader';
-import type { PreviewResult, PreviewSize } from './preview-loader';
+import type { PreviewSize, ReadyPreview } from './preview-loader';
 import { allowedPreviewTask, shouldDownloadImage } from './preview-policy';
 import type { BackgroundAccess, PreviewRequest, PreviewTask } from './preview-policy';
 import { watchPreviewZone } from './preview-zone';
@@ -29,9 +29,7 @@ interface LoadingPreview {
 }
 
 type PreviewState =
-  | InactivePreview
-  | LoadingPreview
-  | (Extract<PreviewResult, { kind: 'ready' }> & { controller: AbortController });
+  InactivePreview | LoadingPreview | (ReadyPreview & { controller: AbortController });
 
 class LinkPreview {
   private readonly isBackgroundUrlEligible: boolean;

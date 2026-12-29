@@ -1,66 +1,78 @@
 const maxRunning = 3;
 
-const waiting: { signal: AbortSignal; start: () => void }[] = [];
+const waiting: (() => void)[] = [];
 let running = 0;
 
 function startWaiting(): void {
   while (running < maxRunning && waiting.length) {
-    waiting.shift()?.start();
+    waiting.shift()?.();
   }
 }
 
-function waitForSlot(signal: AbortSignal, urgent: boolean): Promise<void> {
-  return new Promise((resolve, reject) => {
-    signal.throwIfAborted();
-    const start = () => {
-      signal.removeEventListener('abort', drop);
-      running++;
-      resolve();
-    };
-    const entry = { signal, start };
-    const drop = () => {
-      const index = waiting.indexOf(entry);
-      if (index >= 0) {
-        waiting.splice(index, 1);
-      }
-      reject(signal.reason);
-    };
-    signal.addEventListener('abort', drop, { once: true });
-    if (urgent) {
-      waiting.unshift(entry);
-    } else {
-      waiting.push(entry);
-    }
-    startWaiting();
-  });
-}
-
-// A manual selection can join an automatic download after it was queued.
-export function prioritizePreviewTask(signal: AbortSignal): void {
-  const index = waiting.findIndex((entry) => entry.signal === signal);
-  if (index > 0) {
-    const [entry] = waiting.splice(index, 1);
-    waiting.unshift(entry);
-  }
+export interface QueuedPreviewTask<T> {
+  readonly result: Promise<T>;
+  /** Move this task to the front if it is still waiting for a slot. */
+  prioritize(): void;
 }
 
 /**
- * Runs `task` once fewer than three preview tasks are running, so a burst of visible previews
- * downloads and decodes a few images at a time. Waiting tasks start in order. An `urgent` task,
- * such as the user's choice, starts before them. Aborting `signal` before the start drops the
- * task and rejects with the abort reason. A started task must stop on `signal` itself. Its slot
- * becomes free when its promise settles.
+ * Header checks and image loads share three slots. Cancelling a waiting task drops it
+ * immediately. A running task handles cancellation itself and holds its slot until it settles.
  */
-export async function runPreviewTask<T>(
+export function queuePreviewTask<T>(
+  signal: AbortSignal,
+  task: () => Promise<T>,
+): QueuedPreviewTask<T> {
+  const slot = Promise.withResolvers<void>();
+
+  function start(): void {
+    signal.removeEventListener('abort', drop);
+    running++;
+    slot.resolve();
+  }
+
+  function drop(): void {
+    const index = waiting.indexOf(start);
+    if (index >= 0) {
+      waiting.splice(index, 1);
+    }
+    slot.reject(signal.reason);
+  }
+
+  function prioritize(): void {
+    const index = waiting.indexOf(start);
+    if (index > 0) {
+      waiting.splice(index, 1);
+      waiting.unshift(start);
+    }
+  }
+
+  async function run(): Promise<T> {
+    signal.throwIfAborted();
+    signal.addEventListener('abort', drop, { once: true });
+    waiting.push(start);
+    startWaiting();
+    await slot.promise;
+    try {
+      return await task();
+    } finally {
+      running--;
+      startWaiting();
+    }
+  }
+
+  return { result: run(), prioritize };
+}
+
+// Standalone requests know their priority up front.
+export function runPreviewTask<T>(
   signal: AbortSignal,
   task: () => Promise<T>,
   urgent = false,
 ): Promise<T> {
-  await waitForSlot(signal, urgent);
-  try {
-    return await task();
-  } finally {
-    running--;
-    startWaiting();
+  const queued = queuePreviewTask(signal, task);
+  if (urgent) {
+    queued.prioritize();
   }
+  return queued.result;
 }
