@@ -351,6 +351,63 @@ async function exerciseSuggestions(): Promise<void> {
     await nextSuggestionsFrame();
     expect(getComputedStyle(locked).visibility === 'hidden', 'Keep locked Twitch emotes hidden');
 
+    // Twitch can mount a second list before removing the old one.
+    type('@fixture');
+    const mentions = root.appendChild(document.createElement('div'));
+    mentions.className = 'autocomplete-match-list';
+    mentions.append(otherImage);
+    await nextSuggestionsFrame();
+    expect(
+      otherImage.checkVisibility({ visibilityProperty: true }),
+      'Show mentions while a separate Twitch list still contains a locked emote',
+    );
+    expect(getComputedStyle(tray).visibility === 'hidden', 'Keep the old emote tray hidden');
+    expect(!press('Tab').defaultPrevented && reachedTwitch, 'Let Twitch complete the mention');
+    mentions.remove();
+
+    // A replacement can also arrive one row at a time in the same list.
+    type('/help');
+    const command = native.appendChild(document.createElement('button'));
+    command.textContent = '/help';
+    await nextSuggestionsFrame();
+    expect(
+      command.checkVisibility({ visibilityProperty: true }),
+      'Show commands beside old emotes',
+    );
+    expect(getComputedStyle(locked).visibility === 'hidden', 'Keep only the stale emote hidden');
+    expect(!press('Tab').defaultPrevented && reachedTwitch, 'Let Twitch complete the command');
+
+    // Twitch can reuse a button and hide its old image in place.
+    const oldIcon = locked.querySelector('img')!;
+    oldIcon.hidden = true;
+    await nextSuggestionsFrame();
+    expect(
+      locked.checkVisibility({ visibilityProperty: true }),
+      'Release a reused row with a hidden emote',
+    );
+    oldIcon.hidden = false;
+
+    type(':fi');
+    expect(
+      getComputedStyle(command).visibility === 'hidden',
+      'Hide the entire list on another query',
+    );
+    type('/help');
+    expect(
+      command.checkVisibility({ visibilityProperty: true }),
+      'Restore the command on query exit',
+    );
+    editor.blur();
+    await nextSuggestionsFrame();
+    expect(locked.checkVisibility({ visibilityProperty: true }), 'Release old rows on blur');
+
+    editor.focus();
+    type(':fi');
+    type('/help');
+    command.remove();
+    await nextSuggestionsFrame();
+    expect(getComputedStyle(tray).visibility === 'hidden', 'Hide the remaining emote tray again');
+
     native.replaceChildren(hidden, invisible, otherImage);
     await nextSuggestionsFrame();
     expect(

@@ -9,11 +9,10 @@ import type { Settings } from '@/entities/settings';
 import { completionQuery } from '../lib/completion-query';
 import type { CompletionQuery } from '../lib/completion-query';
 import {
+  NativeCompletionSuppression,
   hasNativeCompletion,
-  hasSuppressedEmotes,
   nativeCompletionChanged,
   readTwitchMatches,
-  setNativeCompletionSuppressed,
 } from '../lib/native-completion';
 import { SuggestionListView } from '../ui/suggestion-list';
 import { externalMatches, findSuggestions } from './matches';
@@ -61,6 +60,7 @@ export class EmoteSuggestions {
   private listRoot?: Root;
   private readonly store = createStore<SuggestionState>()(() => ({}));
   private readonly scope: HTMLElement;
+  private readonly suppression: NativeCompletionSuppression;
   private dismissedToken?: string;
   private keyboardSelectedCode?: string;
   private previousAria?: { readonly controls: string | null; readonly active: string | null };
@@ -71,6 +71,7 @@ export class EmoteSuggestions {
   constructor(private readonly options: SuggestionOptions) {
     const { editor, signal } = options;
     this.scope = this.editorScope;
+    this.suppression = new NativeCompletionSuppression(this.scope);
     this.dock.className = 'tcl-composer tcl-owned';
     this.dock.hidden = true;
     this.editorAnchor.before(this.dock);
@@ -94,7 +95,7 @@ export class EmoteSuggestions {
     editor.addEventListener(
       'focusout',
       () => {
-        setNativeCompletionSuppressed(this.scope, false);
+        this.suppression.clear();
         this.hideList();
       },
       { signal },
@@ -172,6 +173,7 @@ export class EmoteSuggestions {
         'data-a-target',
         'hidden',
         'class',
+        'role',
         'style',
         'disabled',
         'aria-disabled',
@@ -184,7 +186,7 @@ export class EmoteSuggestions {
       () => {
         observer.disconnect();
         cancelAnimationFrame(this.frame);
-        setNativeCompletionSuppressed(this.scope, false);
+        this.suppression.clear();
         this.hideList();
         this.listRoot?.unmount();
         this.dock.remove();
@@ -223,14 +225,14 @@ export class EmoteSuggestions {
     const settings = this.options.settings();
     const enabled = this.dock.isConnected && settings.autocomplete;
     if (!enabled || editor !== document.activeElement) {
-      setNativeCompletionSuppressed(this.scope, false);
+      this.suppression.clear();
       this.hideList();
       return;
     }
 
     const query = this.query;
     const emoteQuery = query?.kind === 'emote';
-    setNativeCompletionSuppressed(this.scope, emoteQuery || hasSuppressedEmotes(this.scope));
+    this.suppression.refresh(emoteQuery);
     const dismissed = query?.token === this.dismissedToken;
     if (!dismissed) {
       this.dismissedToken = undefined;
