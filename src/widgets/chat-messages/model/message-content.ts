@@ -77,40 +77,58 @@ interface Word {
 
 type ChatWord = Word & ({ emote: Emote } | { url: URL });
 
-const closingBrackets: Readonly<Record<string, string>> = { '(': ')', '[': ']', '{': '}' };
+type BracketBalance = Record<string, number>;
 
-function countExtraClosings(text: string): Record<string, number> {
-  const counts: Record<string, number> = { ')': 0, ']': 0, '}': 0 };
+const bracketPairs = new Map([
+  ['(', ')'],
+  ['[', ']'],
+  ['{', '}'],
+]);
+const leadingPunctuation = new Set([...bracketPairs.keys(), ...`"'<«“‘`]);
+const emptyBracketBalance: Readonly<BracketBalance> = Object.fromEntries(
+  bracketPairs.values().map((closing) => [closing, 0]),
+);
+
+// Each balance is the number of closing brackets minus the number of matching openings.
+function countBracketBalance(text: string): BracketBalance {
+  const balance = { ...emptyBracketBalance };
   for (const char of text) {
-    const closing = closingBrackets[char];
+    const closing = bracketPairs.get(char);
     if (closing) {
-      counts[closing]--;
-    } else if (char in counts) {
-      counts[char]++;
+      balance[closing]--;
+    } else if (char in balance) {
+      balance[char]++;
     }
   }
-  return counts;
+  return balance;
 }
 
 function splitPunctuation(token: string): Word {
-  const prefix = token.match(/^[("'[{<«“‘]+/u)?.[0] ?? '';
+  let start = 0;
+  while (leadingPunctuation.has(token[start])) {
+    start++;
+  }
   let end = token.length;
-  let extra: Record<string, number> | undefined;
-  while (end > prefix.length) {
+  let balance: BracketBalance | undefined;
+  while (end > start) {
     const last = token[end - 1];
-    if (last === ')' || last === ']' || last === '}') {
-      // Count all three pairs once, excluding the opening punctuation outside the word.
-      extra ??= countExtraClosings(token.slice(prefix.length, end));
-      if (extra[last] <= 0) {
+    if (last in emptyBracketBalance) {
+      // Scan the word only once, and only if its suffix contains a bracket.
+      balance ??= countBracketBalance(token.slice(start, end));
+      if (balance[last] <= 0) {
         break;
       }
-      extra[last]--;
+      balance[last]--;
     } else if (!/[.,!*;:?"'>»”’]/u.test(last)) {
       break;
     }
     end--;
   }
-  return { prefix, content: token.slice(prefix.length, end), suffix: token.slice(end) };
+  return {
+    prefix: token.slice(0, start),
+    content: token.slice(start, end),
+    suffix: token.slice(end),
+  };
 }
 
 function parseChatWord(token: string, emotes: ReadonlyMap<string, Emote>): ChatWord | undefined {
