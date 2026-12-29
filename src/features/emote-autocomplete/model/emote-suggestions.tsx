@@ -10,6 +10,7 @@ import { completionQuery } from '../lib/completion-query';
 import type { CompletionQuery } from '../lib/completion-query';
 import {
   hasNativeCompletion,
+  hasSuppressedEmotes,
   nativeCompletionChanged,
   readTwitchMatches,
   setNativeCompletionSuppressed,
@@ -229,7 +230,7 @@ export class EmoteSuggestions {
 
     const query = this.query;
     const emoteQuery = query?.kind === 'emote';
-    setNativeCompletionSuppressed(this.scope, emoteQuery);
+    setNativeCompletionSuppressed(this.scope, emoteQuery || hasSuppressedEmotes(this.scope));
     const dismissed = query?.token === this.dismissedToken;
     if (!dismissed) {
       this.dismissedToken = undefined;

@@ -3,7 +3,8 @@ import { EMOTE_CODE } from './completion-query';
 
 const NATIVE_LIST =
   '.autocomplete-match-list, [data-a-target="chat-input-autocomplete"], .chat-autocomplete-list, .chat-autocomplete';
-const NATIVE_OPTION = ':is(button, [role="option"]):not(:disabled, [aria-disabled="true"])';
+const NATIVE_OPTION = ':is(button, [role="option"])';
+const SELECTABLE_OPTION = `${NATIVE_OPTION}:not(:disabled, [aria-disabled="true"])`;
 const SUPPRESSION_ATTRIBUTE = 'data-tcl-hide-native-suggestions';
 const TWITCH_IMAGE = /^https:\/\/static-cdn\.jtvnw\.net\/emoticons\/v[12]\//;
 
@@ -11,10 +12,8 @@ export function setNativeCompletionSuppressed(scope: HTMLElement, suppressed: bo
   scope.toggleAttribute(SUPPRESSION_ATTRIBUTE, suppressed);
 }
 
-function visibleNativeOptions(scope: HTMLElement): HTMLElement[] {
-  const options = scope.querySelectorAll<HTMLElement>(
-    `:scope :is(${NATIVE_LIST}) ${NATIVE_OPTION}`,
-  );
+function visibleNativeOptions(scope: HTMLElement, selector: string): HTMLElement[] {
+  const options = scope.querySelectorAll<HTMLElement>(`:scope :is(${NATIVE_LIST}) ${selector}`);
   if (!options.length) {
     return [];
   }
@@ -37,8 +36,20 @@ function visibleNativeOptions(scope: HTMLElement): HTMLElement[] {
   }
 }
 
+// Twitch can keep the previous emote options mounted after the editor leaves a :query.
+// Stop hiding the list as soon as Twitch removes them or reuses it for other completions.
+export function hasSuppressedEmotes(scope: HTMLElement): boolean {
+  if (!scope.hasAttribute(SUPPRESSION_ATTRIBUTE)) {
+    return false;
+  }
+  return visibleNativeOptions(scope, NATIVE_OPTION).some((option) => {
+    const image = option.querySelector('img');
+    return image && twitchImage(image);
+  });
+}
+
 export function hasNativeCompletion(scope: HTMLElement): boolean {
-  return visibleNativeOptions(scope).length > 0;
+  return visibleNativeOptions(scope, SELECTABLE_OPTION).length > 0;
 }
 
 function twitchImage(image: HTMLImageElement): string | undefined {
@@ -72,7 +83,7 @@ export interface TwitchMatch {
 }
 
 export function* readTwitchMatches(scope: HTMLElement, prefix: string): Iterable<TwitchMatch> {
-  for (const option of visibleNativeOptions(scope)) {
+  for (const option of visibleNativeOptions(scope, SELECTABLE_OPTION)) {
     const image = option.querySelector('img');
     if (!image) {
       continue;

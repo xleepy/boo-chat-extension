@@ -315,6 +315,49 @@ async function exerciseSuggestions(): Promise<void> {
     editor.removeAttribute('aria-controls');
     await checkAriaOnEscape(null);
 
+    // Twitch can leave the old list mounted for several frames after a query ends.
+    async function expectClosed(action: string): Promise<void> {
+      expect(!codes(), `Close Boo after ${action}`);
+      expect(
+        getComputedStyle(native).visibility === 'hidden',
+        `Do not flash Twitch after ${action}`,
+      );
+      await nextSuggestionsFrame();
+      expect(
+        getComputedStyle(tray).visibility === 'hidden' &&
+          getComputedStyle(twitch).visibility === 'hidden',
+        `Keep the stale Twitch tray and options hidden after ${action}`,
+      );
+    }
+
+    native.replaceChildren(twitch);
+    type(':fi');
+    type(':fi ');
+    await expectClosed('a space');
+
+    type(':fixturetw');
+    press('Tab');
+    expect(String(editor.value) === 'FixtureTwitch ', 'Insert the Twitch emote on Tab');
+    await expectClosed('Tab');
+
+    type(':fi');
+    editor.select();
+    document.dispatchEvent(new Event('selectionchange'));
+    await nextSuggestionsFrame();
+    await expectClosed('selecting the query');
+
+    // Locked rows still draw the native tray even though Boo cannot insert them.
+    native.replaceChildren(locked);
+    await nextSuggestionsFrame();
+    expect(getComputedStyle(locked).visibility === 'hidden', 'Keep locked Twitch emotes hidden');
+
+    native.replaceChildren(hidden, invisible, otherImage);
+    await nextSuggestionsFrame();
+    expect(
+      getComputedStyle(otherImage).visibility === 'visible',
+      'Release the same Twitch list when it switches to mentions without another keystroke',
+    );
+
     const mention = document.createElement('button');
     mention.textContent = 'Native text suggestion';
     native.replaceChildren(mention);
