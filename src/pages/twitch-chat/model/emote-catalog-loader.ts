@@ -224,9 +224,9 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
     const delay = result ? result.expiresAt - Date.now() : RETRY_MS;
     // A live notification received during the request can require an earlier follow-up.
     slot.due = Math.min(slot.due, performance.now() + delay);
-    const previousSets = this.emoteSets.current;
+    let emotesChanged = false;
     if (result) {
-      this.emoteSets.replace(provider, scope, result);
+      emotesChanged = this.emoteSets.replace(provider, scope, result);
       slot.status = 'ready';
     } else if (!hasChannelSnapshot) {
       slot.status = 'failed';
@@ -235,7 +235,7 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
     if (!this.settings[provider]) {
       return;
     }
-    if (this.emoteSets.current !== previousSets) {
+    if (emotesChanged) {
       this.publishCatalog();
     } else {
       this.publishStatus();

@@ -34,15 +34,25 @@ export class ChatEmoteSets {
     return this.sets;
   }
 
-  replace(provider: EmoteProvider, scope: EmoteScope, { emotes, sevenTVChannel }: EmoteSet): void {
+  // Only list changes require a catalog rebuild. A new 7TV subscription can have the same emotes.
+  replace(
+    provider: EmoteProvider,
+    scope: EmoteScope,
+    { emotes, sevenTVChannel }: EmoteSet,
+  ): boolean {
     const isBetterTTVChannel = scope === 'channel' && provider === 'betterTTV';
     const next = isBetterTTVChannel ? this.betterTTVChanges.reconcile(emotes) : emotes;
-    if (!sameEmoteList(this.sets[provider][scope].emotes, next)) {
+    const emotesChanged = !sameEmoteList(this.sets[provider][scope].emotes, next);
+    if (emotesChanged) {
       this.updateEmotes(provider, scope, next);
     }
-    if (scope === 'global' || provider !== 'sevenTV') {
-      return;
+    if (scope === 'channel' && provider === 'sevenTV') {
+      this.updateSevenTVChannel(sevenTVChannel);
     }
+    return emotesChanged;
+  }
+
+  private updateSevenTVChannel(sevenTVChannel: SevenTVChannel | undefined): void {
     const previous = this.sevenTVChannel;
     const sameSubscription =
       previous?.userId === sevenTVChannel?.userId && previous?.setId === sevenTVChannel?.setId;
