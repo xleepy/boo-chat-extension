@@ -284,6 +284,30 @@ async function exerciseRemovedRows(root: HTMLElement): Promise<void> {
   wrapper.remove();
   await nextFrame();
   expect(!row.contains(link), 'Release a nested row even if it lost its Twitch class');
+
+  const section = root.appendChild(document.createElement('section'));
+  const other = appendRow(section, 'https://example.com/other');
+  const otherLink = await waitFor(
+    () => other.row.querySelector('.tcl-chat-link'),
+    'Render the second message',
+  );
+  const request = window.requestAnimationFrame;
+  let scheduled = false;
+  try {
+    // A hidden tab may not flush the queue until it becomes visible again.
+    window.requestAnimationFrame = () => {
+      scheduled = true;
+      return 1;
+    };
+    section.remove();
+    other.row.remove();
+    other.text.data = 'Edited after removal';
+    await Promise.resolve();
+    expect(!other.row.contains(otherLink), 'Release a row removed from a detached section');
+    expect(!scheduled, 'Do not queue a detached row for a late text mutation');
+  } finally {
+    window.requestAnimationFrame = request;
+  }
 }
 
 async function exerciseBadgeChanges(root: HTMLElement): Promise<void> {

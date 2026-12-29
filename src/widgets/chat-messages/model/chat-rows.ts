@@ -148,6 +148,16 @@ export class ChatRows {
       if (!element) {
         continue;
       }
+      // MutationObserver can still report edits inside a detached subtree. Release any
+      // rows removed from it, but never queue the detached target for another frame.
+      for (const node of record.removedNodes) {
+        if (node instanceof Element) {
+          this.releaseRemoved(node);
+        }
+      }
+      if (!this.root?.contains(element)) {
+        continue;
+      }
       if (record.attributeName === 'data-a-target' && element instanceof HTMLElement) {
         this.updateRowBoundary(element);
       }
@@ -162,11 +172,6 @@ export class ChatRows {
       for (const node of record.addedNodes) {
         if (node instanceof HTMLElement && !node.closest(OWNED)) {
           this.enqueueWithin(node);
-        }
-      }
-      for (const node of record.removedNodes) {
-        if (node instanceof Element) {
-          this.releaseRemoved(node);
         }
       }
     }
