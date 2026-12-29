@@ -42,6 +42,16 @@ function checkPolicy(): void {
   }
 }
 
+function gifResponse(): Response {
+  const data = atob('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7');
+  return new Response(
+    Uint8Array.from(data, (byte) => byte.charCodeAt(0)),
+    {
+      headers: { 'Content-Type': 'image/gif' },
+    },
+  );
+}
+
 async function checkCancellation(): Promise<void> {
   const originalFetch = window.fetch;
   const originalDecode = HTMLImageElement.prototype.decode;
@@ -51,8 +61,7 @@ async function checkCancellation(): Promise<void> {
   const finish = Promise.withResolvers<void>();
   const controller = new AbortController();
   try {
-    window.fetch = async () =>
-      new Response(Uint8Array.of(1), { headers: { 'Content-Type': 'image/png' } });
+    window.fetch = async () => gifResponse();
     HTMLImageElement.prototype.decode = function () {
       decoding.resolve(this);
       return finish.promise;
@@ -85,10 +94,107 @@ async function checkCancellation(): Promise<void> {
   }
 }
 
+async function checkPixelBudget(): Promise<void> {
+  const originalFetch = window.fetch;
+  const OriginalImage = window.Image;
+  const controller = new AbortController();
+  let decoded = false;
+  try {
+    window.fetch = async () => gifResponse();
+    // Simulate oversized intrinsic dimensions without allocating a large raster in the test.
+    window.Image = new Proxy(OriginalImage, {
+      construct() {
+        const image = new OriginalImage();
+        Object.defineProperties(image, {
+          naturalWidth: { value: 4001 },
+          naturalHeight: { value: 4000 },
+        });
+        image.decode = async () => {
+          decoded = true;
+        };
+        return image;
+      },
+    });
+    const url = new URL('https://images.example.test/large.gif');
+    const result = await readPreview('image', url, controller.signal);
+    expect(!result && !decoded, 'Reject an oversized image before requesting a full decode');
+  } finally {
+    controller.abort();
+    window.Image = OriginalImage;
+    window.fetch = originalFetch;
+  }
+}
+
+async function checkSharedImage(): Promise<void> {
+  const originalFetch = window.fetch;
+  const originalDecode = HTMLImageElement.prototype.decode;
+  const originalRevoke = URL.revokeObjectURL;
+  const revoked: string[] = [];
+  const first = new AbortController();
+  const second = new AbortController();
+  const third = new AbortController();
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  let downloads = 0;
+  let decodes = 0;
+  try {
+    window.fetch = async () => {
+      downloads++;
+      started.resolve();
+      await finish.promise;
+      return gifResponse();
+    };
+    HTMLImageElement.prototype.decode = function () {
+      decodes++;
+      return originalDecode.call(this);
+    };
+    URL.revokeObjectURL = (url) => {
+      revoked.push(url);
+      originalRevoke(url);
+    };
+    const url = new URL('https://images.example.test/same.gif');
+    const dropped = rejectionOf(readPreview('image', url, first.signal));
+    const remaining = Promise.all([
+      readPreview('image', url, second.signal),
+      readPreview('image', url, third.signal),
+    ]);
+    await started.promise;
+    first.abort();
+    finish.resolve();
+    const failure = await dropped;
+    expect(failure?.reason === first.signal.reason, 'Only cancel the departing reader');
+    const [left, right] = await remaining;
+    expect(downloads === 1 && decodes === 1, 'Fetch and decode the visible image only once');
+    expect(left?.kind === 'ready' && right?.kind === 'ready', 'Show both remaining previews');
+    expect(left.objectUrl === right.objectUrl, 'Display the same image resource');
+    second.abort();
+    expect(!revoked.length, 'Keep the resource alive for the last reader');
+    third.abort();
+    expect(revoked.join() === left.objectUrl, 'Revoke the shared image exactly once');
+    const returning = new AbortController();
+    try {
+      const next = await readPreview('image', url, returning.signal);
+      expect(next?.kind === 'ready' && next.objectUrl !== left.objectUrl, 'Reload after release');
+    } finally {
+      returning.abort();
+    }
+  } finally {
+    finish.resolve();
+    first.abort();
+    second.abort();
+    third.abort();
+    HTMLImageElement.prototype.decode = originalDecode;
+    URL.revokeObjectURL = originalRevoke;
+    window.fetch = originalFetch;
+  }
+}
+
 const result = document.querySelector<HTMLOutputElement>('#result')!;
 async function exercisePreview(): Promise<void> {
   checkPolicy();
   await checkCancellation();
+  await checkPixelBudget();
+  await checkSharedImage();
 }
 
 void runFixture(result, exercisePreview);

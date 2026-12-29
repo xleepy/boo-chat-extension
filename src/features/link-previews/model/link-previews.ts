@@ -2,7 +2,6 @@ import type { LocaleStore } from '@/shared/i18n';
 import {
   isEligibleBackgroundPreviewUrl,
   requestBackgroundPreviewAccess,
-  runPreviewTask,
 } from '@/entities/preview-image';
 import { changePreviewSite, refreshPreviewSites } from '@/entities/preview-site';
 import type { PreviewSitePurpose } from '@/entities/preview-site';
@@ -17,8 +16,6 @@ import type { BackgroundAccess, PreviewRequest, PreviewTask } from './preview-po
 import { watchPreviewZone } from './preview-zone';
 import type { PreviewZone } from './preview-zone';
 
-const timeoutMs = 8_000;
-
 type LoadTrigger = 'visibility' | 'selection';
 
 // Offscreen images retain their layout while idle and during the next download.
@@ -29,7 +26,6 @@ interface LoadingPreview {
   readonly controller: AbortController;
   readonly trigger: LoadTrigger;
   readonly size?: PreviewSize;
-  deadline?: number;
 }
 
 type PreviewState =
@@ -342,14 +338,14 @@ class LinkPreview {
       this.stop({ kind: 'failed' });
       this.refresh();
     };
-    // Header checks and downloads share the queue. Start the timeout only once a slot opens.
-    const read = () => {
-      pending.deadline = window.setTimeout(fail, timeoutMs);
-      return readPreview(request, this.source.requestUrl, pending.controller.signal);
-    };
     try {
       const isUrgent = trigger === 'selection';
-      const result = await runPreviewTask(pending.controller.signal, read, isUrgent);
+      const result = await readPreview(
+        request,
+        this.source.requestUrl,
+        pending.controller.signal,
+        isUrgent,
+      );
       if (this.state !== pending) {
         return;
       }
@@ -379,8 +375,6 @@ class LinkPreview {
       }
       this.backgroundAccess = 'needed';
       this.sync();
-    } finally {
-      window.clearTimeout(pending.deadline);
     }
   }
 
@@ -389,9 +383,6 @@ class LinkPreview {
     this.watch();
     const state = this.state;
     this.state = next;
-    if (state.kind === 'loading') {
-      window.clearTimeout(state.deadline);
-    }
     if (state.kind === 'loading' || state.kind === 'ready') {
       state.controller.abort();
     }
