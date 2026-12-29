@@ -917,6 +917,30 @@ testInBrowser(
   { pathname: '/emote-srcset-focus' },
 );
 testInBrowser(
+  'removed chat rows release their controls after losing the Twitch class',
+  'chat-mutations.fixture.ts',
+  (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
+  { pathname: '/removed-rows' },
+);
+testInBrowser(
+  'badge presentation changes preserve rendered messages and badge filters',
+  'chat-mutations.fixture.ts',
+  (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
+  { pathname: '/badge-changes' },
+);
+testInBrowser(
+  'a timed-out settings popover releases the detached chat',
+  'chat-mutations.fixture.ts',
+  (launch) =>
+    withChromeInput(launch, async ({ send, evaluate }) => {
+      await checkRenderedFixtureOutput({ evaluate });
+      await send('HeapProfiler.collectGarbage');
+      const released = await evaluate('window.oldChat.deref() === undefined');
+      assert.ok(released, 'Release the old chat once the settings observer has stopped');
+    }),
+  { pathname: '/popover-cleanup' },
+);
+testInBrowser(
   'incoming messages and extension UI skip control searches',
   'chat-mutations.fixture.ts',
   (launch) => withChromeInput(launch, checkRenderedFixtureOutput),

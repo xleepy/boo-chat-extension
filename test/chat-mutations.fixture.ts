@@ -272,6 +272,53 @@ async function exerciseControlSearches(root: HTMLElement): Promise<void> {
   }
 }
 
+async function exerciseRemovedRows(root: HTMLElement): Promise<void> {
+  const wrapper = root.appendChild(document.createElement('section'));
+  const { row } = appendRow(wrapper, 'https://example.com/row');
+  delete row.dataset.aTarget;
+  row.className = 'vod-message';
+  await startChat();
+  const link = await waitFor(() => row.querySelector('.tcl-chat-link'), 'Render a VOD message');
+
+  row.classList.remove('vod-message');
+  wrapper.remove();
+  await nextFrame();
+  expect(!row.contains(link), 'Release a nested row even if it lost its Twitch class');
+}
+
+async function exerciseBadgeChanges(root: HTMLElement): Promise<void> {
+  const { row } = appendRow(root, 'https://example.com/row');
+  const badge = new Image();
+  badge.className = 'chat-badge';
+  badge.alt = 'Member';
+  row.prepend(badge);
+  await startChat();
+  changeSetting('hideRules', '#subscriber');
+  const link = await waitFor(() => row.querySelector('.tcl-chat-link'), 'Render the badge row');
+
+  badge.src = gif;
+  badge.setAttribute('aria-label', 'Subscriber');
+  await nextFrame();
+  await nextFrame();
+  expect(link.isConnected, 'Keep the rendered message when only badge presentation changes');
+  badge.alt = 'Subscriber';
+  await waitFor(
+    () => row.classList.contains('tcl-row-hidden'),
+    'Reapply filters on badge text changes',
+  );
+}
+
+async function exercisePopoverCleanup(root: HTMLElement): Promise<void> {
+  const opener = root.appendChild(document.createElement('button'));
+  opener.dataset.aTarget = 'chat-settings';
+  await startChat();
+  Object.assign(window, { oldChat: new WeakRef(root) });
+  opener.click();
+  await nextFrame();
+  // No balloon appeared. Keep the document alive beyond the popover timeout.
+  await new Promise<void>((resolve) => window.setTimeout(resolve, 1600));
+}
+
 async function exerciseChatMount(root: HTMLElement): Promise<void> {
   const message = 'https://example.com/row';
   const { row } = appendRow(root, message);
@@ -736,6 +783,12 @@ function runScenario(root: HTMLElement): Promise<void> {
       return exerciseReplyHighlights(root);
     case '/editor-switch':
       return exerciseEditorChanges(root);
+    case '/removed-rows':
+      return exerciseRemovedRows(root);
+    case '/badge-changes':
+      return exerciseBadgeChanges(root);
+    case '/popover-cleanup':
+      return exercisePopoverCleanup(root);
     case '/control-search':
       return exerciseControlSearches(root);
     case '/first':

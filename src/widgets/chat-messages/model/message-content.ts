@@ -77,23 +77,40 @@ interface Word {
 
 type ChatWord = Word & ({ emote: Emote } | { url: URL });
 
+const closingBrackets: Readonly<Record<string, string>> = { '(': ')', '[': ']', '{': '}' };
+
+function countExtraClosings(text: string): Record<string, number> {
+  const counts: Record<string, number> = { ')': 0, ']': 0, '}': 0 };
+  for (const char of text) {
+    const closing = closingBrackets[char];
+    if (closing) {
+      counts[closing]--;
+    } else if (char in counts) {
+      counts[char]++;
+    }
+  }
+  return counts;
+}
+
 function splitPunctuation(token: string): Word {
   const prefix = token.match(/^[("'[{<«“‘]+/u)?.[0] ?? '';
-  let content = token.slice(prefix.length);
-  let suffix = '';
-
-  while (content.length) {
-    const last = content.slice(-1);
-    const opening = { ')': '(', ']': '[', '}': '{' }[last as ')' | ']' | '}'];
-    const unbalanced =
-      opening !== undefined && content.split(last).length > content.split(opening).length;
-    if (!unbalanced && !/[.,!*;:?"'>»”’]/u.test(last)) {
+  let end = token.length;
+  let extra: Record<string, number> | undefined;
+  while (end > prefix.length) {
+    const last = token[end - 1];
+    if (last === ')' || last === ']' || last === '}') {
+      // Count all three pairs once, excluding the opening punctuation outside the word.
+      extra ??= countExtraClosings(token.slice(prefix.length, end));
+      if (extra[last] <= 0) {
+        break;
+      }
+      extra[last]--;
+    } else if (!/[.,!*;:?"'>»”’]/u.test(last)) {
       break;
     }
-    suffix = last + suffix;
-    content = content.slice(0, -1);
+    end--;
   }
-  return { prefix, content, suffix };
+  return { prefix, content: token.slice(prefix.length, end), suffix: token.slice(end) };
 }
 
 function parseChatWord(token: string, emotes: ReadonlyMap<string, Emote>): ChatWord | undefined {

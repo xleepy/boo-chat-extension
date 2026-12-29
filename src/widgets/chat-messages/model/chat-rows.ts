@@ -180,8 +180,15 @@ export class ChatRows {
     if (container instanceof HTMLElement) {
       this.releaseRow(container);
     }
-    for (const row of container.querySelectorAll<HTMLElement>(ROW)) {
-      this.releaseRow(row);
+    // A removed subtree can already have lost Twitch's row classes. Check its nodes by
+    // identity so that both rendered and still-queued rows are released, even in a hidden tab.
+    for (const node of container.querySelectorAll('*')) {
+      if (!(node instanceof HTMLElement)) {
+        continue;
+      }
+      if (this.rowStates.has(node) || this.queue.has(node)) {
+        this.releaseRow(node);
+      }
     }
   }
 
