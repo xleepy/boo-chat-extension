@@ -3,18 +3,18 @@ import { EMOTE_CODE } from './completion-query';
 
 const NATIVE_LIST =
   '.autocomplete-match-list, [data-a-target="chat-input-autocomplete"], .chat-autocomplete-list, .chat-autocomplete';
-const NATIVE_OPTION = ':is(button, [role="option"]):not(:disabled, [aria-disabled="true"])';
+const NATIVE_OPTION = ':is(button, [role="option"])';
+const SELECTABLE_OPTION = `${NATIVE_OPTION}:not(:disabled, [aria-disabled="true"])`;
 const SUPPRESSION_ATTRIBUTE = 'data-tcl-hide-native-suggestions';
+const OPTION_ATTRIBUTE = 'data-tcl-native-option';
 const TWITCH_IMAGE = /^https:\/\/static-cdn\.jtvnw\.net\/emoticons\/v[12]\//;
 
-export function setNativeCompletionSuppressed(scope: HTMLElement, suppressed: boolean): void {
-  scope.toggleAttribute(SUPPRESSION_ATTRIBUTE, suppressed);
+function isVisible(element: HTMLElement): boolean {
+  return !element.closest('[hidden]') && element.checkVisibility({ visibilityProperty: true });
 }
 
-function visibleNativeOptions(scope: HTMLElement): HTMLElement[] {
-  const options = scope.querySelectorAll<HTMLElement>(
-    `:scope :is(${NATIVE_LIST}) ${NATIVE_OPTION}`,
-  );
+function visibleNativeOptions(scope: HTMLElement, selector: string): HTMLElement[] {
+  const options = scope.querySelectorAll<HTMLElement>(`:scope :is(${NATIVE_LIST}) ${selector}`);
   if (!options.length) {
     return [];
   }
@@ -23,22 +23,76 @@ function visibleNativeOptions(scope: HTMLElement): HTMLElement[] {
   // The suppression attribute is outside the suggestion observer's filter.
   const suppressed = scope.hasAttribute(SUPPRESSION_ATTRIBUTE);
   if (suppressed) {
-    setNativeCompletionSuppressed(scope, false);
+    scope.removeAttribute(SUPPRESSION_ATTRIBUTE);
   }
   try {
-    return [...options].filter(
-      (option) =>
-        !option.closest('[hidden]') && option.checkVisibility({ visibilityProperty: true }),
-    );
+    return [...options].filter(isVisible);
   } finally {
     if (suppressed) {
-      setNativeCompletionSuppressed(scope, true);
+      scope.toggleAttribute(SUPPRESSION_ATTRIBUTE, true);
     }
   }
 }
 
+function hasEmoteImage(option: HTMLElement): boolean {
+  return option
+    .querySelectorAll('img')
+    .values()
+    .some((image) => isVisible(image) && twitchImage(image) !== undefined);
+}
+
+export class NativeCompletionSuppression {
+  private marked?: readonly HTMLElement[];
+
+  constructor(private readonly scope: HTMLElement) {}
+
+  refresh(emoteQuery: boolean): void {
+    this.clearMarks();
+    if (emoteQuery) {
+      this.scope.toggleAttribute(SUPPRESSION_ATTRIBUTE, true);
+      return;
+    }
+    if (!this.scope.hasAttribute(SUPPRESSION_ATTRIBUTE)) {
+      return;
+    }
+
+    // Read Twitch's own styles before deciding which rows still need hiding.
+    this.scope.removeAttribute(SUPPRESSION_ATTRIBUTE);
+    const options = visibleNativeOptions(this.scope, NATIVE_OPTION);
+    const emotes = new Set(options.filter(hasEmoteImage));
+    if (!emotes.size) {
+      return;
+    }
+
+    // Twitch can replace a list one row at a time or mount a second list first.
+    if (emotes.size < options.length) {
+      this.marked = options;
+      for (const option of options) {
+        option.setAttribute(OPTION_ATTRIBUTE, emotes.has(option) ? 'emote' : 'keep');
+      }
+    }
+    this.scope.toggleAttribute(SUPPRESSION_ATTRIBUTE, true);
+  }
+
+  clear(): void {
+    this.scope.removeAttribute(SUPPRESSION_ATTRIBUTE);
+    this.clearMarks();
+  }
+
+  private clearMarks(): void {
+    if (!this.marked) {
+      return;
+    }
+    // Twitch may detach and reuse an option outside the current editor.
+    for (const option of this.marked) {
+      option.removeAttribute(OPTION_ATTRIBUTE);
+    }
+    this.marked = undefined;
+  }
+}
+
 export function hasNativeCompletion(scope: HTMLElement): boolean {
-  return visibleNativeOptions(scope).length > 0;
+  return visibleNativeOptions(scope, SELECTABLE_OPTION).length > 0;
 }
 
 function twitchImage(image: HTMLImageElement): string | undefined {
@@ -72,7 +126,7 @@ export interface TwitchMatch {
 }
 
 export function* readTwitchMatches(scope: HTMLElement, prefix: string): Iterable<TwitchMatch> {
-  for (const option of visibleNativeOptions(scope)) {
+  for (const option of visibleNativeOptions(scope, SELECTABLE_OPTION)) {
     const image = option.querySelector('img');
     if (!image) {
       continue;

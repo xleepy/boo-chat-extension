@@ -518,12 +518,24 @@
   background: var(--color-background-button-secondary-hover, #524861);
 }
 .tcl-palette-emote[aria-selected="true"] { box-shadow: inset 0 -2px currentColor; }
+/* A command or mention can share a list or tray with the previous emote results. */
+[data-tcl-hide-native-suggestions] [data-tcl-native-option="emote"] {
+  display: none !important;
+}
+[data-tcl-hide-native-suggestions] :is(
+  .autocomplete-match-list, [data-a-target="chat-input-autocomplete"], .chat-autocomplete-list, .chat-autocomplete
+):not(:has([data-tcl-native-option="keep"])),
+[data-tcl-hide-native-suggestions] [data-tcl-native-option="emote"] {
+  &, & * {
+    visibility: hidden !important;
+    pointer-events: none !important;
+  }
+}
 /* Hide the native tray frame while its only interactive content is the suggestion list. */
-[data-tcl-hide-native-suggestions] :is(.autocomplete-match-list, [data-a-target="chat-input-autocomplete"], .chat-autocomplete-list, .chat-autocomplete),
-[data-tcl-hide-native-suggestions] :is(.autocomplete-match-list, [data-a-target="chat-input-autocomplete"], .chat-autocomplete-list, .chat-autocomplete) *,
 [data-tcl-hide-native-suggestions] .chat-input-tray__open--web-nonpersistent:has(
   :is(.autocomplete-match-list, [data-a-target="chat-input-autocomplete"], .chat-autocomplete-list, .chat-autocomplete)
 ):not(:has(
+  [data-tcl-native-option="keep"],
   .tcl-composer,
   :is(button, a[href], input, select, textarea, [role="button"], [contenteditable="true"]):not(
     :is(.autocomplete-match-list, [data-a-target="chat-input-autocomplete"], .chat-autocomplete-list, .chat-autocomplete) *,
