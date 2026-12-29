@@ -13,6 +13,10 @@ export function chatMutationTarget(record: MutationRecord): Element | null {
   if (!target || target.closest(OWNED)) {
     return null;
   }
+  // Badge filters depend on alt. Changing a badge image does not change the message.
+  if (record.attributeName === 'src' && target.matches(BADGE_IMAGE) && !target.closest(BODY)) {
+    return null;
+  }
   if (record.attributeName === 'srcset' && !target.matches(NATIVE_GIF)) {
     return null;
   }

@@ -10,11 +10,11 @@ export function onTwitchPopover(
   signal?: AbortSignal,
 ): void {
   let frame = 0;
-  let stopWatching = () => {};
+  let stopWatching: (() => void) | undefined;
 
   function cancel(): void {
     window.cancelAnimationFrame(frame);
-    stopWatching();
+    stopWatching?.();
   }
 
   function findPopup(opener: HTMLElement): boolean {
@@ -69,6 +69,8 @@ export function onTwitchPopover(
         });
         const timeout = window.setTimeout(() => cleanup(), 1500);
         const cleanup = () => {
+          // The document listener must not retain the observer and its old chat opener.
+          stopWatching = undefined;
           observer.disconnect();
           window.clearTimeout(timeout);
         };

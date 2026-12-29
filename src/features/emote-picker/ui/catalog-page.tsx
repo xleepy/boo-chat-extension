@@ -1,9 +1,10 @@
+import { memo, useState } from 'react';
 import type { MouseEvent } from 'react';
 import type { Translate } from '@/shared/i18n';
 import { useI18n } from '@/shared/ui/i18n';
 import type { EmoteSelection } from '@/entities/emote';
 import { emoteProviderNames, emoteSource } from '@/entities/emote';
-import type { PickerEmote, PickerGroup, PickerPage } from '../model/palette-types';
+import type { PickerEmote, PickerGroup } from '../model/palette-types';
 import { groupTitleKeys } from './group-title-keys';
 import { PickerIcon } from './picker-icons';
 
@@ -20,16 +21,47 @@ function groupTitle(group: PickerGroup, message: Translate): string {
   return `${emoteProviderNames[group.provider]} · ${scope}`;
 }
 
-function EmoteTile({
-  emote,
-  animated,
-  onInsert,
-}: {
+type ThumbnailListener = (visible: boolean) => void;
+
+function createThumbnailWatcher() {
+  const listeners = new WeakMap<Element, ThumbnailListener>();
+  let observer: IntersectionObserver | undefined;
+  return (button: HTMLButtonElement, onChange: ThumbnailListener) => {
+    observer ??= new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          listeners.get(entry.target)?.(entry.isIntersecting);
+        }
+      },
+      { root: button.closest('.catalog'), rootMargin: '100px 0px' },
+    );
+    listeners.set(button, onChange);
+    observer.observe(button);
+    return () => {
+      observer?.unobserve(button);
+      listeners.delete(button);
+    };
+  };
+}
+
+interface TileOptions {
   emote: PickerEmote;
   animated: boolean;
   onInsert: (emote: EmoteSelection) => void;
-}) {
+  watch: ReturnType<typeof createThumbnailWatcher>;
+}
+
+// Paging rebuilds the list of elements. Skip buttons whose emote and controls have not changed.
+const EmoteTile = memo(function EmoteTile({ emote, animated, onInsert, watch }: TileOptions) {
   const { message } = useI18n();
+  const [visible, setVisible] = useState(true);
+  // Only release the image. Keep the button in the grid and keyboard navigation order.
+  function observe(button: HTMLButtonElement | null) {
+    if (button) {
+      return watch(button, setVisible);
+    }
+  }
+
   let label = emote.code;
   if (emote.locked) {
     label = message('emoteLocked', emote.code);
@@ -43,6 +75,7 @@ function EmoteTile({
 
   return (
     <button
+      ref={observe}
       className="emote"
       type="button"
       title={label}
@@ -50,56 +83,67 @@ function EmoteTile({
       disabled={emote.locked}
       onClick={insert}
     >
-      <img
-        src={emoteSource(emote, animated)}
-        alt=""
-        width={emote.width}
-        height={emote.height}
-        decoding="async"
-        loading="lazy"
-        referrerPolicy="no-referrer"
-        data-tcl-code={emote.code}
-      />
+      {visible && (
+        <img
+          src={emoteSource(emote, animated)}
+          alt=""
+          width={emote.width}
+          height={emote.height}
+          decoding="async"
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          data-tcl-code={emote.code}
+        />
+      )}
       {emote.locked && <PickerIcon name="lock" />}
     </button>
   );
-}
+});
 
 export function CatalogPage({
-  page,
+  group,
+  limit,
   animated,
   onInsert,
 }: {
-  page: PickerPage;
+  group: PickerGroup;
+  limit: number;
   animated: boolean;
   onInsert: (emote: EmoteSelection) => void;
 }) {
   const { message } = useI18n();
-  const title = groupTitle(page, message);
-  const hasEmotes = page.emotes.length > 0;
-  const hasNextPage = hasEmotes && page.nextOffset !== undefined;
+  const [watch] = useState(createThumbnailWatcher);
+  const title = groupTitle(group, message);
+  // Keep each button under the same parent when live updates move it across page boundaries.
+  const emotes = group.emotes.slice(0, limit);
   return (
-    <section aria-label={title} data-group={page.id}>
+    <section aria-label={title} data-group={group.id}>
       <h3>
-        <PickerIcon name={page.scope} />
+        <PickerIcon name={group.scope} />
         {title}
       </h3>
-      {hasEmotes && (
+      {emotes.length > 0 && (
         <div className="grid">
-          {page.emotes.map((emote) => (
-            <EmoteTile key={emote.code} emote={emote} animated={animated} onInsert={onInsert} />
+          {emotes.map((emote) => (
+            <EmoteTile
+              key={emote.code}
+              emote={emote}
+              animated={animated}
+              onInsert={onInsert}
+              watch={watch}
+            />
           ))}
         </div>
       )}
-      {hasNextPage && (
+      {group.emotes.length > limit && (
         <div
           className="page-end"
-          data-next-group={page.id}
-          data-next-offset={page.nextOffset}
+          data-next-group={group.id}
+          data-next-offset={limit}
           aria-hidden="true"
         />
       )}
-      {!hasEmotes && <p className="empty">{message('emoteUnavailable')}</p>}
+      {!emotes.length && <p className="empty">{message('emoteUnavailable')}</p>}
     </section>
   );
 }

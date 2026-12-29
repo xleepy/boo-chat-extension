@@ -145,6 +145,8 @@ async function exerciseGiantEmotes(): Promise<void> {
     'mixed-message',
     '  text (First\u034f), Glow https://example.com/a(b).  end  ',
   );
+  const suffix = ')]}'.repeat(150);
+  const brackets = rewardRow(root, 'brackets', 'First' + suffix + ' https://example.com/a([b])}!');
   const layered = rewardRow(root, 'layered-message', 'First BTTV ', 'Glow Spark');
   const native = rewardRow(root, 'native-message', ' Glow');
   const nativeControl = addNativeEmote(native.body);
@@ -233,6 +235,14 @@ async function exerciseGiantEmotes(): Promise<void> {
       'Ignore redemptions from another channel',
     );
     expect(!untracked.row.querySelector('.tcl-giant-emote'), 'Require a real, tracked redemption');
+    const bracketText = brackets.body.querySelector('.tcl-owned');
+    expect(bracketText?.querySelector('img[alt="First"]'), 'Match a code before a long suffix');
+    expect(
+      bracketText?.textContent === suffix + ' https://example.com/a([b])}!' &&
+        bracketText.querySelector('a.tcl-chat-link')?.getAttribute('href') ===
+          'https://example.com/a([b])',
+      'Preserve every unmatched closing bracket and keep balanced pairs inside links',
+    );
     const rendered = mixed.body.querySelector('.tcl-owned');
     expect(
       rendered?.textContent === '  text (),  https://example.com/a(b).  end  ',

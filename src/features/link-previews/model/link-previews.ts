@@ -2,7 +2,6 @@ import type { LocaleStore } from '@/shared/i18n';
 import {
   isEligibleBackgroundPreviewUrl,
   requestBackgroundPreviewAccess,
-  runPreviewTask,
 } from '@/entities/preview-image';
 import { changePreviewSite, refreshPreviewSites } from '@/entities/preview-site';
 import type { PreviewSitePurpose } from '@/entities/preview-site';
@@ -11,13 +10,11 @@ import type { ChoosePreview, PreviewDisplay, PreviewPlacement } from './preview'
 import { resolvePreviewSource } from './preview-source';
 import type { PreviewSource } from './preview-source';
 import { readPreview } from './preview-loader';
-import type { PreviewResult, PreviewSize } from './preview-loader';
+import type { PreviewSize, ReadyPreview } from './preview-loader';
 import { allowedPreviewTask, shouldDownloadImage } from './preview-policy';
 import type { BackgroundAccess, PreviewRequest, PreviewTask } from './preview-policy';
 import { watchPreviewZone } from './preview-zone';
 import type { PreviewZone } from './preview-zone';
-
-const timeoutMs = 8_000;
 
 type LoadTrigger = 'visibility' | 'selection';
 
@@ -29,13 +26,10 @@ interface LoadingPreview {
   readonly controller: AbortController;
   readonly trigger: LoadTrigger;
   readonly size?: PreviewSize;
-  deadline?: number;
 }
 
 type PreviewState =
-  | InactivePreview
-  | LoadingPreview
-  | (Extract<PreviewResult, { kind: 'ready' }> & { controller: AbortController });
+  InactivePreview | LoadingPreview | (ReadyPreview & { controller: AbortController });
 
 class LinkPreview {
   private readonly isBackgroundUrlEligible: boolean;
@@ -342,14 +336,14 @@ class LinkPreview {
       this.stop({ kind: 'failed' });
       this.refresh();
     };
-    // Header checks and downloads share the queue. Start the timeout only once a slot opens.
-    const read = () => {
-      pending.deadline = window.setTimeout(fail, timeoutMs);
-      return readPreview(request, this.source.requestUrl, pending.controller.signal);
-    };
     try {
       const isUrgent = trigger === 'selection';
-      const result = await runPreviewTask(pending.controller.signal, read, isUrgent);
+      const result = await readPreview(
+        request,
+        this.source.requestUrl,
+        pending.controller.signal,
+        isUrgent,
+      );
       if (this.state !== pending) {
         return;
       }
@@ -379,8 +373,6 @@ class LinkPreview {
       }
       this.backgroundAccess = 'needed';
       this.sync();
-    } finally {
-      window.clearTimeout(pending.deadline);
     }
   }
 
@@ -389,9 +381,6 @@ class LinkPreview {
     this.watch();
     const state = this.state;
     this.state = next;
-    if (state.kind === 'loading') {
-      window.clearTimeout(state.deadline);
-    }
     if (state.kind === 'loading' || state.kind === 'ready') {
       state.controller.abort();
     }

@@ -148,6 +148,16 @@ export class ChatRows {
       if (!element) {
         continue;
       }
+      // MutationObserver can still report edits inside a detached subtree. Release any
+      // rows removed from it, but never queue the detached target for another frame.
+      for (const node of record.removedNodes) {
+        if (node instanceof Element) {
+          this.releaseRemoved(node);
+        }
+      }
+      if (!this.root?.contains(element)) {
+        continue;
+      }
       if (record.attributeName === 'data-a-target' && element instanceof HTMLElement) {
         this.updateRowBoundary(element);
       }
@@ -164,11 +174,6 @@ export class ChatRows {
           this.enqueueWithin(node);
         }
       }
-      for (const node of record.removedNodes) {
-        if (node instanceof Element) {
-          this.releaseRemoved(node);
-        }
-      }
     }
     this.requestFrame();
   }
@@ -180,8 +185,15 @@ export class ChatRows {
     if (container instanceof HTMLElement) {
       this.releaseRow(container);
     }
-    for (const row of container.querySelectorAll<HTMLElement>(ROW)) {
-      this.releaseRow(row);
+    // A removed subtree can already have lost Twitch's row classes. Check its nodes by
+    // identity so that both rendered and still-queued rows are released, even in a hidden tab.
+    for (const node of container.querySelectorAll('*')) {
+      if (!(node instanceof HTMLElement)) {
+        continue;
+      }
+      if (this.rowStates.has(node) || this.queue.has(node)) {
+        this.releaseRow(node);
+      }
     }
   }
 

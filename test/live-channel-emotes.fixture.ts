@@ -198,6 +198,29 @@ async function checkChannelResponses(): Promise<void> {
   }
 }
 
+function checkPendingExpiry(sets: ChatEmoteSets, socket: FixtureSocket, original: EmoteSet): void {
+  const realNow = Date.now;
+  let now = realNow();
+  Date.now = () => now;
+  try {
+    socket.receive({ name: 'emote_delete', data: { channel: bttvChannel, emoteId: addedId } });
+    // The socket stays live through a REST outage lasting the full cache lifetime.
+    now += 15 * 60_000;
+    socket.receive({
+      name: 'emote_create',
+      data: { channel: bttvChannel, emote: { id: caughtUpId, code: 'Recent' } },
+    });
+
+    // A wall-clock correction before the next response must not revive an expired removal.
+    now -= 1_000;
+    sets.replace('betterTTV', 'channel', original);
+    const codes = sets.current.betterTTV.channel.emotes.map((emote) => emote.code);
+    expect(codes.join() === 'Wave,Recent', 'Expire old events without dropping the new addition');
+  } finally {
+    Date.now = realNow;
+  }
+}
+
 function checkEmoteSetSnapshots(): void {
   let updates = 0;
   const sets = new ChatEmoteSets({
@@ -234,7 +257,8 @@ function checkEmoteSetSnapshots(): void {
     expect(sets.current === live, 'Keep a pending addition when the alias is unchanged');
 
     const confirmed = [{ ...live.betterTTV.channel.emotes[0], width: 42 }];
-    sets.replace('betterTTV', 'channel', { emotes: confirmed });
+    const changed = sets.replace('betterTTV', 'channel', { emotes: confirmed });
+    expect(changed, 'Report a change to the published emote dimensions');
     const saved = sets.current;
     expect(
       saved.betterTTV.channel.emotes === confirmed,
@@ -245,13 +269,53 @@ function checkEmoteSetSnapshots(): void {
       'Preserve the live snapshot',
     );
 
+    const sameSet = structuredClone(saved.betterTTV.channel);
+    const changedOnRepeat = sets.replace('betterTTV', 'channel', sameSet);
+    expect(
+      changedOnRepeat === false,
+      'Skip rebuilding the catalog after an identical worker reply',
+    );
+    expect(sets.current === saved, 'Share the published objects after an identical worker reply');
     socket.receive(unchangedAlias);
     expect(sets.current === saved, 'Keep the confirmed set when the alias is unchanged');
     expect(updates === 1, 'Only the initial addition should notify the catalog');
 
+    const [wave] = confirmed;
+    const alias = { ...wave, code: 'Alias' };
+    sets.replace('betterTTV', 'global', { emotes: [wave, alias] });
+    sets.replace('betterTTV', 'global', { emotes: [alias, wave] });
+    expect(sets.current.betterTTV.global.emotes[0] === alias, 'Preserve the order of aliases');
+    const unlisted = { ...alias, listed: false };
+    sets.replace('betterTTV', 'global', { emotes: [unlisted, wave] });
+    expect(
+      !sets.current.betterTTV.global.emotes[0].listed,
+      'Keep listing changes for later filtering even if the current catalog is unchanged',
+    );
+
+    checkPendingExpiry(sets, socket, saved.betterTTV.channel);
     sets.resetChannel();
     expect(!sets.current.betterTTV.channel.emotes.length, 'Clear channel emotes on navigation');
     expect(saved.betterTTV.channel.emotes === confirmed, 'Keep the previous channel snapshot');
+  } finally {
+    sets.watchChannel(undefined, defaults);
+  }
+}
+
+function checkSevenTVSubscriptionChange(): void {
+  const sets = new ChatEmoteSets({ onChannelRefresh() {}, onLiveChange() {} });
+  sets.watchChannel(channelId, { sevenTV: true, betterTTV: false, ffz: false });
+  try {
+    const replaceSet = (setId: string) =>
+      sets.replace('sevenTV', 'channel', { emotes: [], sevenTVChannel: { userId, setId } });
+    replaceSet(firstSet);
+    const previous = latestSocket('events.7tv.io');
+    expect(previous, 'Watch the initial empty 7TV set');
+    const changed = replaceSet(secondSet);
+    expect(changed === false, 'A subscription change alone does not affect the emote list');
+    const current = latestSocket('events.7tv.io');
+    expect(previous.closed && current, 'Switch subscriptions even when both sets are empty');
+    current.receive({ op: 1, d: {} });
+    expect(current.sent[0].includes(secondSet), 'Subscribe to the replacement set');
   } finally {
     sets.watchChannel(undefined, defaults);
   }
@@ -315,6 +379,7 @@ async function exercise(): Promise<void> {
     },
   });
   checkEmoteSetSnapshots();
+  checkSevenTVSubscriptionChange();
   await import('@/app/entrypoints/worker');
 
   expect(onMessage, 'The worker should listen for emote requests');

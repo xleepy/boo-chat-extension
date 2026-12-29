@@ -52,6 +52,14 @@ class PageObserver {
     this.targets.add(target);
   }
 
+  unobserve(target: Element): void {
+    this.targets.delete(target);
+  }
+
+  watches(target: Element): boolean {
+    return this.targets.has(target);
+  }
+
   disconnect(): void {
     this.targets.clear();
   }
@@ -60,10 +68,16 @@ class PageObserver {
     return [];
   }
 
-  reach(target: Element): void {
-    expect(this.targets.has(target), 'The current page end must be observed after rendering');
-    this.onIntersect([{ target, isIntersecting: true }]);
+  report(target: Element, isIntersecting = true): void {
+    expect(this.watches(target), 'Only report observed elements');
+    this.onIntersect([{ target, isIntersecting }]);
   }
+}
+
+function observerFor(target: Element): PageObserver {
+  const observer = observers.find((observer) => observer.watches(target));
+  expect(observer, 'The mounted target should be observed');
+  return observer;
 }
 
 function checkRecentEmotes(sample: Emote): void {
@@ -200,18 +214,29 @@ async function exercisePicker(): Promise<void> {
   }));
   checkRecentEmotes(emotes[0]);
   checkFrankerFaceZPriority(emotes[0]);
-  const channel: Emote = { ...emotes[0], provider: 'ffz', code: 'fallDamage', id: '739826' };
+  let ffzCodeReads = 0;
+  const channel: Emote = {
+    ...emotes[0],
+    provider: 'ffz',
+    get code() {
+      ffzCodeReads++;
+      return 'fallDamage';
+    },
+    id: '739826',
+  };
   const global = { ...channel, code: 'CatBag', id: '25927' };
   const hidden = { ...channel, code: 'ZrehplaR', id: '9', hidden: true };
-  const catalog = createEmoteCatalog(
-    'fixture_channel',
-    {
-      sevenTV: { channel: { emotes }, global: { emotes: [] } },
-      betterTTV: { channel: { emotes: [] }, global: { emotes: [] } },
-      ffz: { channel: { emotes: [channel] }, global: { emotes: [global, hidden] } },
-    },
-    settings,
-  );
+  const channelCatalog = (items: readonly Emote[]) =>
+    createEmoteCatalog(
+      'fixture_channel',
+      {
+        sevenTV: { channel: { emotes: items }, global: { emotes: [] } },
+        betterTTV: { channel: { emotes: [] }, global: { emotes: [] } },
+        ffz: { channel: { emotes: [channel] }, global: { emotes: [global, hidden] } },
+      },
+      settings,
+    );
+  const catalog = channelCatalog(emotes);
   const emptyCatalog: EmoteCatalog = {
     byCode: new Map(),
     groups: catalog.groups.map((group) => ({ ...group, emotes: [] })),
@@ -303,16 +328,32 @@ async function exercisePicker(): Promise<void> {
     await waitForButtons(24, 'The picker should render the first page');
     const firstButton = buttons()[0];
     const pageEnd = find(root, '.page-end');
-    const observations = observers[0].observations;
+    const pagination = observerFor(pageEnd);
+    const observations = pagination.observations;
     palette.showChannelAvatar(image);
     await waitForCommit(
       () => root.querySelector<HTMLImageElement>('.source-avatar img')?.src === image,
       'The avatar should render in the existing picker',
     );
-    equal(observers[0].observations, observations, 'The avatar should not restart pagination');
-    observers[0].reach(pageEnd);
+    equal(pagination.observations, observations, 'The avatar should not restart pagination');
+    pagination.report(pageEnd);
     await waitForButtons(30, 'Reaching the page end should reveal the rest of the group');
     equal(buttons()[0], firstButton, 'The first emote button should survive pagination');
+    const focused = find<HTMLButtonElement>(root, 'button[aria-label="Fixture24"]');
+    focused.focus();
+    equal(root.activeElement, focused, 'Focus the first emote of the second page');
+    current = snapshot(channelCatalog(emotes.slice(1)), 'ready');
+    palette.refresh();
+    await waitForButtons(29, 'Apply a live removal before the focused emote');
+    equal(
+      root.activeElement,
+      focused,
+      'Keep focus when a live update shifts an emote across pages',
+    );
+    current = snapshot(catalog, 'ready');
+    palette.refresh();
+    await waitForButtons(30, 'Restore the first emote');
+    equal(root.activeElement, focused, 'Keep focus when the emote returns to the second page');
     palette.focusSearch();
     scroller.scrollTop = scroller.scrollHeight;
     expect(scroller.scrollTop > 0, 'Start at the end of the catalog');
@@ -323,11 +364,26 @@ async function exercisePicker(): Promise<void> {
     equal(search.value, 'fixture', 'Rapid input should keep the last query');
     equal(root.activeElement, search, 'Searching keeps the input focused');
     equal(scroller.scrollTop, 0, 'The new search starts at the top after rendering');
-    observers[0].reach(find(root, '.page-end'));
+    const readsBeforePaging = ffzCodeReads;
+    pagination.report(find(root, '.page-end'));
     await waitForButtons(30, 'A second page should include the extra search match');
+    equal(ffzCodeReads, readsBeforePaging, 'Paging must not repeat the search across providers');
     expect(!root.querySelector('.page-end'), 'Finish paging after the final match');
+    const tile = find<HTMLButtonElement>(root, 'button.emote');
+    const thumbnails = observerFor(tile);
+    const height = scroller.scrollHeight;
+    thumbnails.report(tile, false);
+    await waitForCommit(() => !tile.querySelector('img'), 'Release a distant thumbnail');
+    equal(scroller.scrollHeight, height, 'Keep the grid stable without offscreen images');
+    equal(tile.getAttribute('aria-label'), 'Fixture0', 'Keep the offscreen button accessible');
+    thumbnails.report(tile);
+    await waitForCommit(
+      () => tile.querySelector<HTMLImageElement>('img')?.src === image,
+      'Restore the thumbnail when scrolling back',
+    );
     type('Fixture29');
     await waitForButtons(1, 'Searching should filter the catalog');
+    expect(!thumbnails.watches(tile), 'Release a tile when it leaves the search results');
     type('');
     await waitForButtons(24, 'Clearing the search should reset pagination');
     equal(requests.length, 0, '7TV catalog updates should leave the Twitch loader idle');
@@ -443,7 +499,7 @@ async function exercisePicker(): Promise<void> {
     const lockedEmote = find<HTMLButtonElement>(root, 'button:has([data-tcl-code="OtherEmote"])');
     equal(lockedEmote.disabled, true, 'Locked Twitch emotes should be disabled');
     equal(buttons().length, 24, 'The Twitch catalog should start with one page');
-    observers.at(-1)?.reach(find(root, '[data-next-group="twitch-channel"]'));
+    pagination.report(find(root, '[data-next-group="twitch-channel"]'));
     await waitForButtons(26, 'Twitch pagination should work after the list loads');
   } finally {
     palette.disconnect();

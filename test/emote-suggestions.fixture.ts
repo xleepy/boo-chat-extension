@@ -88,11 +88,13 @@ async function exerciseSuggestions(): Promise<void> {
     status: mapEmoteProviders(() => ({ channel: 'ready', global: 'ready' })),
   };
   let settings = defaults;
+  let catalogReads = 0;
   const composer = new EmoteComposer({
     settings: () => settings,
     locale: createLocaleStore('en'),
     emotes: {
       get current() {
+        catalogReads++;
         return current;
       },
       retryFailed() {},
@@ -179,6 +181,19 @@ async function exerciseSuggestions(): Promise<void> {
     expect(codes() === 'FixtureWave FixtureClap CatBag', 'Offer visible codes from all providers');
     expect(dock.lang === 'en', 'Mount the localized list on the first query');
     expect(getComputedStyle(tray).visibility === 'hidden', 'Hide the empty Twitch tray');
+
+    type(':unmatched');
+    const readsAfterInput = catalogReads;
+    document.dispatchEvent(new Event('selectionchange'));
+    await nextSuggestionsFrame();
+    expect(catalogReads === readsAfterInput, 'Do not search twice when input also moves the caret');
+    editor.setSelectionRange(1, 1);
+    document.dispatchEvent(new Event('selectionchange'));
+    await nextSuggestionsFrame();
+    expect(
+      codes() === 'FixtureWave FixtureClap CatBag',
+      'Search again when the caret changes the token',
+    );
 
     type('before :cat');
     expect(codes() === 'CatBag', 'Suggest a matching FFZ emote');

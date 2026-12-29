@@ -5,18 +5,12 @@ import { useI18n } from '@/shared/ui/i18n';
 import { availableRecentEmotes, emoteProviders } from '@/entities/emote';
 import type { EmoteGroup, EmoteScope, EmoteSelection } from '@/entities/emote';
 import { GROUP_PAGE_SIZE, pickerScope } from '../model/palette-types';
-import type {
-  PickerGroup,
-  PickerPage,
-  PickerState,
-  PickerStore,
-  TwitchCatalog,
-} from '../model/palette-types';
+import type { PickerGroup, PickerState, PickerStore, TwitchCatalog } from '../model/palette-types';
 import { CatalogPage } from './catalog-page';
 
 function selectCatalog(state: PickerState) {
-  const { provider, query, settings, limits } = state;
-  const page = { limits, needle: query.trim().toLowerCase(), animated: settings.animatedEmotes };
+  const { provider, query, settings } = state;
+  const page = { needle: query.trim().toLowerCase(), animated: settings.animatedEmotes };
   if (provider === 'twitch') {
     return { ...page, provider, twitchCatalog: state.twitchCatalog } as const;
   }
@@ -72,54 +66,45 @@ function sourceGroups(
   return { groups: visible, loading, failed };
 }
 
-function catalogPages(
-  groups: readonly PickerGroup[],
-  needle: string,
-  limits: PickerState['limits'],
-): PickerPage[] {
-  const pages: PickerPage[] = [];
-  for (const group of groups) {
-    const limit = limits.get(group.id) ?? GROUP_PAGE_SIZE;
-    let { emotes } = group;
-    if (needle) {
-      // One extra match tells us whether to offer another page.
-      emotes = emotes
-        .values()
-        .filter((emote) => emote.code.toLowerCase().includes(needle))
-        .take(limit + 1)
-        .toArray();
-      if (!emotes.length) {
-        continue;
-      }
-    }
-    let nextOffset: number | undefined;
-    if (emotes.length > limit) {
-      nextOffset = limit;
-    }
-    pages.push({ ...group, emotes: emotes.slice(0, limit), nextOffset });
+function matchingGroups(groups: readonly PickerGroup[], needle: string): readonly PickerGroup[] {
+  if (!needle) {
+    return groups;
   }
-  return pages;
+  const matches: PickerGroup[] = [];
+  for (const group of groups) {
+    const emotes = group.emotes.filter((emote) => emote.code.toLowerCase().includes(needle));
+    if (emotes.length) {
+      matches.push({ ...group, emotes });
+    }
+  }
+  return matches;
 }
 
 function CatalogPages({
-  pages,
+  groups,
+  store,
   animated,
   onInsert,
   observePageEnds,
 }: {
-  pages: readonly PickerPage[];
+  groups: readonly PickerGroup[];
+  store: PickerStore;
   animated: boolean;
   onInsert: (emote: EmoteSelection) => void;
   observePageEnds: () => (() => void) | undefined;
 }) {
-  useLayoutEffect(() => {
-    if (pages.some((page) => page.nextOffset !== undefined)) {
-      return observePageEnds();
-    }
-  }, [pages, observePageEnds]);
+  // Advancing a page must not rerun the search in PickerCatalog.
+  const limits = useStore(store, (state) => state.limits);
+  useLayoutEffect(() => observePageEnds(), [groups, limits, observePageEnds]);
 
-  return pages.map((page) => (
-    <CatalogPage key={page.id} page={page} animated={animated} onInsert={onInsert} />
+  return groups.map((group) => (
+    <CatalogPage
+      key={group.id}
+      group={group}
+      limit={limits.get(group.id) ?? GROUP_PAGE_SIZE}
+      animated={animated}
+      onInsert={onInsert}
+    />
   ));
 }
 
@@ -140,7 +125,7 @@ export function PickerCatalog({
 }) {
   const { message } = useI18n();
   const state = useStore(store, useShallow(selectCatalog));
-  const { needle, animated, limits } = state;
+  const { needle, animated } = state;
   let groups: readonly PickerGroup[];
   let loading = false;
   let failed = false;
@@ -175,8 +160,8 @@ export function PickerCatalog({
     ({ groups, loading, failed } = sourceGroups(state, state.scope, needle !== ''));
   }
 
-  const pages = catalogPages(groups, needle, limits);
-  if (!pages.length && !loading && !failed) {
+  const matches = matchingGroups(groups, needle);
+  if (!matches.length && !loading && !failed) {
     let label = message('emoteUnavailable');
     if (needle) {
       label = message('emoteNoMatches');
@@ -207,7 +192,8 @@ export function PickerCatalog({
         </>
       )}
       <CatalogPages
-        pages={pages}
+        groups={matches}
+        store={store}
         animated={animated}
         onInsert={onInsert}
         observePageEnds={observePageEnds}

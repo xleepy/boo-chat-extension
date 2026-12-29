@@ -1,6 +1,7 @@
 import { watchBetterTTVChannel } from '../api/betterttv';
 import { watchSevenTVChannel } from '../api/seventv-events';
 import { BetterTTVChannelChanges } from './betterttv-channel-changes';
+import { sameEmoteList } from './emote-catalog';
 import { emoteProviders, mapEmoteProviders } from './emotes';
 import type {
   Emote,
@@ -33,15 +34,25 @@ export class ChatEmoteSets {
     return this.sets;
   }
 
-  replace(provider: EmoteProvider, scope: EmoteScope, { emotes, sevenTVChannel }: EmoteSet): void {
-    if (scope === 'channel' && provider === 'betterTTV') {
-      this.updateEmotes(provider, scope, this.betterTTVChanges.reconcile(emotes));
-      return;
+  // Only list changes require a catalog rebuild. A new 7TV subscription can have the same emotes.
+  replace(
+    provider: EmoteProvider,
+    scope: EmoteScope,
+    { emotes, sevenTVChannel }: EmoteSet,
+  ): boolean {
+    const isBetterTTVChannel = scope === 'channel' && provider === 'betterTTV';
+    const next = isBetterTTVChannel ? this.betterTTVChanges.reconcile(emotes) : emotes;
+    const emotesChanged = !sameEmoteList(this.sets[provider][scope].emotes, next);
+    if (emotesChanged) {
+      this.updateEmotes(provider, scope, next);
     }
-    this.updateEmotes(provider, scope, emotes);
-    if (scope === 'global' || provider !== 'sevenTV') {
-      return;
+    if (scope === 'channel' && provider === 'sevenTV') {
+      this.updateSevenTVChannel(sevenTVChannel);
     }
+    return emotesChanged;
+  }
+
+  private updateSevenTVChannel(sevenTVChannel: SevenTVChannel | undefined): void {
     const previous = this.sevenTVChannel;
     const sameSubscription =
       previous?.userId === sevenTVChannel?.userId && previous?.setId === sevenTVChannel?.setId;
@@ -77,9 +88,6 @@ export class ChatEmoteSets {
 
   private updateEmotes(provider: EmoteProvider, scope: EmoteScope, emotes: readonly Emote[]): void {
     const sets = this.sets[provider];
-    if (sets[scope].emotes === emotes) {
-      return;
-    }
     this.sets = {
       ...this.sets,
       [provider]: { ...sets, [scope]: { emotes } },
