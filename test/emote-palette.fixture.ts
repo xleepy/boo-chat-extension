@@ -226,15 +226,17 @@ async function exercisePicker(): Promise<void> {
   };
   const global = { ...channel, code: 'CatBag', id: '25927' };
   const hidden = { ...channel, code: 'ZrehplaR', id: '9', hidden: true };
-  const catalog = createEmoteCatalog(
-    'fixture_channel',
-    {
-      sevenTV: { channel: { emotes }, global: { emotes: [] } },
-      betterTTV: { channel: { emotes: [] }, global: { emotes: [] } },
-      ffz: { channel: { emotes: [channel] }, global: { emotes: [global, hidden] } },
-    },
-    settings,
-  );
+  const channelCatalog = (items: readonly Emote[]) =>
+    createEmoteCatalog(
+      'fixture_channel',
+      {
+        sevenTV: { channel: { emotes: items }, global: { emotes: [] } },
+        betterTTV: { channel: { emotes: [] }, global: { emotes: [] } },
+        ffz: { channel: { emotes: [channel] }, global: { emotes: [global, hidden] } },
+      },
+      settings,
+    );
+  const catalog = channelCatalog(emotes);
   const emptyCatalog: EmoteCatalog = {
     byCode: new Map(),
     groups: catalog.groups.map((group) => ({ ...group, emotes: [] })),
@@ -337,6 +339,21 @@ async function exercisePicker(): Promise<void> {
     pagination.report(pageEnd);
     await waitForButtons(30, 'Reaching the page end should reveal the rest of the group');
     equal(buttons()[0], firstButton, 'The first emote button should survive pagination');
+    const focused = find<HTMLButtonElement>(root, 'button[aria-label="Fixture24"]');
+    focused.focus();
+    equal(root.activeElement, focused, 'Focus the first emote of the second page');
+    current = snapshot(channelCatalog(emotes.slice(1)), 'ready');
+    palette.refresh();
+    await waitForButtons(29, 'Apply a live removal before the focused emote');
+    equal(
+      root.activeElement,
+      focused,
+      'Keep focus when a live update shifts an emote across pages',
+    );
+    current = snapshot(catalog, 'ready');
+    palette.refresh();
+    await waitForButtons(30, 'Restore the first emote');
+    equal(root.activeElement, focused, 'Keep focus when the emote returns to the second page');
     palette.focusSearch();
     scroller.scrollTop = scroller.scrollHeight;
     expect(scroller.scrollTop > 0, 'Start at the end of the catalog');

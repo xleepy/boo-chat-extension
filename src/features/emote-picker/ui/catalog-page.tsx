@@ -1,10 +1,9 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import type { MouseEvent } from 'react';
 import type { Translate } from '@/shared/i18n';
 import { useI18n } from '@/shared/ui/i18n';
 import type { EmoteSelection } from '@/entities/emote';
 import { emoteProviderNames, emoteSource } from '@/entities/emote';
-import { GROUP_PAGE_SIZE } from '../model/palette-types';
 import type { PickerEmote, PickerGroup } from '../model/palette-types';
 import { groupTitleKeys } from './group-title-keys';
 import { PickerIcon } from './picker-icons';
@@ -46,12 +45,14 @@ function createThumbnailWatcher() {
 }
 
 interface TileOptions {
+  emote: PickerEmote;
   animated: boolean;
   onInsert: (emote: EmoteSelection) => void;
   watch: ReturnType<typeof createThumbnailWatcher>;
 }
 
-function EmoteTile({ emote, animated, onInsert, watch }: TileOptions & { emote: PickerEmote }) {
+// Paging rebuilds the list of elements. Skip buttons whose emote and controls have not changed.
+const EmoteTile = memo(function EmoteTile({ emote, animated, onInsert, watch }: TileOptions) {
   const { message } = useI18n();
   const [visible, setVisible] = useState(true);
   // Only release the image. Keep the button in the grid and keyboard navigation order.
@@ -97,28 +98,7 @@ function EmoteTile({ emote, animated, onInsert, watch }: TileOptions & { emote: 
       {emote.locked && <PickerIcon name="lock" />}
     </button>
   );
-}
-
-// Appending a batch leaves the inputs of every previous batch unchanged.
-function EmoteBatch({
-  emotes,
-  offset,
-  animated,
-  onInsert,
-  watch,
-}: TileOptions & { emotes: readonly PickerEmote[]; offset: number }) {
-  return emotes
-    .slice(offset, offset + GROUP_PAGE_SIZE)
-    .map((emote) => (
-      <EmoteTile
-        key={emote.code}
-        emote={emote}
-        animated={animated}
-        onInsert={onInsert}
-        watch={watch}
-      />
-    ));
-}
+});
 
 export function CatalogPage({
   group,
@@ -134,21 +114,20 @@ export function CatalogPage({
   const { message } = useI18n();
   const [watch] = useState(createThumbnailWatcher);
   const title = groupTitle(group, message);
-  const count = Math.min(group.emotes.length, limit);
-  const batches = Math.ceil(count / GROUP_PAGE_SIZE);
+  // Keep each button under the same parent when live updates move it across page boundaries.
+  const emotes = group.emotes.slice(0, limit);
   return (
     <section aria-label={title} data-group={group.id}>
       <h3>
         <PickerIcon name={group.scope} />
         {title}
       </h3>
-      {count > 0 && (
+      {emotes.length > 0 && (
         <div className="grid">
-          {Array.from({ length: batches }, (_, index) => (
-            <EmoteBatch
-              key={index}
-              emotes={group.emotes}
-              offset={index * GROUP_PAGE_SIZE}
+          {emotes.map((emote) => (
+            <EmoteTile
+              key={emote.code}
+              emote={emote}
               animated={animated}
               onInsert={onInsert}
               watch={watch}
@@ -164,7 +143,7 @@ export function CatalogPage({
           aria-hidden="true"
         />
       )}
-      {!count && <p className="empty">{message('emoteUnavailable')}</p>}
+      {!emotes.length && <p className="empty">{message('emoteUnavailable')}</p>}
     </section>
   );
 }
