@@ -198,6 +198,29 @@ async function checkChannelResponses(): Promise<void> {
   }
 }
 
+function checkPendingExpiry(sets: ChatEmoteSets, socket: FixtureSocket, original: EmoteSet): void {
+  const realNow = Date.now;
+  let now = realNow();
+  Date.now = () => now;
+  try {
+    socket.receive({ name: 'emote_delete', data: { channel: bttvChannel, emoteId: addedId } });
+    // The socket stays live through a REST outage lasting the full cache lifetime.
+    now += 15 * 60_000;
+    socket.receive({
+      name: 'emote_create',
+      data: { channel: bttvChannel, emote: { id: caughtUpId, code: 'Recent' } },
+    });
+
+    // A wall-clock correction before the next response must not revive an expired removal.
+    now -= 1_000;
+    sets.replace('betterTTV', 'channel', original);
+    const codes = sets.current.betterTTV.channel.emotes.map((emote) => emote.code);
+    expect(codes.join() === 'Wave,Recent', 'Expire old events without dropping the new addition');
+  } finally {
+    Date.now = realNow;
+  }
+}
+
 function checkEmoteSetSnapshots(): void {
   let updates = 0;
   const sets = new ChatEmoteSets({
@@ -245,10 +268,25 @@ function checkEmoteSetSnapshots(): void {
       'Preserve the live snapshot',
     );
 
+    sets.replace('betterTTV', 'channel', structuredClone(saved.betterTTV.channel));
+    expect(sets.current === saved, 'Share the published objects after an identical worker reply');
     socket.receive(unchangedAlias);
     expect(sets.current === saved, 'Keep the confirmed set when the alias is unchanged');
     expect(updates === 1, 'Only the initial addition should notify the catalog');
 
+    const [wave] = confirmed;
+    const alias = { ...wave, code: 'Alias' };
+    sets.replace('betterTTV', 'global', { emotes: [wave, alias] });
+    sets.replace('betterTTV', 'global', { emotes: [alias, wave] });
+    expect(sets.current.betterTTV.global.emotes[0] === alias, 'Preserve the order of aliases');
+    const unlisted = { ...alias, listed: false };
+    sets.replace('betterTTV', 'global', { emotes: [unlisted, wave] });
+    expect(
+      !sets.current.betterTTV.global.emotes[0].listed,
+      'Keep listing changes for later filtering even if the current catalog is unchanged',
+    );
+
+    checkPendingExpiry(sets, socket, saved.betterTTV.channel);
     sets.resetChannel();
     expect(!sets.current.betterTTV.channel.emotes.length, 'Clear channel emotes on navigation');
     expect(saved.betterTTV.channel.emotes === confirmed, 'Keep the previous channel snapshot');

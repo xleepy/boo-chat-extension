@@ -92,6 +92,22 @@ function sameChatEmote(first: Emote, second: Emote): boolean {
   return first.overlay === second.overlay;
 }
 
+// Worker replies clone every object. Compare the source list before filtering or resolving
+// collisions, since a filtered alias can win after a settings change.
+export function sameEmoteList(previous: readonly Emote[], next: readonly Emote[]): boolean {
+  if (previous.length !== next.length) {
+    return false;
+  }
+  return previous.every((emote, index) => {
+    const other = next[index];
+    const visibilityChanged = emote.listed !== other.listed || emote.hidden !== other.hidden;
+    if (emote.code !== other.code || visibilityChanged) {
+      return false;
+    }
+    return sameChatEmote(emote, other);
+  });
+}
+
 // Ordering and visibility affect selection. Only a change to a resolved code affects chat.
 export function compareEmoteCatalog(
   previous: EmoteCatalog,

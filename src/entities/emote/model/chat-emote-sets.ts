@@ -1,6 +1,7 @@
 import { watchBetterTTVChannel } from '../api/betterttv';
 import { watchSevenTVChannel } from '../api/seventv-events';
 import { BetterTTVChannelChanges } from './betterttv-channel-changes';
+import { sameEmoteList } from './emote-catalog';
 import { emoteProviders, mapEmoteProviders } from './emotes';
 import type {
   Emote,
@@ -34,11 +35,11 @@ export class ChatEmoteSets {
   }
 
   replace(provider: EmoteProvider, scope: EmoteScope, { emotes, sevenTVChannel }: EmoteSet): void {
-    if (scope === 'channel' && provider === 'betterTTV') {
-      this.updateEmotes(provider, scope, this.betterTTVChanges.reconcile(emotes));
-      return;
+    const isBetterTTVChannel = scope === 'channel' && provider === 'betterTTV';
+    const next = isBetterTTVChannel ? this.betterTTVChanges.reconcile(emotes) : emotes;
+    if (!sameEmoteList(this.sets[provider][scope].emotes, next)) {
+      this.updateEmotes(provider, scope, next);
     }
-    this.updateEmotes(provider, scope, emotes);
     if (scope === 'global' || provider !== 'sevenTV') {
       return;
     }
@@ -77,9 +78,6 @@ export class ChatEmoteSets {
 
   private updateEmotes(provider: EmoteProvider, scope: EmoteScope, emotes: readonly Emote[]): void {
     const sets = this.sets[provider];
-    if (sets[scope].emotes === emotes) {
-      return;
-    }
     this.sets = {
       ...this.sets,
       [provider]: { ...sets, [scope]: { emotes } },
