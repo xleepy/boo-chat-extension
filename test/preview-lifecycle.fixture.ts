@@ -1,3 +1,4 @@
+import { runPreviewTask } from '@/entities/preview-image';
 import { readPreview } from '@/features/link-previews/model/preview-loader';
 import { allowedPreviewTask } from '@/features/link-previews/model/preview-policy';
 import { expect, rejectionOf, runFixture } from './browser-fixture';
@@ -189,12 +190,45 @@ async function checkSharedImage(): Promise<void> {
   }
 }
 
+async function checkSharedPriority(): Promise<void> {
+  const originalFetch = window.fetch;
+  const controller = new AbortController();
+  const { signal } = controller;
+  const gate = Promise.withResolvers<void>();
+  const blockers = Array.from({ length: 2 }, () => runPreviewTask(signal, () => gate.promise));
+  // The third slot opens first, leaving room for exactly one of the queued images.
+  const firstSlot = runPreviewTask(signal, async () => {});
+  const requests: string[] = [];
+  try {
+    window.fetch = async (url) => {
+      requests.push(String(url));
+      return gifResponse();
+    };
+    const first = new URL('https://images.example.test/first.gif');
+    const chosen = new URL('https://images.example.test/chosen.gif');
+    const downloads = [
+      readPreview('image', first, signal),
+      readPreview('image', chosen, signal),
+      readPreview('image', chosen, signal, true),
+    ];
+    await Promise.all([firstSlot, ...downloads]);
+    expect(requests[0] === chosen.href, 'Prioritize a chosen image already waiting in the queue');
+    expect(requests.length === 2 && requests[1] === first.href, 'Share the promoted download');
+  } finally {
+    gate.resolve();
+    controller.abort();
+    window.fetch = originalFetch;
+    await Promise.all(blockers);
+  }
+}
+
 const result = document.querySelector<HTMLOutputElement>('#result')!;
 async function exercisePreview(): Promise<void> {
   checkPolicy();
   await checkCancellation();
   await checkPixelBudget();
   await checkSharedImage();
+  await checkSharedPriority();
 }
 
 void runFixture(result, exercisePreview);

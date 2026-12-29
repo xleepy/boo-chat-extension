@@ -3,6 +3,7 @@ import {
   fetchPreviewImage,
   hasPreviewHeaders,
   maxPreviewPixels,
+  prioritizePreviewTask,
   runPreviewTask,
 } from '@/entities/preview-image';
 import type { ImagePreviewRequest, PreviewRequest } from './preview-policy';
@@ -114,9 +115,12 @@ export async function readPreview(
   const image = images.getOrInsertComputed(key, () => {
     const controller = new AbortController();
     const load = () => loadPreview(request, url, controller.signal);
-    const result = runPreviewTask(controller.signal, load, urgent);
+    const result = runPreviewTask(controller.signal, load);
     return { controller, result, readers: 0 };
   });
+  if (urgent) {
+    prioritizePreviewTask(image.controller.signal);
+  }
   image.readers++;
   const reader = Promise.withResolvers<PreviewResult | undefined>();
   const release = () => {

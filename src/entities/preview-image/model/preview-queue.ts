@@ -1,11 +1,11 @@
 const maxRunning = 3;
 
-const waiting: (() => void)[] = [];
+const waiting: { signal: AbortSignal; start: () => void }[] = [];
 let running = 0;
 
 function startWaiting(): void {
   while (running < maxRunning && waiting.length) {
-    waiting.shift()?.();
+    waiting.shift()?.start();
   }
 }
 
@@ -17,8 +17,9 @@ function waitForSlot(signal: AbortSignal, urgent: boolean): Promise<void> {
       running++;
       resolve();
     };
+    const entry = { signal, start };
     const drop = () => {
-      const index = waiting.indexOf(start);
+      const index = waiting.indexOf(entry);
       if (index >= 0) {
         waiting.splice(index, 1);
       }
@@ -26,12 +27,21 @@ function waitForSlot(signal: AbortSignal, urgent: boolean): Promise<void> {
     };
     signal.addEventListener('abort', drop, { once: true });
     if (urgent) {
-      waiting.unshift(start);
+      waiting.unshift(entry);
     } else {
-      waiting.push(start);
+      waiting.push(entry);
     }
     startWaiting();
   });
+}
+
+// A manual selection can join an automatic download after it was queued.
+export function prioritizePreviewTask(signal: AbortSignal): void {
+  const index = waiting.findIndex((entry) => entry.signal === signal);
+  if (index > 0) {
+    const [entry] = waiting.splice(index, 1);
+    waiting.unshift(entry);
+  }
 }
 
 /**

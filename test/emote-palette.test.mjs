@@ -665,8 +665,9 @@ async function checkEmoteReplacement(input) {
 }
 
 testInBrowser(
-  'preview consent is independent of host access and cancellation releases a decoding image',
+  'preview consent is independent of host access and shared images honor cancellation and priority',
   'preview-lifecycle.fixture.ts',
+  (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
 );
 testInBrowser(
   'image previews bound downloads, decode animations, and preserve separate link permissions',
