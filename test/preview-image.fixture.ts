@@ -767,6 +767,60 @@ async function checkSiteUpdates(): Promise<void> {
   onChanged.emit({ previewSites: { newValue: [origin] } });
   await cancelled;
   expect(updates.length === count, 'Stop both refreshes and storage events on unsubscribe');
+  await checkOverlappingSiteReads();
+}
+
+async function checkOverlappingSiteReads(): Promise<void> {
+  const site = 'https://updates.example.test';
+  const saved = { previewSites: [site], linkCheckSites: [site] };
+  for (const { initialFirst, succeeds } of [
+    { initialFirst: true, succeeds: false },
+    { initialFirst: false, succeeds: false },
+    { initialFirst: true, succeeds: true },
+    { initialFirst: false, succeeds: true },
+  ]) {
+    const onChanged = fixtureEvent<[Record<string, chrome.storage.StorageChange>]>();
+    const initial = Promise.withResolvers<Record<string, unknown>>();
+    const shared = Promise.withResolvers<Record<string, unknown>>();
+    const chatRead = Promise.resolve(saved);
+    const reads = [chatRead, initial.promise, shared.promise];
+    const local = { onChanged, get: () => reads.shift() };
+    Object.assign(globalThis, { chrome: { storage: { local } } });
+    const chat: Partial<PreviewSites> = {};
+    const dialog: Partial<PreviewSites> = {};
+    const stopChat = watchPreviewSites((patch) => Object.assign(chat, patch));
+    await chatRead;
+    const stopDialog = watchPreviewSites((patch) => Object.assign(dialog, patch));
+    try {
+      onChanged.emit({ previewHeaderSites: { newValue: [site] } });
+      const refresh = refreshPreviewSites();
+      if (initialFirst) {
+        initial.resolve(saved);
+        await initial.promise;
+      }
+      onChanged.emit({ linkCheckSites: { oldValue: [site] } });
+      if (succeeds) {
+        shared.resolve({ previewHeaderSites: [site], linkCheckSites: [site] });
+      } else {
+        shared.reject(new Error('Shared site read failed'));
+      }
+      const refreshed = await refresh;
+      expect(refreshed === succeeds, 'Report the result of the shared read');
+      if (!initialFirst) {
+        initial.resolve(saved);
+        await initial.promise;
+      }
+      const order = initialFirst ? 'initial-first' : 'refresh-first';
+      for (const sites of [chat, dialog]) {
+        expect(sites.headers?.has(site), 'Keep the earlier storage event: ' + order);
+        expect(sites.image?.has(site) === !succeeds, 'Use the newest successful read: ' + order);
+        expect(sites.link?.size === 0, 'Never restore revoked access: ' + order);
+      }
+    } finally {
+      stopDialog();
+      stopChat();
+    }
+  }
 }
 
 async function checkSiteRenderScope(): Promise<void> {

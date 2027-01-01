@@ -171,7 +171,8 @@ export async function refreshPreviewSites(): Promise<boolean> {
 }
 
 export function watchPreviewSites(onChange: (patch: Partial<PreviewSites>) => void): () => void {
-  let pending: Partial<SiteLists> | undefined;
+  // Keep reads in start order. An earlier result is a fallback until the newer read succeeds.
+  const pending: { sites: Partial<SiteLists>; ready: boolean }[] = [];
   let initialized = false;
   let stopped = false;
   const listener = (changes: Record<string, chrome.storage.StorageChange>) => {
@@ -187,8 +188,8 @@ export function watchPreviewSites(onChange: (patch: Partial<PreviewSites>) => vo
       }
     }
     // Events during a read supersede the corresponding lists, including revocations.
-    if (pending) {
-      Object.assign(pending, patch);
+    for (const read of pending) {
+      Object.assign(read.sites, patch);
     }
     if (initialized && Object.keys(patch).length) {
       onChange(patch);
@@ -196,22 +197,30 @@ export function watchPreviewSites(onChange: (patch: Partial<PreviewSites>) => vo
   };
 
   function prepareSnapshot() {
-    const snapshot: Partial<SiteLists> = {};
-    pending = snapshot;
+    const sites: Partial<SiteLists> = {};
+    const read = { sites, ready: false };
+    pending.push(read);
     return (stored?: Record<string, unknown>) => {
-      // A refresh can supersede an observer's initial read before it finishes.
-      if (pending !== snapshot) {
+      const index = pending.indexOf(read);
+      if (index < 0) {
         return;
       }
-      pending = undefined;
-      if (!stored && initialized) {
-        return;
+      // Only the initial read may fill missing lists with empty sets on failure.
+      if (stored || (!initialized && index === 0)) {
+        for (const purpose of purposes) {
+          sites[purpose] ??= readSites(stored?.[storageKeys[purpose]]);
+        }
+        read.ready = true;
+        pending.splice(0, index);
+      } else {
+        pending.splice(index, 1);
       }
-      for (const purpose of purposes) {
-        snapshot[purpose] ??= readSites(stored?.[storageKeys[purpose]]);
+      const latest = pending.at(-1);
+      if (latest?.ready) {
+        pending.pop();
+        initialized = true;
+        onChange(latest.sites);
       }
-      initialized = true;
-      onChange(snapshot);
     };
   }
 
@@ -222,7 +231,7 @@ export function watchPreviewSites(onChange: (patch: Partial<PreviewSites>) => vo
   void publishSnapshot([prepareSnapshot]);
   return () => {
     stopped = true;
-    pending = undefined;
+    pending.length = 0;
     refreshers.delete(prepareSnapshot);
     chrome.storage.local.onChanged.removeListener(listener);
   };
