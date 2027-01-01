@@ -718,6 +718,28 @@ async function checkEmoteReplacement(input) {
     }
   }
 
+  for (const change of ['rebuildSuggestions', 'moveEditor']) {
+    await evaluate("recentEmotesFixture.reset('old draft', 4)");
+    await clickRecentEmoteTarget(input, opener);
+    await evaluate("document.querySelector('textarea').setRangeText('words', 4, 9, 'preserve')");
+    await evaluate(`recentEmotesFixture.${change}()`);
+    await clickRecentEmoteTarget(input, tile);
+    const changedDraft = await evaluate('recentEmotesFixture.read().draft');
+    assert.equal(changedDraft, 'old words ChannelAlias ', 'Keep new text after ' + change);
+  }
+
+  await evaluate("recentEmotesFixture.focusSlate({ prefix: 'old draft', selectFrom: 4 })");
+  await clickRecentEmoteTarget(input, opener);
+  await evaluate("recentEmotesFixture.replaceSlateText('old draft')");
+  await evaluate('recentEmotesFixture.rebuildSuggestions()');
+  await clickRecentEmoteTarget(input, tile);
+  const restored = await evaluate('recentEmotesFixture.takeSlateInsertion()');
+  assert.deepEqual(
+    restored,
+    { text: 'ChannelAlias ', selected: 'draft', start: 4, end: 9 },
+    'Restore the Slate selection after rebuilding suggestions for the same draft',
+  );
+
   await evaluate("recentEmotesFixture.reset('old draft', 4)");
   await clickRecentEmoteTarget(input, opener);
   await evaluate(`(() => {

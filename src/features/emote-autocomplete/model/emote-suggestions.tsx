@@ -26,7 +26,6 @@ interface SuggestionOptions {
   locale: LocaleStore;
   root: HTMLElement;
   editor: HTMLElement;
-  signal: AbortSignal;
   settings: () => Settings;
   catalog: () => EmoteCatalog;
   tokenBeforeCaret: () => string;
@@ -56,6 +55,7 @@ function consume(event: KeyboardEvent): void {
 }
 
 export class EmoteSuggestions {
+  private readonly events = new AbortController();
   private readonly dock = document.createElement('div');
   private listRoot?: Root;
   private readonly store = createStore<SuggestionState>()(() => ({}));
@@ -70,7 +70,8 @@ export class EmoteSuggestions {
   private frame = 0;
 
   constructor(private readonly options: SuggestionOptions) {
-    const { editor, signal } = options;
+    const { editor } = options;
+    const { signal } = this.events;
     this.scope = this.editorScope;
     this.suppression = new NativeCompletionSuppression(this.scope);
     this.dock.className = 'tcl-composer tcl-owned';
@@ -202,6 +203,10 @@ export class EmoteSuggestions {
       },
       { once: true },
     );
+  }
+
+  disconnect(): void {
+    this.events.abort();
   }
 
   private get editorScope(): HTMLElement {

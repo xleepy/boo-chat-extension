@@ -173,6 +173,20 @@ Object.assign(globalThis, {
       editor.setSelectionRange(start, text.length);
       composer.refresh();
     },
+    rebuildSuggestions() {
+      root.querySelector('.tcl-composer')!.remove();
+      composer.syncEditor([]);
+    },
+    moveEditor() {
+      const hidden = document.createElement('textarea');
+      hidden.dataset.aTarget = 'chat-input';
+      hidden.hidden = true;
+      const box = document.createElement('div');
+      editor.before(hidden, box);
+      box.append(editor);
+      composer.syncEditor([box]);
+      hidden.remove();
+    },
     focusSlate({
       prefix,
       afterEmote,

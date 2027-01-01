@@ -140,6 +140,12 @@ async function exercisePreviewFocus(root: HTMLElement): Promise<void> {
     }
   }, 'Offer a new preview when a different message reuses the row');
   expect(document.activeElement !== next, 'Do not transfer focus to a different preview');
+
+  row.dataset.aUser = 'another';
+  await waitFor(() => {
+    const current = previewButton();
+    return current && current !== next;
+  }, 'Reset the preview when a different author posts the same link');
 }
 
 async function exerciseControlFocus(root: HTMLElement): Promise<void> {
@@ -787,6 +793,35 @@ async function exerciseGifDescription(root: HTMLElement): Promise<void> {
   const replaced = await gifToggle(false, image.alt);
   expect(replaced !== changedSource, 'Create a GIF control for the replacement image');
   expect(image.classList.contains('tcl-source-hidden'), 'Collapse a replacement GIF node');
+
+  image.classList.remove('gifImage');
+  await waitFor(() => !replaced.isConnected, 'Remove the button when the GIF loses its class');
+  expect(!image.classList.contains('tcl-source-hidden'), 'Reveal the ordinary image');
+  image.classList.add('gifImage');
+  const restored = await gifToggle(false, image.alt);
+  expect(image.classList.contains('tcl-source-hidden'), 'Collapse the newly classified GIF');
+
+  // The local srcset supplies the pixels. The src alone also identifies a Twitch GIF.
+  image.src = 'https://media.giphy.com/fixture.gif';
+  text.data = 'https://example.com/message';
+  const link = await waitFor(() => row.querySelector('.tcl-chat-link'), 'Render the message link');
+  const giphy = await gifToggle(false, image.alt);
+  expect(!restored.isConnected, 'Reset the GIF control on a new message');
+  image.classList.remove('gifImage');
+  image.classList.add('unrelated');
+  giphy.click();
+  await gifToggle(true, image.alt);
+  const witness = appendRow(root, 'https://example.com/witness');
+  await waitFor(() => witness.row.querySelector('.tcl-chat-link'), 'Process the next message');
+  expect(
+    giphy.isConnected && !image.classList.contains('tcl-source-hidden'),
+    'Keep the Giphy toggle',
+  );
+  expect(link.isConnected, 'Skip class changes that leave GIF membership intact');
+
+  row.dataset.aUser = 'another';
+  await gifToggle(false, image.alt);
+  expect(image.classList.contains('tcl-source-hidden'), 'Collapse the same GIF for a new author');
 }
 
 async function exerciseMovedEditor(root: HTMLElement): Promise<void> {

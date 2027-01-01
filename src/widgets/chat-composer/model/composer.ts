@@ -89,25 +89,32 @@ export class EmoteComposer {
     }
     this.menu.closeIfOpenerRemoved(root);
     const current = session?.editor.element;
-    const removed = current && (!root.contains(current) || !current.matches(EDITOR));
-    const lostSuggestions = session && !session.suggestions.isAttachedToEditor(controls);
-    if (removed || lostSuggestions) {
-      this.connectEditor(findEditor(root));
+    if (current && (!root.contains(current) || !current.matches(EDITOR))) {
+      return this.connectEditor(findEditor(root));
+    }
+    if (current !== document.activeElement && controls.some(containsEditor)) {
+      const next = findEditor(root);
+      // Moving the current editor can leave a hidden field first in DOM order.
+      if (next && next !== current && (!current || ChatEditor.canInsert(next))) {
+        return this.connectEditor(next);
+      }
+    }
+    if (!session || session.suggestions.isAttachedToEditor(controls)) {
       return;
     }
-    // Twitch may insert a replacement before retiring the previous editor.
-    if (current === document.activeElement || !controls.some(containsEditor)) {
-      return;
-    }
-    const next = findEditor(root);
-    if (next !== current) {
-      this.connectEditor(next);
-    }
+
+    // Replacing only the suggestions must preserve the open picker's saved selection.
+    session.suggestions.disconnect();
+    const draft = this.connectDraft(session.editor.element, session);
+    const suggestions = this.connectSuggestions(root, session.editor);
+    this.session = { ...session, draft, suggestions };
+    this.refresh();
   }
 
   private connectEditor(element: HTMLElement | undefined): void {
     const previous = this.session;
     previous?.events.abort();
+    previous?.suggestions.disconnect();
     this.session = undefined;
     const root = this.root;
     if (!root || !element?.parentElement) {
@@ -116,24 +123,25 @@ export class EmoteComposer {
     }
 
     const events = new AbortController();
-    const { signal } = events;
-    const editor = new ChatEditor(element, signal);
-    const { settings, emotes, locale } = this.options;
+    const editor = new ChatEditor(element, events.signal);
     const draft = this.connectDraft(element, previous);
-    const suggestions = new EmoteSuggestions({
+    const suggestions = this.connectSuggestions(root, editor);
+    this.session = { editor, events, suggestions, draft };
+    this.refresh();
+  }
+
+  private connectSuggestions(root: HTMLElement, editor: ChatEditor): EmoteSuggestions {
+    const { settings, emotes, locale } = this.options;
+    return new EmoteSuggestions({
       settings,
       catalog: () => emotes.current.catalog,
       locale,
       root,
-      editor: element,
-      signal,
+      editor: editor.element,
       tokenBeforeCaret: editor.tokenBeforeCaret,
       insert: (emote, replaceToken, event) =>
         this.insert(emote, { editor, replaceToken, recordHistory: event.isTrusted }),
     });
-
-    this.session = { editor, events, suggestions, draft };
-    this.refresh();
   }
 
   private connectDraft(element: HTMLElement, previous?: EditorSession): EditorSession['draft'] {

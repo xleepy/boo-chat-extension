@@ -126,6 +126,20 @@ async function expectGiantComposition(row: HTMLElement, code: string, layerCodes
   expect(visibleEmotes(row, code).length === 1, 'Show only one copy of the base emote');
 }
 
+async function checkFfzBase(row: HTMLElement, large: string, fallback: string): Promise<void> {
+  await waitFor(() => row.querySelector('.tcl-giant-emote'), 'Enlarge FFZ under a 7TV layer');
+  await expectGiantComposition(row, 'FFZ', ['Glow', 'Spark']);
+  const image = row.querySelector<HTMLImageElement>('.tcl-giant-emote img');
+  expect(image?.src === large, 'Use the advertised FFZ 4x source for the selected animation mode');
+  image.dispatchEvent(new Event('error'));
+  expect(image.isConnected && image.src === fallback, 'Fall back to the matching FFZ 2x source');
+  image.dispatchEvent(new Event('error'));
+  expect(!row.querySelector('.tcl-giant-emote'), 'Remove the unavailable giant composition');
+  for (const code of ['FFZ', 'Glow', 'Spark']) {
+    expect(visibleEmotes(row, code).length === 1, 'Restore the inline image for ' + code);
+  }
+}
+
 async function exerciseWithSlowFrames(): Promise<void> {
   const request = window.requestAnimationFrame;
   const cancel = window.cancelAnimationFrame;
@@ -163,6 +177,7 @@ async function exerciseGiantEmotes(): Promise<void> {
   const suffix = ')]}'.repeat(150);
   const brackets = rewardRow(root, 'brackets', 'First' + suffix + ' https://example.com/a([b])}!');
   const layered = rewardRow(root, 'layered-message', 'First BTTV ', 'Glow Spark');
+  const ffz = rewardRow(root, 'ffz-message', 'FFZ Glow Spark');
   const native = rewardRow(root, 'native-message', ' Glow');
   const nativeControl = addNativeEmote(native.body);
   const separated = rewardRow(root, 'link-between-emotes', ' Glow');
@@ -190,12 +205,19 @@ async function exerciseGiantEmotes(): Promise<void> {
     emote('First'),
     emote('yoshiJAM'),
     emote('BTTV', { provider: 'betterTTV' }),
+    emote('FFZ', {
+      provider: 'ffz',
+      image: pixel + '#animated-2x',
+      largeImage: pixel + '#animated-4x',
+      stillImage: pixel + '#still-2x',
+      largeStillImage: pixel + '#still-4x',
+    }),
     emote('Glow', { overlay: true }),
     emote('Spark', { overlay: true }),
     emote('StaticLayer', { overlay: true, image: sevenTVImageUrl(id), stillImage: staticSource }),
   ];
   const emotes = new Map(available.map((item) => [item.code, item]));
-  const settings = { ...defaults, animatedEmotes: false };
+  let settings = { ...defaults, animatedEmotes: false };
   const rows = new ChatRows(createLocaleStore('en'), () => ({ settings, emotes }));
   watchTwitchChatRewards(root);
   rows.mount(root);
@@ -204,6 +226,7 @@ async function exerciseGiantEmotes(): Promise<void> {
     for (const messageId of [
       'giant-message',
       'layered-message',
+      'ffz-message',
       'native-message',
       'asset-message',
     ]) {
@@ -219,6 +242,7 @@ async function exerciseGiantEmotes(): Promise<void> {
     );
     await expectGiantComposition(giant.row, 'yoshiJAM', []);
     await expectGiantComposition(layered.row, 'BTTV', ['Glow', 'Spark']);
+    await checkFfzBase(ffz.row, pixel + '#still-4x', pixel + '#still-2x');
     await expectGiantComposition(native.row, 'Kappa', ['Glow']);
     expect(
       !separated.body.querySelector('.tcl-emote-layer') &&
@@ -280,6 +304,7 @@ async function exerciseGiantEmotes(): Promise<void> {
 
     const previous = giant.row.querySelector('.tcl-giant-emote');
     expect(previous, 'Find the original giant emote');
+    settings = { ...settings, animatedEmotes: true };
     rows.invalidate();
     await waitFor(
       () => !previous.isConnected && giant.row.querySelector('.tcl-giant-emote'),
@@ -289,6 +314,7 @@ async function exerciseGiantEmotes(): Promise<void> {
       giant.row.querySelectorAll('.tcl-giant-emote').length === 1,
       'Reuse the reward on rerenders',
     );
+    await checkFfzBase(ffz.row, pixel + '#animated-4x', pixel + '#animated-2x');
 
     watchTwitchChatRewards(undefined);
     rows.mount(undefined);
