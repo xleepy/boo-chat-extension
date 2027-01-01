@@ -72,6 +72,9 @@ function fitPreviewMenu(menu: HTMLSpanElement | null) {
   };
 
   position();
+  // Earlier messages can push the menu out of view without resizing its banner or scrolling.
+  const visibility = new IntersectionObserver(position, { threshold: 1 });
+  visibility.observe(menu);
   const resize = new ResizeObserver(position);
   const events = new AbortController();
   const { signal } = events;
@@ -84,6 +87,7 @@ function fitPreviewMenu(menu: HTMLSpanElement | null) {
   window.addEventListener('scroll', position, { signal });
   return () => {
     events.abort();
+    visibility.disconnect();
     resize.disconnect();
   };
 }

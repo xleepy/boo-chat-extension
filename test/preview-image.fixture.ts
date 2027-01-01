@@ -323,6 +323,28 @@ async function checkMenuPosition(edge: 'bottom' | 'top' | 'middle'): Promise<voi
       );
       expect(document.activeElement === remember, 'Keep focus on the same permission action');
     }
+    if (edge === 'top') {
+      // A preview in an earlier message expands after the menu is already open.
+      const earlier = document.createElement('div');
+      root.prepend(earlier);
+      await nextFrames(3);
+      earlier.style.height = available - 4 + 'px';
+      await waitFor(
+        () => remember.getBoundingClientRect().bottom <= frame.bottom,
+        'Keep the focused action visible when an earlier message grows without scrolling',
+      );
+      await nextFrames(3);
+      expect(
+        remember.getBoundingClientRect().bottom <= frame.bottom && root.scrollTop === position,
+        'Keep the menu in place without moving the chat',
+      );
+      earlier.remove();
+      await waitFor(
+        () => remember.getBoundingClientRect().top >= frame.top,
+        'Keep the focused action visible when the earlier message disappears',
+      );
+      expect(document.activeElement === remember, 'Keep focus through layout shifts');
+    }
     result.dataset.previewConsent = 'close-' + edge;
     await waitFor(
       () => !menu.isConnected && document.activeElement === toggle,
