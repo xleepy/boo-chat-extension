@@ -65,6 +65,8 @@
     "external-provider": "Space",
     "late-enable": "Space",
     "lost-disable": "Space",
+    "acknowledged-enable": "Space",
+    "unconfirmed-disable": "Space",
     "normalize-font": "Space",
     "first-provider": "Space",
     "second-provider": "Space",

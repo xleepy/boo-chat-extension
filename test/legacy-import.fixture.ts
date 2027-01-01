@@ -543,20 +543,30 @@ async function checkOverlappingSaves(
     await local.set({ sevenTV: false, betterTTV: false });
     await waitFor(() => !uncertain() && !better.checked, 'Accept a later storage update');
 
-    const lateEnable = await submit('late-enable', seven);
-    const lostDisable = await submit('lost-disable', seven);
-    local.get = async () => {
-      local.get = get;
-      throw new Error('Lost second readback');
-    };
-    lostDisable.reject(new Error('Lost second reply before the first storage event'));
-    await waitFor(() => uncertain() && failed(sevenLabel), 'Wait for the unconfirmed edit');
-    await local.set({ sevenTV: true });
-    lateEnable.resolve({ ok: true });
-    await new Promise((resolve) => requestAnimationFrame(resolve));
-    expect(!seven.checked && uncertain(), 'The older event must not resolve the newer edit');
-    await local.set({ sevenTV: false });
-    await waitFor(() => !uncertain(), 'Resolve the newer edit with its own storage event');
+    for (const [firstStep, secondStep, replyFirst] of [
+      ['late-enable', 'lost-disable', false],
+      ['acknowledged-enable', 'unconfirmed-disable', true],
+    ] as const) {
+      const lateEnable = await submit(firstStep, seven);
+      const lostDisable = await submit(secondStep, seven);
+      if (replyFirst) {
+        lateEnable.resolve({ ok: true });
+      }
+      local.get = async () => {
+        local.get = get;
+        throw new Error('Lost second readback');
+      };
+      lostDisable.reject(new Error('Lost second reply before the first storage event'));
+      await waitFor(() => uncertain() && failed(sevenLabel), 'Wait for the unconfirmed edit');
+      await local.set({ sevenTV: true });
+      if (!replyFirst) {
+        lateEnable.resolve({ ok: true });
+      }
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      expect(!seven.checked && uncertain(), 'The older event must not resolve ' + secondStep);
+      await local.set({ sevenTV: false });
+      await waitFor(() => !uncertain(), 'Resolve the newer edit with its own storage event');
+    }
 
     await local.set({ fontFamily: 'Arial' });
     container.querySelector<HTMLButtonElement>('#tab-chat')?.click();
