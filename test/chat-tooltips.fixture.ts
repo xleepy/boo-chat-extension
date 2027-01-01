@@ -5,7 +5,7 @@ import { defaults } from '@/entities/settings';
 import { applyAppearance } from '@/features/chat-appearance';
 import { createLocaleStore } from '@/shared/i18n';
 import { ChatRows } from '@/widgets/chat-messages';
-import { expect, runFixture } from './browser-fixture';
+import { createWaitFor, expect, runFixture } from './browser-fixture';
 
 type Dimensions = Pick<Emote, 'width' | 'height'>;
 
@@ -32,7 +32,7 @@ function makeEmote(code: string, provider: EmoteProvider, { width, height }: Dim
   };
 }
 
-const awaitRender = () => new Promise<void>((resolve) => window.setTimeout(resolve, 55));
+const waitFor = createWaitFor(1_000);
 const tooltip = () => document.querySelector<HTMLElement>('#tcl-chat-tooltip');
 
 async function checkPreviewImage(emote: Emote, { width, height }: Dimensions): Promise<DOMRect> {
@@ -163,7 +163,10 @@ async function checkTwitchReply(chat: ChatRows, root: HTMLElement): Promise<void
   quote.title = fullMessage;
   root.prepend(row);
   chat.enqueue(row);
-  await awaitRender();
+  await waitFor(
+    () => quote.tabIndex === 0,
+    () => `Missing focusable reply: ${quote.outerHTML}`,
+  );
   expect(
     ordinary.title === 'Keep this title' && !ordinary.hasAttribute('tabindex'),
     'Ignore mentions inside the message body',
@@ -198,10 +201,20 @@ async function checkTwitchReply(chat: ChatRows, root: HTMLElement): Promise<void
   const updated = '@pixeltea: the new full message';
   quote.title = updated;
   chat.updateReplyTooltip(row);
-  await awaitRender();
+  await waitFor(
+    () => tooltip()?.textContent?.endsWith(updated),
+    () => `Expected the new title before the excerpt: ${tooltip()?.textContent}`,
+  );
   message.textContent = '@pixeltea: the new…';
+  // Require a new render of this row before trusting the unchanged title.
+  const sample = bodyText.appendChild(document.createElement('span'));
+  sample.dataset.aTarget = 'chat-message-text';
+  sample.textContent = '7TVSample';
   chat.enqueue(row);
-  await awaitRender();
+  await waitFor(
+    () => bodyText.querySelector('img[alt="7TVSample"]'),
+    () => `Expected an emote after changing the excerpt: ${bodyText.innerHTML}`,
+  );
   expect(
     tooltip()?.querySelector('.tcl-chat-tooltip-body')?.lastChild?.textContent === updated,
     'Keep the full title and the repeated author mention when Twitch updates the text later',
@@ -237,12 +250,24 @@ async function checkTwitchReply(chat: ChatRows, root: HTMLElement): Promise<void
   chat.updateReplyTooltip(row);
   const body = tooltip()?.querySelector<HTMLElement>('.tcl-chat-tooltip-body');
   expect(body && body.scrollHeight > body.clientHeight + 60, 'Constrain a long reply to the chat');
+  let scrolled = false;
+  body.addEventListener(
+    'scroll',
+    () => {
+      scrolled = true;
+    },
+    { once: true },
+  );
   body.scrollTop = 60;
-  await awaitRender();
+  await waitFor(() => scrolled, 'Receive a tooltip scroll event');
   expect(body.scrollTop === 60, 'Keep the reading position after scrolling inside the tooltip');
+  const oldHeight = body.style.maxHeight;
   root.style.height = '460px';
   window.dispatchEvent(new Event('resize'));
-  await awaitRender();
+  await waitFor(
+    () => body.style.maxHeight !== oldHeight,
+    () => `Resize did not change max-height from ${oldHeight}`,
+  );
   expect(body.scrollTop === 60, 'Measuring the tooltip again must preserve its scroll position');
   chat.updateReplyTooltip(row);
   expect(body.scrollTop === 60, 'Refreshing an unchanged row must preserve its scroll position');
@@ -355,8 +380,13 @@ async function exercise(): Promise<void> {
   chat.mount(root);
   try {
     await checkTwitchReply(chat, root);
+    const cat = () => row.querySelector('img[alt="WeirdCat"]');
+    const previous = cat();
     chat.invalidate();
-    await awaitRender();
+    await waitFor(
+      () => !previous?.isConnected && cat(),
+      () => `Missing new emote after invalidation, previous attached: ${previous?.isConnected}`,
+    );
     expect(quote.getAttribute('title') === '', 'Replace the browser title on the quoted message');
     expect(reply.title === 'Open thread', 'Preserve the separate thread control title');
     hover(quote);
@@ -470,16 +500,14 @@ async function exercise(): Promise<void> {
 
     settings = { ...settings, showReplies: false };
     chat.updateSettings({ showReplies: false });
-    await awaitRender();
-    expect(
-      quote.title === 'Replying to @pixeltea: The reply preview changed.',
+    await waitFor(
+      () => quote.title === 'Replying to @pixeltea: The reply preview changed.',
       'Restore native title when disabled',
     );
     settings = { ...settings, showReplies: true };
     quote.title = fullQuote;
     chat.updateSettings({ showReplies: true });
-    await awaitRender();
-    expect(quote.getAttribute('title') === '', 'Re-enable the custom reply tooltip');
+    await waitFor(() => quote.getAttribute('title') === '', 'Re-enable the custom reply tooltip');
   } finally {
     chat.mount(undefined);
   }
