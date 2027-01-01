@@ -3,6 +3,8 @@ import { USERNAME } from './chat-author';
 import type { MessageText } from './filters';
 
 export const OWNED = '.tcl-owned';
+// Twitch can append a combining grapheme joiner to a repeated message.
+export const REPEAT_MARKER = '\u034f';
 const CHAT_LINK = 'a.link-fragment, a[data-a-target="chat-message-link"]';
 const PART = [TEXT, NATIVE_EMOTE, CHAT_LINK, ':is(' + BODY + ') a'].join(', ');
 const BADGE_IMAGE = 'img.chat-badge, [data-a-target="chat-badge"] img';
@@ -94,8 +96,8 @@ function originalBodyText(
   return text;
 }
 
-function normalizeMessageText(text: string): string {
-  return text.trim().replace(/\u034f/g, '');
+export function normalizeMessageText(text: string): string {
+  return text.trim().replaceAll(REPEAT_MARKER, '');
 }
 
 function messagePartText(part: HTMLElement): string {

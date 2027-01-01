@@ -1,9 +1,32 @@
 import { betterTTVLargeImageUrl } from '../api/betterttv-format';
 import { sevenTVLargeImageUrl } from '../api/seventv-format';
 import { emoteSource } from '../model/emotes';
-import type { EmoteThumbnail } from '../model/emotes';
+import type { EmoteSelection, EmoteThumbnail } from '../model/emotes';
 
-export function emoteImage(emote: EmoteThumbnail, animated: boolean): HTMLImageElement {
+type ImageEmote = EmoteThumbnail & EmoteSelection;
+
+// A 7TV asset can outlive its emote ID. Only the original image, including a
+// size fallback applied here, carries the identity used to update recent emotes.
+const rendered = new WeakMap<HTMLImageElement, { selection: EmoteSelection; source: string }>();
+
+function setImageSource(image: HTMLImageElement, selection: EmoteSelection, source: string): void {
+  image.src = source;
+  rendered.set(image, { selection, source: image.src });
+}
+
+export function emoteImageSelection(image: HTMLImageElement): EmoteSelection | undefined {
+  const original = rendered.get(image);
+  if (original) {
+    return original.source === image.src ? original.selection : { code: original.selection.code };
+  }
+  // Copies and foreign images may offer a code, but cannot identify its provider.
+  const code = image.dataset.tclCode;
+  if (code && image.classList.contains('tcl-emote-image')) {
+    return { code };
+  }
+}
+
+function createImage(emote: ImageEmote, source: string): HTMLImageElement {
   const image = document.createElement('img');
   image.className = 'tcl-emote-image';
   image.alt = emote.code;
@@ -14,8 +37,12 @@ export function emoteImage(emote: EmoteThumbnail, animated: boolean): HTMLImageE
   image.style.setProperty('--tcl-asset-height', String(emote.height));
   image.decoding = 'async';
   image.referrerPolicy = 'no-referrer';
-  image.src = emoteSource(emote, animated);
+  setImageSource(image, emote, source);
   return image;
+}
+
+export function emoteImage(emote: ImageEmote, animated: boolean): HTMLImageElement {
+  return createImage(emote, emoteSource(emote, animated));
 }
 
 function emoteImageSources(emote: EmoteThumbnail, animated: boolean) {
@@ -28,28 +55,18 @@ function emoteImageSources(emote: EmoteThumbnail, animated: boolean) {
   return { fallback, large };
 }
 
-export function matchesEmoteImage(emote: EmoteThumbnail, source: string): boolean {
-  for (const animated of [true, false]) {
-    const { fallback, large } = emoteImageSources(emote, animated);
-    if (source === fallback || source === large) {
-      return true;
-    }
-  }
-  return false;
-}
-
 export function largeEmoteImage(
-  emote: EmoteThumbnail,
+  emote: ImageEmote,
   animated: boolean,
   onUnavailable: (image: HTMLImageElement) => void,
 ): HTMLImageElement {
   const { fallback, large } = emoteImageSources(emote, animated);
   let source = large ?? fallback;
-  const image = emoteImage({ ...emote, image: source }, true);
+  const image = createImage(emote, source);
   image.addEventListener('error', () => {
     if (source !== fallback) {
       source = fallback;
-      image.src = fallback;
+      setImageSource(image, emote, fallback);
       return;
     }
     onUnavailable(image);

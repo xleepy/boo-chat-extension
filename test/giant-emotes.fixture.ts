@@ -1,6 +1,6 @@
 import '@/app/entrypoints/twitch-channel';
 import chatStyles from '../extension/chat.css';
-import { sevenTVImageUrl, sevenTVLargeImageUrl } from '@/entities/emote';
+import { emoteImageSelection, sevenTVImageUrl, sevenTVLargeImageUrl } from '@/entities/emote';
 import type { Emote } from '@/entities/emote';
 import { defaults } from '@/entities/settings';
 import { createLocaleStore } from '@/shared/i18n';
@@ -121,6 +121,11 @@ async function expectGiantComposition(row: HTMLElement, code: string, layerCodes
   const inlineHeight = Number(base.getAttribute('height'));
   expect(base.getBoundingClientRect().height === inlineHeight * 4, 'Display the base at 4x');
   for (const layer of layers) {
+    const selection = emoteImageSelection(layer);
+    expect(
+      selection?.provider === 'sevenTV' && selection.code === layer.alt,
+      'Keep the original overlay identity on the enlarged layer',
+    );
     expect(getComputedStyle(layer).position === 'absolute', 'Keep the layer over the base');
     expect(layer.getBoundingClientRect().height === 128, 'Display the layer at 4x');
     expect(visibleEmotes(row, layer.alt).length === 1, 'Hide the original inline layer');
@@ -138,6 +143,7 @@ async function checkFfzBase(row: HTMLElement, large: string, fallback: string): 
   trigger.focus();
   image.dispatchEvent(new Event('error'));
   expect(image.isConnected && image.src === fallback, 'Fall back to the matching FFZ 2x source');
+  expect(emoteImageSelection(image)?.provider === 'ffz', 'Keep the base identity after fallback');
   expect(document.activeElement === trigger, 'Keep focus during the fallback download');
   image.dispatchEvent(new Event('error'));
   expect(!row.querySelector('.tcl-giant-emote'), 'Remove the unavailable giant composition');

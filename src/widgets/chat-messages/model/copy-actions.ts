@@ -76,10 +76,8 @@ export class CopyActions {
       if (this.actions.size === 1) {
         this.connect();
       }
-    } else if (action.text !== text) {
+    } else {
       action.text = text;
-      action.pending = undefined;
-      this.resetFeedback(action);
     }
 
     const nativeActions = row
@@ -92,6 +90,14 @@ export class CopyActions {
       } else {
         row.append(action.element);
       }
+    }
+  }
+
+  reset(row: HTMLElement): void {
+    const action = this.actions.get(row);
+    if (action) {
+      action.pending = undefined;
+      this.resetFeedback(action);
     }
   }
 

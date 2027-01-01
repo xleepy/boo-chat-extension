@@ -28,6 +28,7 @@ async function nextFrame(): Promise<void> {
 }
 
 async function exerciseCopyActions(): Promise<void> {
+  await import('@/app/entrypoints/twitch-channel');
   // Headless Chrome's virtual time advances timers without scheduling display frames.
   window.requestAnimationFrame = (callback) =>
     window.setTimeout(() => callback(performance.now()), 16);
@@ -42,7 +43,10 @@ async function exerciseCopyActions(): Promise<void> {
     },
   });
   const root = document.createElement('main');
+  root.className = 'chat-room';
   const first = chatRow('First message');
+  const props: { message?: { id: string } } = { message: { id: 'first' } };
+  Object.assign(first.row, { __reactFiber$fixture: { memoizedProps: props } });
   const second = chatRow('Second message');
   second.icons.remove();
   const nested = chatRow('Nested message');
@@ -119,6 +123,34 @@ async function exerciseCopyActions(): Promise<void> {
     button.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
     expect(!status.textContent, 'Clear feedback when the pointer returns to the button');
 
+    button.focus();
+    button.click();
+    first.row.dataset.aUser = 'another';
+    rows.enqueue(first.row);
+    await nextFrame();
+    writes[3].resolve();
+    await Promise.resolve();
+    expect(!status.textContent, 'Discard a late success for another author with the same text');
+    button.click();
+    delete props.message;
+    rows.enqueue(first.row);
+    await nextFrame();
+    writes[4].resolve();
+    await Promise.resolve();
+    expect(
+      String(status.textContent) === ukrainian.chatCopied.message,
+      'Keep feedback through a missing ID',
+    );
+    button.click();
+    props.message = { id: 'second' };
+    rows.enqueue(first.row);
+    await nextFrame();
+    expect(!status.textContent, 'Clear earlier feedback for a new ID');
+    writes[5].reject(new Error('Clipboard unavailable'));
+    await Promise.resolve();
+    expect(!status.textContent, 'Discard a late failure for the previous ID');
+    expect(document.activeElement === button, 'Retain the focused copy button across messages');
+
     rows.updateSettings({ hideRules: '!edited message' });
     await nextFrame();
     expect(!first.row.querySelector('.tcl-copy'), 'Hide the copy action for a filtered message');
@@ -133,6 +165,20 @@ async function exerciseCopyActions(): Promise<void> {
       links.length === 1 && links[0].href === 'https://www.example.test/',
       'Link bare www addresses while keeping malformed and credentialed URLs as text',
     );
+    second.text.data = 'https://example.test/x.png\u034f';
+    rows.enqueue(second.row);
+    await nextFrame();
+    fallback.click();
+    const repeated = writes.at(-1);
+    expect(
+      repeated?.text === 'https://example.test/x.png',
+      'Copy the address without the repeat marker',
+    );
+    expect(
+      second.row.querySelector<HTMLAnchorElement>('.tcl-chat-link')?.href === repeated.text,
+      'Open the same address that was copied',
+    );
+    repeated.resolve();
 
     second.row.remove();
     rows.releaseRemoved(second.row);
