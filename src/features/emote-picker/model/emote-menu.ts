@@ -1,8 +1,6 @@
 import { EmotePalette } from './emote-palette';
-import type { EmoteCatalogSource } from '@/entities/emote';
-import { hasEmoteProvider } from '@/entities/emote';
-import type { EmoteSelection } from '@/entities/emote';
-import { emptyRecentEmotes, watchRecentEmotes } from '@/entities/emote';
+import type { EmoteCatalogSource, EmoteSelection, RecentEmotes } from '@/entities/emote';
+import { emptyRecentEmotes, hasEmoteProvider, watchRecentEmotes } from '@/entities/emote';
 import type { Settings } from '@/entities/settings';
 import type { LocaleStore } from '@/shared/i18n';
 import {
@@ -31,17 +29,18 @@ export class EmoteMenu {
   private menu?: OpenMenu;
   private recentEmotes = emptyRecentEmotes;
   private watchingHistory = false;
+  // Keep the page-wide listener outside connect so it cannot retain the first chat root.
+  private readonly onHistoryChange = (history: RecentEmotes) => {
+    this.recentEmotes = history;
+    this.refresh();
+  };
 
   constructor(private readonly options: EmoteMenuOptions) {}
 
   connect(root: HTMLElement, signal: AbortSignal): void {
-    // History belongs to the page. Subscribe once after startup, across chat replacements.
     if (!this.watchingHistory) {
       this.watchingHistory = true;
-      watchRecentEmotes((history) => {
-        this.recentEmotes = history;
-        this.refresh();
-      });
+      watchRecentEmotes(this.onHistoryChange);
     }
     root.addEventListener(
       'click',
