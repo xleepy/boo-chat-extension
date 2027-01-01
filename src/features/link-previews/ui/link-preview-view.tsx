@@ -1,38 +1,47 @@
-import { useId, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { FocusEvent, KeyboardEvent, MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
+import { maxPreviewBytes, maxPreviewPixels } from '@/entities/preview-image';
 import type { MessageKey } from '@/shared/i18n';
 import { useI18n } from '@/shared/ui/i18n';
-import type { ChoosePreview, PreviewAction, PreviewDisplay, PreviewPrompt } from '../model/preview';
+import type { ChoosePreview, PreviewDisplay, PreviewPrompt } from '../model/preview';
 import type { PreviewSource } from '../model/preview-source';
 
-const primaryControls: Record<
-  PreviewPrompt['phase'],
-  { label: MessageKey; action?: PreviewAction }
-> = {
-  waiting: { label: 'previewShowOnce', action: 'once' },
-  saving: { label: 'previewSaving' },
-  loading: { label: 'previewLoading' },
-  access: { label: 'previewRequestSiteAccess', action: 'access' },
-  requesting: { label: 'previewAuthorizing' },
-};
-const errorLabels = {
-  unavailable: 'previewAccessUnavailable',
-  unconfirmed: 'previewSaveUnconfirmed',
+const controlLabels = {
+  once: 'previewShowOnce',
+  saving: 'previewSaving',
+  loading: 'previewLoading',
+  access: 'previewRequestSiteAccess',
+  requesting: 'previewAuthorizing',
+  retry: 'previewRetry',
 } as const;
+const errorLabels = {
+  denied: 'previewAccessUnavailable',
+  unconfirmed: 'previewSaveUnconfirmed',
+  unavailable: 'previewUnavailable',
+  unsupported: 'previewUnsupported',
+  invalid: 'previewInvalid',
+  timeout: 'previewTimeout',
+  tooLarge: 'previewTooLarge',
+  tooManyPixels: 'previewTooManyPixels',
+} as const;
+const sizeLimits: Partial<Record<MessageKey, string>> = {
+  previewTooLarge: String(maxPreviewBytes / (1024 * 1024)),
+  previewTooManyPixels: String(maxPreviewPixels / 1_000_000),
+};
 const rememberLabels = {
   image: 'previewRememberSite',
   link: 'previewRememberLinkSite',
 } as const;
 
 function PreviewControls({
-  phase,
+  prompt,
   purpose,
   requestHost,
   describedBy,
   onChoose,
 }: {
-  phase: PreviewPrompt['phase'];
+  prompt: PreviewPrompt;
   purpose: PreviewSource['purpose'];
   requestHost: string;
   describedBy?: string;
@@ -42,17 +51,39 @@ function PreviewControls({
   const [menuOpen, setMenuOpen] = useState(false);
   const menuId = useId();
   const primary = useRef<HTMLButtonElement>(null);
+  const retry = useRef<HTMLButtonElement>(null);
+  const retrying = useRef(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const remember = useRef<HTMLButtonElement>(null);
-  const { action, label } = primaryControls[phase];
-  const showRemember = phase === 'waiting';
+  const action = prompt.primary;
+  const label = controlLabels[prompt.phase === 'offer' ? prompt.primary : prompt.phase];
+  const showRemember = prompt.secondary === 'remember';
   const showMenu = showRemember && menuOpen;
   const controlsId = showMenu ? menuId : undefined;
 
-  function choosePrimary(event: MouseEvent<HTMLButtonElement>): void {
-    if (action) {
-      onChoose(action, event.nativeEvent);
+  // While loading only the primary button remains. If the user stayed there,
+  // keep Enter bound to Retry even when Chrome access is offered again.
+  useLayoutEffect(() => {
+    if (prompt.phase === 'loading' || !retrying.current) {
+      return;
     }
+    retrying.current = false;
+    if (document.activeElement === primary.current) {
+      retry.current?.focus({ preventScroll: true });
+    }
+  }, [prompt]);
+
+  function chooseAction(event: MouseEvent<HTMLButtonElement>): void {
+    const directRetry = event.currentTarget === retry.current;
+    const choice = directRetry ? 'retry' : action;
+    if (!choice || !event.isTrusted) {
+      return;
+    }
+    retrying.current = choice === 'retry';
+    if (directRetry) {
+      primary.current?.focus({ preventScroll: true });
+    }
+    onChoose(choice, event.nativeEvent);
   }
 
   function chooseRemember(event: MouseEvent<HTMLButtonElement>): void {
@@ -99,10 +130,22 @@ function PreviewControls({
         data-tcl-action={action}
         aria-disabled={action === undefined}
         aria-describedby={describedBy}
-        onClick={choosePrimary}
+        onClick={chooseAction}
       >
         {message(label, [requestHost])}
       </button>
+      {prompt.secondary === 'retry' && (
+        <button
+          ref={retry}
+          type="button"
+          className="tcl-preview-action"
+          data-tcl-action="retry"
+          aria-describedby={describedBy}
+          onClick={chooseAction}
+        >
+          {message('previewRetry')}
+        </button>
+      )}
       {showRemember && (
         <>
           <button
@@ -165,6 +208,8 @@ export function LinkPreviewView({
           {hasImage && (
             <img
               src={imageUrl}
+              width={size.width}
+              height={size.height}
               alt={message('previewImageAlt')}
               decoding="async"
               referrerPolicy="no-referrer"
@@ -185,13 +230,13 @@ export function LinkPreviewView({
       </a>
     );
   }
-  const { phase, error } = display;
-  const hasStatus = phase === 'access' || error !== undefined;
+  const { error } = display;
+  const hasStatus = display.primary === 'access' || error !== undefined;
   const statusKey = error ? errorLabels[error] : 'previewAccessHint';
   return (
     <>
       <PreviewControls
-        phase={phase}
+        prompt={display}
         purpose={source.purpose}
         requestHost={source.requestUrl.host}
         describedBy={hasStatus ? statusId : undefined}
@@ -199,7 +244,7 @@ export function LinkPreviewView({
       />
       {hasStatus && (
         <span id={statusId} className="tcl-preview-status" role={error ? 'status' : undefined}>
-          {message(statusKey)}
+          {message(statusKey, sizeLimits[statusKey])}
         </span>
       )}
     </>

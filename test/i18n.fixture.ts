@@ -4,6 +4,8 @@ import belarusian from '@/shared/i18n/locales/be.json';
 import english from '@/shared/i18n/locales/en.json';
 import russian from '@/shared/i18n/locales/ru.json';
 import ukrainian from '@/shared/i18n/locales/uk.json';
+import panelStyles from '../extension/options.css';
+import uiStyles from '../extension/ui.css';
 import { expect, runFixture } from './browser-fixture';
 
 async function waitFor(check: () => unknown, message: string): Promise<void> {
@@ -42,6 +44,7 @@ async function exerciseLocale(): Promise<void> {
   });
   const { mountSettingsPanel } = await import('@/widgets/settings-panel');
 
+  const styles = document.createElement('style');
   const options = document.createElement('section');
   const dialog = document.createElement('section');
   const anchor = document.createElement('a');
@@ -171,11 +174,21 @@ async function exerciseLocale(): Promise<void> {
     );
     expect(dialog.lang === 'uk', 'Expected the chat preference to stay scoped to the chat');
 
+    styles.textContent = uiStyles + '\n' + panelStyles;
+    document.head.append(styles);
     for (const listener of listeners) {
       listener({ previewHeaderSites: { newValue: ['https://images.example.test'] } });
     }
     dialog.querySelector<HTMLButtonElement>('#tab-media')?.click();
     await waitFor(() => dialog.querySelector('.tcl-site-toggle'), 'Show the saved site');
+    const list = dialog.querySelector('.tcl-preview-sites');
+    const addSite = dialog.querySelector('.tcl-add-preview-site');
+    expect(list && addSite, 'Show preview sites and the add action');
+    expect(list.clientHeight === list.scrollHeight, 'Keep a short list free of scrollbars');
+    expect(
+      getComputedStyle(list).overscrollBehaviorY === 'auto',
+      'Pass wheel scrolling over a short site list to the settings panel',
+    );
     dialog.querySelector<HTMLButtonElement>('.tcl-site-toggle')?.click();
     const catalogs = { en: english, ru: russian, uk: ukrainian, be: belarusian };
     for (const language of ['en', 'ru', 'uk', 'be'] as const) {
@@ -206,7 +219,24 @@ async function exerciseLocale(): Promise<void> {
         'Explain which links are hidden in ' + language,
       );
     }
+
+    const sites = Array.from({ length: 20 }, (_, i) => 'https://site' + i + '.example.test');
+    for (const listener of listeners) {
+      listener({ previewSites: { newValue: sites } });
+    }
+    await waitFor(() => list.childElementCount === sites.length + 1, 'Display all saved sites');
+    const addTop = addSite.getBoundingClientRect().top;
+    list.scrollTop = list.scrollHeight;
+    expect(list.scrollTop > 0, 'Scroll a long site list independently');
+    expect(addSite.getBoundingClientRect().top === addTop, 'Keep the add action outside the list');
+    const mode = list.querySelector('select');
+    mode?.focus();
+    expect(
+      mode && mode.getBoundingClientRect().top >= list.getBoundingClientRect().top,
+      'Bring the expanded rule back into view on keyboard focus',
+    );
   } finally {
+    styles.remove();
     previews.clear();
     window.fetch = originalFetch;
     lifetime.abort();

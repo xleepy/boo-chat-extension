@@ -679,6 +679,8 @@ testInBrowser(
         dataKey: 'previewConsent',
         steps: [
           'direct-jpeg',
+          'retry-image',
+          'retry-with-copy',
           'invalid-site',
           'allow-headers',
           'once',
@@ -689,9 +691,12 @@ testInBrowser(
           'forget-all',
           'load-direct-before-background',
           'try-background-once',
+          'retry-direct',
+          'retry-direct-again',
           'load-background',
           'try-background-remember',
           'deny-other-background',
+          'retry-after-denial',
           'load-other-background',
           { name: 'forget-background-autoshow', input: space },
           { name: 'revoke-background', input: space },
@@ -699,6 +704,9 @@ testInBrowser(
           'banner-later',
           'banner-remember',
           'banner-giphy-gif',
+          'missed-grant-once',
+          'missed-grant-access',
+          'remember-removed',
         ],
       });
       await checkAnimationPlayback(input);

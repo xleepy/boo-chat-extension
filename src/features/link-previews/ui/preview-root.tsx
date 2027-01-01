@@ -35,18 +35,21 @@ export class PreviewRoot {
       </I18nProvider>
     );
 
+    const active = document.activeElement;
+    const hasFocus = element.contains(active);
+    const hidesFocusedSource = replacesSource && active === anchor;
     const hasImage = display.phase === 'ready' && display.imageUrl !== undefined;
-    const shouldMoveFocus =
-      hasImage &&
-      (element.contains(document.activeElement) ||
-        (replacesSource && document.activeElement === anchor));
-    if (shouldMoveFocus) {
+    if (hasImage && (hasFocus || hidesFocusedSource)) {
       flushSync(() => root.render(content));
       element.querySelector<HTMLElement>('.tcl-preview-link')?.focus({ preventScroll: true });
     } else {
       root.render(content);
     }
     changes.setHidden(anchor, replacesSource);
+    // A failed restore replaces the placeholder link with buttons.
+    if (display.phase !== 'ready' && hasFocus && active instanceof HTMLAnchorElement) {
+      anchor.focus({ preventScroll: true });
+    }
   }
 
   hide({ anchor, changes }: PreviewPlacement): void {

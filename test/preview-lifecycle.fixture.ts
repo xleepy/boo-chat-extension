@@ -1,6 +1,10 @@
-import { queuePreviewTask, runPreviewTask } from '@/entities/preview-image';
+import { PreviewImageError, queuePreviewTask, runPreviewTask } from '@/entities/preview-image';
 import { readPreview } from '@/features/link-previews/model/preview-loader';
-import { allowedPreviewTask } from '@/features/link-previews/model/preview-policy';
+import {
+  allowedPreviewTask,
+  consentOffer,
+  failureOffer,
+} from '@/features/link-previews/model/preview-policy';
 import { expect, rejectionOf, runFixture } from './browser-fixture';
 
 function checkPolicy(): void {
@@ -25,22 +29,28 @@ function checkPolicy(): void {
     allowedPreviewTask({ ...image, access: 'idle', canCheckHeaders: true }) === 'offer',
     'Offer a recognized image without contacting the site, even when link checks are enabled',
   );
+  const blocked = failureOffer('blocked');
+  expect(
+    blocked.primary === 'access' && blocked.secondary === 'retry',
+    'Allow a direct retry alongside optional Chrome access',
+  );
   const chosen = { ...image, canShowImage: true };
   expect(
     allowedPreviewTask({ ...chosen, access: 'idle' }) === 'image',
     'Try a direct download first',
   );
-  for (const access of ['needed', 'requesting', 'unavailable'] as const) {
-    expect(allowedPreviewTask({ ...chosen, access }) === 'offer-access', 'Wait for host access');
-    expect(allowedPreviewTask({ ...link, access }) === undefined, 'Off cancels the link retry');
-    expect(
-      allowedPreviewTask({ ...link, access, canCheckHeaders: true }) === 'headers',
-      'Ask only checks headers after switching modes',
-    );
-  }
-  for (const access of ['confirmed', 'observed'] as const) {
-    expect(allowedPreviewTask({ ...chosen, access }) === 'background-image', 'Use granted access');
-  }
+  const revoked = { ...link, access: 'revoked' } as const;
+  expect(allowedPreviewTask(revoked) === undefined, 'Off cancels the link retry');
+  expect(
+    allowedPreviewTask({ ...revoked, canCheckHeaders: true }) === 'headers',
+    'Ask only checks headers after switching modes',
+  );
+  const task = allowedPreviewTask({ ...chosen, access: 'revoked' });
+  expect(task === 'offer-access' && !consentOffer(task).secondary, 'Wait for renewed host access');
+  expect(
+    allowedPreviewTask({ ...chosen, access: 'observed' }) === 'background-image',
+    'Use a grant tracked by the site list',
+  );
 }
 
 function gifResponse(): Response {
@@ -125,8 +135,13 @@ async function checkPixelBudget(): Promise<void> {
       },
     });
     const url = new URL('https://images.example.test/large.gif');
-    const result = await readPreview('image', url, controller.signal);
-    expect(!result && !decoded, 'Reject an oversized image before requesting a full decode');
+    const failure = await rejectionOf(readPreview('image', url, controller.signal));
+    expect(
+      failure?.reason instanceof PreviewImageError &&
+        failure.reason.reason === 'tooManyPixels' &&
+        !decoded,
+      'Reject an oversized image before requesting a full decode',
+    );
   } finally {
     controller.abort();
     window.Image = OriginalImage;
@@ -142,6 +157,8 @@ async function checkSharedImage(): Promise<void> {
   const first = new AbortController();
   const second = new AbortController();
   const third = new AbortController();
+  const restoredRow = new AbortController();
+  const newRow = new AbortController();
   const started = Promise.withResolvers<void>();
   const finish = Promise.withResolvers<void>();
   let downloads = 0;
@@ -178,7 +195,20 @@ async function checkSharedImage(): Promise<void> {
     expect(left.objectUrl === right.objectUrl, 'Display the same image resource');
     second.abort();
     expect(!revoked.length, 'Keep the resource alive for the last reader');
+    const restored = await readPreview('image', url, restoredRow.signal, { cached: left });
+    expect(
+      restored?.kind === 'ready' && restored.objectUrl === right.objectUrl,
+      'Reuse the active Blob URL when a cached duplicate returns',
+    );
     third.abort();
+    const copy = await readPreview('image', url, newRow.signal);
+    expect(
+      copy?.kind === 'ready' && copy.objectUrl === restored.objectUrl && downloads === 1,
+      'A restored reader keeps the download shared for new rows',
+    );
+    restoredRow.abort();
+    expect(!revoked.length, 'Keep the shared URL for the new row');
+    newRow.abort();
     expect(revoked.join() === left.objectUrl, 'Revoke the shared image exactly once');
     const returning = new AbortController();
     try {
@@ -192,6 +222,8 @@ async function checkSharedImage(): Promise<void> {
     first.abort();
     second.abort();
     third.abort();
+    restoredRow.abort();
+    newRow.abort();
     HTMLImageElement.prototype.decode = originalDecode;
     URL.revokeObjectURL = originalRevoke;
     window.fetch = originalFetch;
@@ -237,7 +269,7 @@ async function checkSharedPriority(): Promise<void> {
     const downloads = [
       readPreview('image', first, signal),
       readPreview('image', chosen, signal),
-      readPreview('image', chosen, signal, true),
+      readPreview('image', chosen, signal, { urgent: true }),
     ];
     await Promise.all([firstSlot, ...downloads]);
     expect(requests[0] === chosen.href, 'Prioritize a chosen image already waiting in the queue');
@@ -250,6 +282,77 @@ async function checkSharedPriority(): Promise<void> {
   }
 }
 
+async function checkPendingDuplicate(): Promise<void> {
+  const originalFetch = window.fetch;
+  const controller = new AbortController();
+  const { signal } = controller;
+  const url = new URL('https://images.example.test/latest.gif');
+  const blob = await gifResponse().blob();
+  const cached = { blob, size: { width: 1, height: 1 } };
+  window.fetch = async () => gifResponse();
+  try {
+    // Subscribe all readers before the first download can finish.
+    const [download, restored, fresh, retry] = await Promise.all([
+      readPreview('image', url, signal),
+      readPreview('image', url, signal, { cached }),
+      readPreview('image', url, signal),
+      readPreview('image', url, signal, { retry: true }),
+    ]);
+    expect(restored?.kind === 'ready' && restored.blob === blob, 'Restore the returning row');
+    expect(download?.kind === 'ready' && download.blob !== blob, 'Finish the new download');
+    expect(
+      retry?.kind === 'ready' && retry.objectUrl === download.objectUrl,
+      'A retry joins an in-flight download without starting a second one',
+    );
+    expect(
+      fresh?.kind === 'ready' && fresh.objectUrl === download.objectUrl,
+      'A new row joins the pending download while another row restores an older cached image',
+    );
+  } finally {
+    controller.abort();
+    window.fetch = originalFetch;
+  }
+}
+
+async function checkCachedDuplicate(): Promise<void> {
+  const originalFetch = window.fetch;
+  const pending = new AbortController();
+  const returning = new AbortController();
+  const hold = Promise.withResolvers<void>();
+  const url = new URL('https://images.example.test/copy.gif');
+  const blob = await gifResponse().blob();
+  const cached = { blob, size: { width: 1, height: 1 } };
+  window.fetch = async () => {
+    await hold.promise;
+    return new Response(null, { status: 404 });
+  };
+  const otherRow = rejectionOf(readPreview('image', url, pending.signal));
+  try {
+    const restored = readPreview('image', url, returning.signal, { cached });
+    hold.resolve();
+    const result = await restored;
+    expect(
+      result?.kind === 'ready' && result.blob === blob,
+      'Restore a cached row even if a duplicate request fails',
+    );
+    const failure = await otherRow;
+    expect(
+      failure?.reason instanceof PreviewImageError && failure.reason.reason === 'unavailable',
+      'Keep the failure of the independent request',
+    );
+    const copy = await readPreview('image', url, pending.signal);
+    expect(
+      copy?.kind === 'ready' && copy.objectUrl === result.objectUrl,
+      'A failed concurrent download must not discard the restored image',
+    );
+  } finally {
+    hold.resolve();
+    pending.abort();
+    returning.abort();
+    window.fetch = originalFetch;
+  }
+}
+
 const result = document.querySelector<HTMLOutputElement>('#result')!;
 async function exercisePreview(): Promise<void> {
   checkPolicy();
@@ -258,6 +361,8 @@ async function exercisePreview(): Promise<void> {
   await checkSharedImage();
   await checkTaskPriority();
   await checkSharedPriority();
+  await checkPendingDuplicate();
+  await checkCachedDuplicate();
 }
 
 void runFixture(result, exercisePreview);

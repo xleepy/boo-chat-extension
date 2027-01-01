@@ -390,6 +390,37 @@
       }
     }
   },
+  "previewRetry": {
+    "message": "Повторить"
+  },
+  "previewUnavailable": {
+    "message": "Изображение недоступно."
+  },
+  "previewUnsupported": {
+    "message": "Формат изображения не поддерживается."
+  },
+  "previewInvalid": {
+    "message": "Не удалось прочитать изображение."
+  },
+  "previewTimeout": {
+    "message": "Истекло время загрузки превью."
+  },
+  "previewTooLarge": {
+    "message": "Файл больше $LIMIT$ МиБ.",
+    "placeholders": {
+      "limit": {
+        "content": "$1"
+      }
+    }
+  },
+  "previewTooManyPixels": {
+    "message": "Разрешение выше $LIMIT$ мегапикселей.",
+    "placeholders": {
+      "limit": {
+        "content": "$1"
+      }
+    }
+  },
   "previewLoading": {
     "message": "Загрузка превью…"
   },

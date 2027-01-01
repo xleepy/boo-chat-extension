@@ -38,6 +38,7 @@ interface RowState {
   gifs?: GifToggles;
   gifMessage?: Pick<MessageText, 'text' | 'user'>;
   visibleMessage?: MessageText;
+  previewMessageId?: string;
   snapshot?: { id: string; message: MessageText };
 }
 
@@ -341,14 +342,21 @@ export class ChatRows {
     }));
     try {
       const source = readMessage(row, body);
-      state.snapshot = this.readSnapshot(source, state.snapshot);
+      const id = getTwitchMessageId(row);
+      state.snapshot = this.readSnapshot(source, id, state.snapshot);
       const display = this.resolveMessage(source, state.snapshot?.message, context);
       const previous = state.visibleMessage;
       state.visibleMessage = display?.message;
       if (display) {
         const { text, user } = display.message;
-        if (previous?.text !== text || previous.user !== user) {
+        const previousId = state.previewMessageId;
+        const idChanged = id !== undefined && previousId !== undefined && id !== previousId;
+        if (idChanged || previous?.text !== text || previous.user !== user) {
           state.previews.clear();
+          state.previewMessageId = id;
+        } else {
+          // Twitch can briefly omit the ID while rebuilding the same message.
+          state.previewMessageId ??= id;
         }
         this.renderMessage(source, display, state, context);
       } else {
@@ -370,13 +378,10 @@ export class ChatRows {
 
   private readSnapshot(
     { row, message, notice }: MessageSource,
+    id: string | undefined,
     previous: RowState['snapshot'],
   ): RowState['snapshot'] {
-    if (!message.user.trim() || (notice && !previous)) {
-      return;
-    }
-    const id = getTwitchMessageId(row);
-    if (!id) {
+    if (!id || !message.user.trim() || (notice && !previous)) {
       return;
     }
     const retained = this.retainedMessages.get(row);

@@ -3,6 +3,7 @@ import {
   fetchBackgroundPreview,
   fetchPreviewImage,
   hasPreviewHeaders,
+  PreviewImageError,
   requestBackgroundPreviewAccess,
   runPreviewTask,
 } from '@/entities/preview-image';
@@ -16,8 +17,11 @@ import type { PreviewSites } from '@/entities/preview-site';
 import { defaults } from '@/entities/settings';
 import type { Settings } from '@/entities/settings';
 import { MessagePreviews } from '@/features/link-previews';
+import { cachePreview, takeCachedPreview } from '@/features/link-previews/model/preview-cache';
+import { readPreview } from '@/features/link-previews/model/preview-loader';
 import { resolvePreviewSource } from '@/features/link-previews/model/preview-source';
 import { createLocaleStore } from '@/shared/i18n';
+import { isRecord } from '@/shared/lib/validation';
 import { ChatRows } from '@/widgets/chat-messages';
 import chatStyles from '../extension/chat.css';
 import { maxPreviewBytes } from '../src/entities/preview-image/api/raster-budget';
@@ -122,6 +126,7 @@ async function checkPreviewDownloads(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
 function checkProviderLinks(): void {
   const id = '01H215QB2G0000RZ6N0QXF6Z2H';
   const kappa = 'https://i.kappa.lol/a_B-2?size=4';
+  const kappaCom = 'https://kappalol.com/fxolu5';
   const images = [
     ['https://www.7tv.app/emotes/' + id + '/', 'https://cdn.7tv.app/emote/' + id + '/2x.webp'],
     ['https://imgur.com/Ab123/?source=chat', 'https://i.imgur.com/Ab123.jpg'],
@@ -129,6 +134,7 @@ function checkProviderLinks(): void {
     ['https://giphy.com/gifs/boo-Boo123/', 'https://i.giphy.com/Boo123.webp'],
     ['https://media.giphy.com/media/v1.fixture/Boo123/', 'https://i.giphy.com/Boo123.webp'],
     [kappa, kappa],
+    [kappaCom, kappaCom],
   ];
   for (const [link, image] of images) {
     const source = resolvePreviewSource(new URL(link), 'preview');
@@ -137,6 +143,9 @@ function checkProviderLinks(): void {
     expect(source.requestUrl.href === image, 'Use the image URL for consent and download');
   }
   const ordinaryLinks = [
+    'https://notkappalol.com/fxolu5',
+    'https://kappalol.com/gallery/multiple',
+    'https://kappalol.com/',
     'https://notgiphy.com/embed/Boo123',
     'https://other.imgur.com/Ab123',
     'https://giphy.com/gifs/',
@@ -313,6 +322,154 @@ async function checkDirectJpeg(jpeg: Uint8Array<ArrayBuffer>): Promise<void> {
   });
 }
 
+async function checkFailedImageRetry(): Promise<void> {
+  const site = 'https://kappalol.com';
+  const { row, link } = chatLink(site + '/fxolu5');
+  let downloads = 0;
+  const fetchImage: typeof fetch = async (input, options) => {
+    expect(
+      String(input) === link.href && options?.method === 'GET',
+      'Fetch the Kappa image directly',
+    );
+    downloads++;
+    if (downloads === 1) {
+      return new Response('large', {
+        headers: { 'Content-Length': String(maxPreviewBytes + 1), 'Content-Type': 'image/webp' },
+      });
+    }
+    return new Response(readBytes(samples['image/gif']), {
+      headers: { 'Content-Type': 'image/gif' },
+    });
+  };
+  await withChat(
+    { settings: { ...defaults, mediaMode: 'preview' }, fetch: fetchImage },
+    async ({ root, rows }) => {
+      root.append(row);
+      rows.updatePreviewSites({ image: new Set([site]) });
+      rows.invalidate();
+      const retry = () => row.querySelector<HTMLButtonElement>('[data-tcl-action="retry"]');
+      await waitFor(retry, 'Offer a retry for an oversized recognized image');
+      const button = retry();
+      const status = row.querySelector('.tcl-preview-status');
+      expect(
+        button &&
+          status?.textContent === 'File exceeds 5 MiB.' &&
+          button.getAttribute('aria-describedby') === status.id,
+        'Show the byte limit next to Retry',
+      );
+      expect(
+        !link.matches('.tcl-source-hidden'),
+        'Keep the original link available after a failure',
+      );
+      button.click();
+      await nextFrames(2);
+      expect(downloads === 1, 'Ignore a scripted retry');
+      button.focus();
+      result.dataset.previewConsent = 'retry-image';
+      await waitFor(
+        () => row.querySelector('img')?.naturalWidth === 4,
+        'Retry the image with a trusted action',
+      );
+      expect(
+        !retry() && link.matches('.tcl-source-hidden'),
+        'Replace the failure with the decoded image',
+      );
+    },
+  );
+}
+
+async function checkRetryWithCachedCopy(): Promise<void> {
+  const site = 'https://retry.example.test';
+  const url = site + '/latest.png';
+  const older = chatLink(url);
+  const newer = chatLink(url);
+  const width = (row: HTMLElement) => row.querySelector('img')?.naturalWidth;
+  let downloads = 0;
+  const fetch = async () => {
+    downloads++;
+    if (downloads === 2) {
+      return new Response(null, { status: 404 });
+    }
+    return new Response(canvasImage('image/png', downloads === 1 ? 4 : 8), {
+      headers: { 'Content-Type': 'image/png' },
+    });
+  };
+  await withChat({ fetch }, async ({ root, rows }) => {
+    rows.updatePreviewSites({ image: new Set([site]) });
+    root.append(older.row);
+    rows.enqueue(older.row);
+    await waitFor(() => width(older.row), 'Display the original image');
+    older.row.hidden = true;
+    await waitFor(() => older.row.querySelector('canvas'), 'Cache the original image');
+    root.append(newer.row);
+    rows.enqueue(newer.row);
+    const retry = () => newer.row.querySelector<HTMLButtonElement>('[data-tcl-action="retry"]');
+    await waitFor(retry, 'Offer a retry after the second message gets a 404');
+    older.row.hidden = false;
+    await waitFor(() => width(older.row) === 4, 'Restore the older cached copy');
+    retry()?.focus();
+    result.dataset.previewConsent = 'retry-with-copy';
+    await waitFor(() => width(newer.row), 'Show the retried image');
+    expect(downloads === 3 && width(newer.row) === 8, 'Retry must fetch a fresh copy');
+    expect(width(older.row) === 4, 'Keep the earlier image alive for its own row');
+    const latest = chatLink(url);
+    root.append(latest.row);
+    rows.enqueue(latest.row);
+    await waitFor(() => width(latest.row), 'Show a new duplicate after retry');
+    expect(width(latest.row) === 8 && downloads === 3, 'Share the latest successful download');
+  });
+}
+
+async function checkFailureMessages(): Promise<void> {
+  const site = 'https://errors.example.test';
+  const cases = [
+    {
+      file: 'missing.gif',
+      message: 'Image unavailable.',
+      response: () => new Response(null, { status: 404 }),
+    },
+    {
+      file: 'page.gif',
+      message: 'Unsupported image format.',
+      response: () => new Response('private response'),
+    },
+    {
+      file: 'invalid.gif',
+      message: 'Could not decode the image.',
+      response: () => new Response('invalid data', { headers: { 'Content-Type': 'image/gif' } }),
+    },
+    {
+      file: 'timeout.gif',
+      message: 'Preview timed out.',
+      response: () => {
+        throw new DOMException('private error', 'TimeoutError');
+      },
+    },
+  ];
+  const links = cases.map((test) => ({ ...test, ...chatLink(site + '/' + test.file) }));
+  const respond: typeof fetch = async (input) => {
+    const example = links.find(({ link }) => link.href === String(input));
+    expect(example, 'Only load a known error fixture');
+    return example.response();
+  };
+  await withChat({ fetch: respond }, async ({ root, rows }) => {
+    root.style.cssText = 'position: fixed; inset: 0';
+    root.append(...links.map(({ row }) => row));
+    rows.updatePreviewSites({ image: new Set([site]) });
+    rows.invalidate();
+    for (const { row, message } of links) {
+      await waitFor(
+        () => row.querySelector('.tcl-preview-status')?.textContent === message,
+        message,
+      );
+      expect(
+        row.querySelector('[data-tcl-action="retry"]'),
+        'Offer retry without exposing raw errors',
+      );
+    }
+  });
+}
+
 function fixtureEvent<Args extends unknown[]>() {
   const listeners = new Set<(...args: Args) => void>();
   return {
@@ -326,7 +483,7 @@ function fixtureEvent<Args extends unknown[]>() {
   };
 }
 
-const backgroundPortRequests: unknown[] = [];
+const backgroundPortRequests: string[] = [];
 const backgroundPortReplies: unknown[] = [];
 let overrideBackgroundPortReply: unknown;
 const chromePreviewGrants = new Set<string>();
@@ -365,7 +522,13 @@ function previewPorts(name: string, sender: chrome.runtime.MessageSender) {
     onDisconnect: contentDisconnect,
     onMessage: contentMessages,
     postMessage(message: unknown) {
-      backgroundPortRequests.push(message);
+      if (message !== 'prioritize') {
+        expect(
+          isRecord(message) && typeof message.url === 'string',
+          'Send a URL in the initial port message',
+        );
+        backgroundPortRequests.push(message.url);
+      }
       workerMessages.emit(message);
     },
   };
@@ -1086,6 +1249,34 @@ async function checkBlockedLink(): Promise<void> {
   });
 }
 
+async function checkDisabledImageRetry(): Promise<void> {
+  const site = 'https://blocked.example.test';
+  const { row } = chatLink(site + '/photo.jpg');
+  let downloads = 0;
+  const fetchImage: typeof fetch = async () => {
+    downloads++;
+    throw new TypeError('Cross-origin request blocked');
+  };
+  await withChat({ fetch: fetchImage }, async ({ root, rows }) => {
+    root.append(row);
+    rows.updatePreviewSites({ image: new Set([site]) });
+    rows.enqueue(row);
+    const retry = () => row.querySelector('[data-tcl-action="retry"]');
+    await waitFor(retry, 'Offer a retry for an automatically requested image');
+    rows.updatePreviewSites({ image: new Set() });
+    await waitFor(
+      () => row.querySelector('[data-tcl-action="once"]'),
+      'Show one-time consent immediately when automatic previews are disabled',
+    );
+    expect(!retry() && downloads === 1, 'Drop the blocked retry without another GET');
+    rows.updatePreviewSites({ image: new Set([site]) });
+    await waitFor(
+      () => downloads === 2 && retry(),
+      'Retry normally after enabling automatic previews',
+    );
+  });
+}
+
 async function checkLostSiteReply(): Promise<void> {
   const site = 'https://lost-reply.example.test';
   const pattern = site + '/*';
@@ -1201,6 +1392,8 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
   const directUrl = firstSite + '/direct.jpg';
   const otherUrl = otherSite + '/sample.jpg';
   const pendingUrl = otherSite + '/pending.jpg';
+  const largeUrl = otherSite + '/large.gif';
+  const timeoutUrl = otherSite + '/timeout.jpg';
   let pendingSignal: AbortSignal | undefined;
   const { row } = chatLink(url);
   const { row: direct } = chatLink(directUrl);
@@ -1208,6 +1401,7 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
   const requestStart = chromePreviewRequests.length;
   const requests: string[] = [];
   let directRequests = 0;
+  const secondRetry = Promise.withResolvers<void>();
   const fetchImage: typeof fetch = async (input, options) => {
     const url = new URL(String(input));
     expect(
@@ -1220,8 +1414,17 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       return new Response(jpeg);
     }
     requests.push(url.href);
+    if (requests.length === 3) {
+      await secondRetry.promise;
+    }
     if (!chromePreviewGrants.has(url.origin + '/*')) {
       throw new TypeError('Cross-origin image fetch blocked');
+    }
+    if (url.href === largeUrl) {
+      return new Response(null, { headers: { 'Content-Length': String(maxPreviewBytes + 1) } });
+    }
+    if (url.href === timeoutUrl) {
+      throw new DOMException('Private timeout details', 'TimeoutError');
     }
     if (url.href === pendingUrl) {
       const signal = options?.signal;
@@ -1289,6 +1492,8 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
         () => previewImage(direct)?.naturalWidth === 4,
         'Render the direct image before granting Chrome access',
       );
+      const directPreview = direct.querySelector<HTMLAnchorElement>('.tcl-preview-link');
+      expect(directPreview, 'Offer a focusable link on the direct preview');
       const directPreviewSrc = previewImage(direct)?.src;
       expect(directPreviewSrc?.startsWith('blob:'), 'Load the direct preview as a Blob');
 
@@ -1320,13 +1525,44 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       );
       firstAccess?.click();
       expect(chromePreviewRequests.length === requestStart, 'Ignore a synthetic grant click');
+      const directRetry = row.querySelector<HTMLButtonElement>('[data-tcl-action="retry"]');
+      expect(directRetry, 'Offer a direct retry alongside optional site access');
+      directRetry.focus();
+      result.dataset.previewConsent = 'retry-direct';
+      await waitFor(
+        () => requests.length === 2 && accessButton(row),
+        'Retry without a Chrome permission request',
+      );
+      expect(
+        requests[1] === url && chromePreviewRequests.length === requestStart,
+        'A direct retry only contacts the original site',
+      );
+      expect(
+        document.activeElement === row.querySelector('[data-tcl-action="retry"]'),
+        'Keep focus on Retry after another blocked direct request',
+      );
+      result.dataset.previewConsent = 'retry-direct-again';
+      try {
+        await waitFor(() => requests.length === 3, 'Retry twice with Enter');
+        expect(
+          requests[2] === url && chromePreviewRequests.length === requestStart,
+          'Repeated Enter must not request Chrome access',
+        );
+        directPreview.focus();
+      } finally {
+        secondRetry.resolve();
+      }
+      await waitFor(() => accessButton(row), 'Offer access again when the second retry fails');
+      expect(document.activeElement === directPreview, 'Respect focus changes during a retry');
+      const firstDownloads = [url, url, url, url];
+      accessButton(row)?.focus();
       result.dataset.previewConsent = 'load-background';
       await waitFor(
         () => previewImage(row)?.naturalWidth === 4,
         'Render a JPEG returned by the worker without a Content-Type',
       );
       expect(
-        requests.join() === [url, url].join() &&
+        requests.join() === firstDownloads.join() &&
           backgroundPortRequests.at(-1) === url &&
           chromePreviewRequests.at(-1) === firstSite + '/*',
         'Fetch the selected image through the worker',
@@ -1349,7 +1585,7 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       await waitFor(() => accessButton(other), 'Offer Chrome access after a blocked saved load');
       expect(
         rememberedSites.has(otherSite) &&
-          requests.join() === [url, url, otherUrl].join() &&
+          requests.join() === [...firstDownloads, otherUrl].join() &&
           chromePreviewRequests.length === requestStart + 1,
         'Remember saves the site and tries the preview without asking Chrome',
       );
@@ -1368,11 +1604,25 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
         'Associate the retry button with the denial',
       );
       expect(
-        requests.join() === [url, url, otherUrl].join(),
+        requests.join() === [...firstDownloads, otherUrl].join(),
         'A refused grant does not load an image',
       );
 
+      const retryAfterDenial = other.querySelector<HTMLButtonElement>('[data-tcl-action="retry"]');
+      expect(retryAfterDenial, 'Keep direct retry available after Chrome denies access');
+      retryAfterDenial.focus();
+      result.dataset.previewConsent = 'retry-after-denial';
+      const afterDenial = [...firstDownloads, otherUrl, otherUrl];
+      await waitFor(
+        () => requests.length === afterDenial.length && accessButton(other),
+        'Retry a direct download after Chrome declines access',
+      );
+      expect(
+        requests.join() === afterDenial.join() && chromePreviewRequests.length === requestStart + 2,
+        'Retry without asking Chrome again after a denial',
+      );
       declinedPreviewGrant = undefined;
+      accessButton(other)?.focus();
       const delayedChanges: (() => void)[] = [];
       delayedBackgroundSiteChanges = delayedChanges;
       result.dataset.previewConsent = 'load-other-background';
@@ -1381,7 +1631,7 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
         'Load from the second domain before the storage notification arrives',
       );
       expect(
-        requests.join() === [url, url, otherUrl, otherUrl].join() &&
+        requests.join() === [...afterDenial, otherUrl].join() &&
           chromePreviewRequests.slice(requestStart).join() ===
             [firstSite, otherSite, otherSite].map((site) => site + '/*').join(),
         'Each access request targets only the image domain and loads through the worker after approval',
@@ -1427,14 +1677,20 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
         'Retain the direct preview without a second GET or a worker request',
       );
       expect(
-        requests.join() === [url, url, otherUrl, otherUrl].join(),
+        requests.join() === [...afterDenial, otherUrl].join(),
         'Revocation does not retry the download',
       );
       expect(siteRow(panel, otherSite), 'Revoking a host keeps the other grant');
       row.scrollIntoView();
       await waitFor(() => accessButton(row), 'Offer access when the revoked preview returns');
+      expect(
+        !row.querySelector('[data-tcl-action="retry"]'),
+        'Revoking a working grant does not imply a blocked direct request',
+      );
 
       await checkBackgroundPort(lifetime.signal);
+      await checkWorkerPriority('restore');
+      await checkWorkerPriority('join');
     } finally {
       delayedBackgroundSiteChanges = undefined;
       unwatchSites();
@@ -1443,7 +1699,55 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
     }
   });
 
+  async function checkWorkerPriority(trigger: 'restore' | 'join'): Promise<void> {
+    const lifetime = new AbortController();
+    const { signal } = lifetime;
+    const gate = Promise.withResolvers<void>();
+    // The fixture runs both queues in one realm. Hold two slots and let readPreview
+    // occupy the third while both port requests wait for the worker.
+    const blockers = Array.from({ length: 2 }, () => runPreviewTask(signal, () => gate.promise));
+    const portStart = backgroundPortRequests.length;
+    const start = requests.length;
+    const target = new URL(otherSite + '/restored.jpg');
+    const restored = readPreview('background-image', target, signal, {
+      urgent: trigger === 'restore',
+    });
+    const ordinary = fetchBackgroundPreview(new URL(otherUrl), signal);
+    try {
+      await waitFor(
+        () => backgroundPortRequests.length >= portStart + 2,
+        'Queue both downloads in the worker',
+      );
+      const joined =
+        trigger === 'join'
+          ? readPreview('background-image', target, signal, { urgent: true })
+          : undefined;
+      gate.resolve();
+      await Promise.all([ordinary, restored, joined]);
+      expect(
+        requests.slice(start).join() === [target.href, otherUrl].join(),
+        'Prioritize a shared background download on ' + trigger,
+      );
+    } finally {
+      gate.resolve();
+      lifetime.abort();
+      await Promise.allSettled([...blockers, ordinary, restored]);
+    }
+  }
+
   async function checkBackgroundPort(signal: AbortSignal): Promise<void> {
+    const rejected = await rejectionOf(fetchBackgroundPreview(new URL(largeUrl), signal));
+    expect(
+      rejected?.reason instanceof PreviewImageError &&
+        rejected.reason.reason === 'tooLarge' &&
+        backgroundPortReplies.at(-1) === 'tooLarge',
+      'Preserve the size error through the worker without exposing the response',
+    );
+    const timeout = await rejectionOf(fetchBackgroundPreview(new URL(timeoutUrl), signal));
+    expect(
+      timeout?.reason instanceof PreviewImageError && timeout.reason.reason === 'timeout',
+      'Preserve the same timeout reason for direct and background downloads',
+    );
     const oversized = new Blob([new Uint8Array(maxPreviewBytes + 1)], { type: 'image/jpeg' });
     const invalidReplies = [
       {
@@ -1556,6 +1860,19 @@ async function checkPreviewMenu(): Promise<void> {
   });
 }
 
+function watchWithMissedSnapshot(onChange: (patch: Partial<PreviewSites>) => void) {
+  const { local } = chrome.storage;
+  const { get } = local;
+  local.get = async () => {
+    throw new Error('Lost initial preview site snapshot');
+  };
+  try {
+    return watchPreviewSites(onChange);
+  } finally {
+    local.get = get;
+  }
+}
+
 async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> {
   const discordOrigin = 'https://media.discordapp.net';
   const onceUrl =
@@ -1599,15 +1916,9 @@ async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> 
     window.scrollTo(0, 0);
     const savedSite = new URL(savedUrl).origin;
     await changePreviewSite({ action: 'allow', purpose: 'image', site: savedSite });
-    const { local } = chrome.storage;
-    const { get } = local;
     const { sendMessage } = chrome.runtime;
-    local.get = async () => {
-      local.get = get;
-      throw new Error('Lost initial preview site snapshot');
-    };
     let savedSites: ReadonlySet<string> = new Set();
-    const unwatch = watchPreviewSites((patch) => {
+    const unwatch = watchWithMissedSnapshot((patch) => {
       savedSites = patch.image ?? savedSites;
       rows.updatePreviewSites(patch);
     });
@@ -1746,7 +2057,91 @@ async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> 
         'Leave only previews after authorization',
       );
     } finally {
-      local.get = get;
+      chrome.runtime.sendMessage = sendMessage;
+      unwatch();
+    }
+  });
+}
+
+async function checkRevokedUnobservedGrant(png: Uint8Array<ArrayBuffer>): Promise<void> {
+  const site = 'https://missed.example.test';
+  const { row, link } = chatLink(site + '/photo.png');
+  await requestBackgroundPreviewAccess(new URL(link.href));
+  let downloads = 0;
+  const fetch = async () => {
+    downloads++;
+    if (downloads === 1) {
+      throw new TypeError('Blocked direct request');
+    }
+    return new Response(png, { headers: { 'Content-Type': 'image/png' } });
+  };
+  await withChat({ fetch }, async ({ root, rows }) => {
+    const unwatch = watchWithMissedSnapshot((patch) => rows.updatePreviewSites(patch));
+    const action = (name: 'once' | 'access') =>
+      row.querySelector<HTMLButtonElement>('[data-tcl-action="' + name + '"]');
+    try {
+      root.append(row);
+      rows.enqueue(row);
+      await waitFor(() => action('once'), 'Offer a one-time download after missing the site list');
+      action('once')?.focus();
+      result.dataset.previewConsent = 'missed-grant-once';
+      await waitFor(() => action('access'), 'Offer the existing Chrome grant');
+      action('access')?.focus();
+      result.dataset.previewConsent = 'missed-grant-access';
+      await waitFor(
+        () => row.querySelector('img')?.naturalWidth,
+        'Load before the grant is revoked',
+      );
+      row.hidden = true;
+      await waitFor(() => row.querySelector('canvas'), 'Release the hidden preview');
+      await changePreviewSite({ action: 'forget', purpose: 'background', site });
+      row.hidden = false;
+      await waitFor(
+        () => action('access') || row.querySelector('img'),
+        'Resolve the returning row',
+      );
+      expect(
+        action('access') && !row.querySelector('img') && downloads === 2,
+        'Revocation must discard the cached image even after a missed initial snapshot',
+      );
+    } finally {
+      unwatch();
+    }
+  });
+}
+
+async function checkRemovedSitePrompt(png: Uint8Array<ArrayBuffer>): Promise<void> {
+  const site = 'https://saved.example.test';
+  const first = chatLink(site + '/first.png');
+  const later = chatLink(site + '/later.png');
+  const fetch = async () => new Response(png, { headers: { 'Content-Type': 'image/png' } });
+  // Saving an existing rule won't produce another storage event.
+  await changePreviewSite({ action: 'allow', purpose: 'image', site });
+  await withChat({ fetch }, async ({ root, rows }) => {
+    const { sendMessage } = chrome.runtime;
+    const unwatch = watchWithMissedSnapshot((patch) => rows.updatePreviewSites(patch));
+    try {
+      root.append(first.row);
+      rows.enqueue(first.row);
+      await waitFor(() => first.row.querySelector('.tcl-preview-more'), 'Offer the missed site');
+      Object.assign(chrome.runtime, {
+        async sendMessage(message: unknown) {
+          const reply = await sendMessage(message);
+          first.row.remove();
+          rows.releaseRemoved(first.row);
+          return reply;
+        },
+      });
+      first.row.querySelector<HTMLButtonElement>('.tcl-preview-more')?.click();
+      result.dataset.previewConsent = 'remember-removed';
+      await waitFor(() => !first.row.isConnected, 'Remove the message before confirming the save');
+      root.append(later.row);
+      rows.enqueue(later.row);
+      await waitFor(
+        () => later.row.querySelector('img')?.naturalWidth === 4,
+        'Remember the saved site even after the original message was removed',
+      );
+    } finally {
       chrome.runtime.sendMessage = sendMessage;
       unwatch();
     }
@@ -1846,6 +2241,98 @@ async function checkHeaderQueue(): Promise<void> {
   });
 }
 
+async function checkReusedPreviewRow(author: string, intermediateId: string): Promise<void> {
+  await import('@/app/entrypoints/twitch-channel');
+  const origin = 'https://reused.example.test';
+  const { row, body, link } = chatLink(origin + '/latest.png');
+  row.dataset.aUser = author;
+  const props = { message: { id: 'first' } };
+  Object.assign(row, { __reactFiber$fixture: { memoizedProps: props } });
+  let downloads = 0;
+  const fetch = async () => {
+    downloads++;
+    return new Response(canvasImage('image/png', downloads * 4, 4), {
+      headers: { 'Content-Type': 'image/png' },
+    });
+  };
+  await withChat({ fetch }, async ({ root, rows }) => {
+    root.classList.add('chat-room');
+    root.append(row);
+    rows.updatePreviewSites({ image: new Set([origin]) });
+    rows.enqueue(row);
+    const width = () => row.querySelector('img')?.naturalWidth;
+    await waitFor(() => width() === 4, 'Show the first version of the image');
+    for (const id of [intermediateId, 'second']) {
+      row.hidden = true;
+      await waitFor(() => row.querySelector('canvas'), 'Cache the hidden message');
+      props.message = { id };
+      body.replaceChildren(makeAnchor(link.href));
+      rows.enqueue(row);
+      await nextFrames(2);
+      row.hidden = false;
+      await waitFor(width, 'Show the replacement link');
+      if (id !== 'second') {
+        expect(width() === 4, 'Keep the cache when only the anchor changes');
+      } else {
+        expect(width() === 8, 'Fetch the current image when a new message reuses the same row');
+      }
+    }
+  });
+}
+
+function evictOlderPreviews(count: number, blob: Blob): void {
+  const keys = Array.from({ length: count }, () =>
+    cachePreview({ blob, size: { width: 1, height: 1 } }),
+  );
+  for (const key of keys) {
+    expect(takeCachedPreview(key)?.blob === blob, 'Keep the newest ' + count + ' cached previews');
+  }
+}
+
+async function checkFailedRestoreFocus(mediaMode: 'both' | 'preview'): Promise<void> {
+  const origin = 'https://restore.example.test';
+  const settings = { ...defaults, mediaMode };
+  const png = canvasImage('image/png');
+  for (const moveFocus of [false, true]) {
+    const { row, link } = chatLink(origin + '/missing.png');
+    const next = document.createElement('button');
+    const restore = Promise.withResolvers<Response>();
+    let requests = 0;
+    const fetch = async () => {
+      requests++;
+      if (requests === 1) {
+        return new Response(png, { headers: { 'Content-Type': 'image/png' } });
+      }
+      return restore.promise;
+    };
+    await withChat({ settings, fetch }, async ({ root, rows }) => {
+      root.append(row, next);
+      rows.updatePreviewSites({ image: new Set([origin]) });
+      rows.enqueue(row);
+      await waitFor(() => row.querySelector('img'), 'Load the preview before eviction');
+      row.hidden = true;
+      await waitFor(() => row.querySelector('canvas'), 'Cache the hidden preview');
+      // Evict by entry count with images well below the byte limit.
+      evictOlderPreviews(64, new Blob([png]));
+      row.hidden = false;
+      await waitFor(() => requests === 2, 'Reload the evicted preview');
+      const placeholder = row.querySelector<HTMLAnchorElement>('.tcl-preview-link');
+      expect(placeholder, 'Keep the placeholder link during the download');
+      placeholder.focus();
+      expect(document.activeElement === placeholder, 'Focus the placeholder');
+      if (moveFocus) {
+        next.focus();
+      }
+      restore.resolve(new Response(null, { status: 404 }));
+      await waitFor(() => row.querySelector('[data-tcl-action="retry"]'), 'Offer a retry');
+      expect(
+        document.activeElement === (moveFocus ? next : link),
+        'Return focus to the original link only if still on the placeholder in ' + mediaMode,
+      );
+    });
+  }
+}
+
 async function checkOffscreenPreviews(mediaMode: 'both' | 'preview'): Promise<void> {
   const origin = 'https://offscreen.example.test';
   // Non-square images larger than the 200 px preview box check both size limits.
@@ -1923,6 +2410,11 @@ async function checkOffscreenPreviews(mediaMode: 'both' | 'preview'): Promise<vo
       const preview = row.querySelector('.tcl-preview');
       expect(shown && preview, 'Show the preview of ' + url);
       const { width, height } = shown.getBoundingClientRect();
+      expect(
+        width * shown.naturalHeight === height * shown.naturalWidth &&
+          Math.max(width, height) === 200,
+        'Fit the preview to the 200 px limit without stretching it' + label,
+      );
       const scrollHeight = scroll.scrollHeight;
       const requested = requestCount(url);
 
@@ -1959,6 +2451,37 @@ async function checkOffscreenPreviews(mediaMode: 'both' | 'preview'): Promise<vo
         'Keep a released preview idle while the chat renders again' + label,
       );
 
+      const gate = Promise.withResolvers<void>();
+      const signal = new AbortController().signal;
+      const blockers = Array.from({ length: 3 }, () => runPreviewTask(signal, () => gate.promise));
+      // Measure at insertion, before the new Blob URL has loaded its intrinsic dimensions.
+      let restoredBox: DOMRect | undefined;
+      const observer = new MutationObserver(() => {
+        restoredBox ??= image(row)?.getBoundingClientRect();
+      });
+      observer.observe(preview, { childList: true, subtree: true });
+      try {
+        scrollTo(row, 0);
+        await waitFor(
+          () => image(row)?.naturalWidth === naturalWidth,
+          'Restore cached image with a full queue' + label,
+        );
+        expect(
+          restoredBox?.width === width && restoredBox.height === height,
+          'Keep the placeholder dimensions from the first render of the cached image' + label,
+        );
+      } finally {
+        observer.disconnect();
+        gate.resolve();
+        await Promise.all(blockers);
+      }
+      expect(requestCount(url) === requested, 'Reuse a downloaded image after scrolling' + label);
+      expect(image(row)?.src !== shown.src, 'Create a fresh object URL after release');
+
+      scrollTo(preview, -preview.getBoundingClientRect().height - 260);
+      await waitFor(() => placeholder(row), 'Release a restored preview' + label);
+      // Fill the cache with 16 MiB of other rows so this row must fetch again.
+      evictOlderPreviews(4, new Blob([new Uint8Array(4 * 1024 * 1024)]));
       holdsRequests = true;
       scrollTo(row, 0);
       await waitFor(() => requestCount(url) === requested + 1, 'Start restoring the image' + label);
@@ -1973,8 +2496,21 @@ async function checkOffscreenPreviews(mediaMode: 'both' | 'preview'): Promise<vo
 
       holdsRequests = false;
       const beforeRestore = requestCount(url);
-      scrollTo(row, 0);
+      const release = Promise.withResolvers<void>();
+      const busy = Array.from({ length: 3 }, () => runPreviewTask(signal, () => release.promise));
+      const ordinary = runPreviewTask(signal, async () => requests.push('ordinary'));
+      try {
+        scrollTo(row, 0);
+        await nextFrames(3);
+      } finally {
+        release.resolve();
+        await Promise.all([...busy, ordinary]);
+      }
       await waitFor(() => image(row), 'Restore a preview that returns' + label);
+      expect(
+        requests.slice(-2).join() === [url, 'ordinary'].join(),
+        'Restore an evicted image before new requests',
+      );
       expect(requestCount(url) === beforeRestore + 1, 'Download a returning preview once' + label);
     }
 
@@ -2003,6 +2539,25 @@ async function checkOffscreenPreviews(mediaMode: 'both' | 'preview'): Promise<vo
     await waitFor(
       () => image(late.row)?.naturalWidth === 4,
       'Request a cancelled preview again when it returns' + label,
+    );
+    const downloads = requestCount(late.link.href);
+    scrollTo(wide.row, 0);
+    await waitFor(() => placeholder(late.row), 'Cache the offscreen preview before revocation');
+    rows.updatePreviewSites({ image: new Set() });
+    scroll.scrollTop = 0;
+    await waitFor(
+      () => late.row.querySelector('[data-tcl-action="once"]'),
+      'Ask again after revocation',
+    );
+    expect(
+      !image(late.row) && requestCount(late.link.href) === downloads,
+      'Revocation prevents restoration',
+    );
+    rows.updatePreviewSites({ image: new Set([origin]) });
+    await waitFor(() => image(late.row), 'Load again after reauthorization');
+    expect(
+      requestCount(late.link.href) === downloads + 1,
+      'Drop the cached bytes when the site is revoked',
     );
   }
 }
@@ -2042,6 +2597,12 @@ async function checkOversizedDecodedPreview(png: Uint8Array<ArrayBuffer>): Promi
         expect(
           !row.querySelector('.tcl-preview-picture') && !link.matches('.tcl-source-hidden'),
           'Leave the link visible when the decoded image exceeds the pixel limit',
+        );
+        await waitFor(
+          () =>
+            row.querySelector('.tcl-preview-status')?.textContent ===
+            'Image exceeds 16 megapixels.',
+          'Explain oversized dimensions separately from the transfer limit',
         );
       },
     );
@@ -2087,13 +2648,24 @@ async function exercisePreviews(): Promise<void> {
   }
   await checkPinnedLinks();
   await checkDirectJpeg(jpeg);
+  await checkFailedImageRetry();
+  await checkRetryWithCachedCopy();
+  await checkFailureMessages();
   await checkBlockedLink();
   await checkExtensionlessLinks(jpeg);
+  await checkDisabledImageRetry();
   await checkAccessRecovery();
   await checkLostSiteReply();
   await checkBackgroundAccess(jpeg);
   await checkPreviewMenu();
   await checkInlineActions(webp);
+  await checkRevokedUnobservedGrant(png);
+  await checkReusedPreviewRow('sam', 'first');
+  await checkReusedPreviewRow('', 'first');
+  await checkReusedPreviewRow('sam', '');
+  await checkFailedRestoreFocus('both');
+  await checkFailedRestoreFocus('preview');
+  await checkRemovedSitePrompt(png);
   await checkOffscreenPreviews('both');
   await checkOffscreenPreviews('preview');
   await checkOversizedDecodedPreview(png);

@@ -1,9 +1,10 @@
 import { isRecord } from '@/shared/lib/validation';
 import { backgroundPreviewTarget } from '../model/background-site';
 import type { BackgroundPreviewTarget } from '../model/background-site';
-import { runPreviewTask } from '../model/preview-queue';
-import { fetchPreviewImage, isAllowedPreviewContentType } from './preview-image';
-import { maxPreviewBytes } from './raster-budget';
+import { queuePreviewTask } from '../model/preview-queue';
+import { failureReason, isPreviewImageFailure, PreviewImageError } from './preview-error';
+import type { PreviewImageFailure } from './preview-error';
+import { fetchPreviewImage, previewPayloadFailure } from './preview-image';
 
 const portName = 'boo-image-preview';
 
@@ -13,14 +14,25 @@ export async function fetchBackgroundPreview(url: URL, signal: AbortSignal): Pro
   // A port reports completion through events. Closing it also cancels the worker's fetch.
   const { promise, resolve, reject } = Promise.withResolvers<unknown>();
   const onAbort = () => reject(signal.reason);
+  const onPriorityChange = () => {
+    try {
+      port.postMessage('prioritize');
+    } catch (error) {
+      reject(error);
+    }
+  };
   try {
     signal.addEventListener('abort', onAbort, { once: true });
     port.onMessage.addListener(resolve);
     port.onDisconnect.addListener(() => {
       const message = chrome.runtime.lastError?.message ?? 'Image preview connection closed';
-      reject(new Error(message));
+      reject(new PreviewImageError('unavailable', message));
     });
-    port.postMessage(url.href);
+    const urgent = signal instanceof TaskSignal && signal.priority === 'user-blocking';
+    if (!urgent) {
+      signal.addEventListener('prioritychange', onPriorityChange, { once: true });
+    }
+    port.postMessage({ url: url.href, urgent });
   } catch (error) {
     reject(error);
   }
@@ -29,14 +41,23 @@ export async function fetchBackgroundPreview(url: URL, signal: AbortSignal): Pro
     reply = await promise;
   } finally {
     signal.removeEventListener('abort', onAbort);
+    signal.removeEventListener('prioritychange', onPriorityChange);
     port.disconnect();
   }
   signal.throwIfAborted();
-  if (!(reply instanceof Blob) || !isAllowedPreviewContentType(reply.type)) {
-    throw new Error('Background preview image unavailable');
+  if (isPreviewImageFailure(reply)) {
+    throw new PreviewImageError(reply);
   }
-  if (reply.size === 0 || reply.size > maxPreviewBytes) {
-    throw new Error('Invalid background preview image size');
+  if (!(reply instanceof Blob)) {
+    throw new PreviewImageError('unavailable', 'Background preview image unavailable');
+  }
+  const failure = previewPayloadFailure(reply.type, reply.size);
+  if (failure) {
+    const message =
+      failure === 'unsupported'
+        ? 'Background preview image unavailable'
+        : 'Invalid background preview image size';
+    throw new PreviewImageError(failure, message);
   }
   return reply;
 }
@@ -87,18 +108,37 @@ export function installBackgroundPreviewLoader(
 
     async function request(value: unknown): Promise<void> {
       port.onMessage.removeListener(request);
-      const target = backgroundPreviewTarget(value);
-      if (!target) {
+      const target = isRecord(value) && backgroundPreviewTarget(value.url);
+      if (!target || typeof value.urgent !== 'boolean') {
         port.disconnect();
         return;
       }
-      // The content script closes the port when the row leaves view or its request times out.
+      const task = queuePreviewTask(signal, () => loadGrantedPreview(target, isApproved, signal));
+      const promote = (message: unknown) => {
+        if (message === 'prioritize') {
+          task.prioritize();
+        }
+      };
+      if (value.urgent) {
+        task.prioritize();
+      } else {
+        port.onMessage.addListener(promote);
+      }
+      // Only a validated failure code may cross the port alongside successful Blob replies.
+      let reply: Blob | PreviewImageFailure;
       try {
-        const image = await runPreviewTask(signal, () =>
-          loadGrantedPreview(target, isApproved, signal),
-        );
-        signal.throwIfAborted();
-        port.postMessage(image);
+        reply = await task.result;
+      } catch (error) {
+        reply = failureReason(error);
+      } finally {
+        port.onMessage.removeListener(promote);
+      }
+      // The content script closes the port when the row leaves view or its request times out.
+      if (signal.aborted) {
+        return;
+      }
+      try {
+        port.postMessage(reply);
       } catch {
         port.disconnect();
       }

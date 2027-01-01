@@ -387,6 +387,37 @@
       }
     }
   },
+  "previewRetry": {
+    "message": "Паўтарыць"
+  },
+  "previewUnavailable": {
+    "message": "Выява недаступная."
+  },
+  "previewUnsupported": {
+    "message": "Фармат выявы не падтрымліваецца."
+  },
+  "previewInvalid": {
+    "message": "Не ўдалося прачытаць выяву."
+  },
+  "previewTimeout": {
+    "message": "Скончыўся час загрузкі выявы."
+  },
+  "previewTooLarge": {
+    "message": "Файл большы за $LIMIT$ МіБ.",
+    "placeholders": {
+      "limit": {
+        "content": "$1"
+      }
+    }
+  },
+  "previewTooManyPixels": {
+    "message": "Раздзяляльнасць перавышае $LIMIT$ мегапікселяў.",
+    "placeholders": {
+      "limit": {
+        "content": "$1"
+      }
+    }
+  },
   "previewLoading": {
     "message": "Загрузка перадпрагляду…"
   },

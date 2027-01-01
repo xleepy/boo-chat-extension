@@ -20,7 +20,7 @@ Adding a new HTTPS site in the Links tab enables **Ask** for links without a fil
 
 If a direct preview download from the chat is blocked, the extension can offer to request Chrome access to the image's origin. If you grant that access, the extension can download previews from that origin through its background service worker when your preview choices allow it. You can revoke this access in the Links tab separately from your automatic preview and link-check choices.
 
-The site receives the full requested path and any query parameters, along with the network information ordinarily needed to serve the response. Preview requests omit cookies and the page referrer and reject redirects. The extension keeps the resulting preview in the open page.
+The site receives the full requested path and any query parameters, along with the network information ordinarily needed to serve the response. Preview requests omit cookies and the page referrer and reject redirects. The extension keeps the resulting preview in the open page. When you scroll away, Boo can keep up to 64 recently hidden image files (16 MiB total) in memory to avoid downloading them again. Removing a message from the chat or leaving the channel releases its cached preview.
 
 ## Developer access
 
