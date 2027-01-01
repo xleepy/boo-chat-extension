@@ -8,8 +8,7 @@ export interface CompletionQuery {
 }
 
 // Keep the exact token for selection and replacement. Case folding can change its length.
-export function completionQuery(textBeforeCaret: string): CompletionQuery | undefined {
-  const token = textBeforeCaret.match(/\S+$/u)?.[0] ?? '';
+export function completionQuery(token: string): CompletionQuery | undefined {
   if (token.startsWith(':')) {
     const code = token.slice(1);
     if (code && !EMOTE_CODE.test(code)) {
