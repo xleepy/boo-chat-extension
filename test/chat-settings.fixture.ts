@@ -21,6 +21,10 @@ async function openDialogAndGetShadow(openDialog: () => void | Promise<void>): P
   if (shadow?.mode !== 'closed') {
     throw new Error('Expected the settings dialog to use a closed shadow root');
   }
+  expect(
+    shadow.activeElement?.matches('button.settings-close'),
+    'Open the settings dialog with its close button focused',
+  );
   return shadow;
 }
 
