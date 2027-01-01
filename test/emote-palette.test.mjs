@@ -666,6 +666,35 @@ async function checkEmoteReplacement(input) {
     );
   }
 
+  for (const kind of ['br', 'div', 'p', 'marker', 'explicit']) {
+    const previousLeaf = kind === 'explicit' ? 'old\n' : 'old ';
+    const draft = { previousLeaf, prefix: 'draft', selectFrom: 0 };
+    await evaluate(`recentEmotesFixture.focusSlate(${JSON.stringify(draft)})`);
+    await clickRecentEmoteTarget(input, opener);
+    await evaluate(`recentEmotesFixture.splitSlateLines('${kind}')`);
+    await clickRecentEmoteTarget(input, tile);
+    const insertion = await evaluate('recentEmotesFixture.takeSlateInsertion()');
+    const sameDraft = kind === 'marker' || kind === 'explicit';
+    const expected = sameDraft
+      ? { text: 'ChannelAlias ', selected: 'draft', start: 0, end: 5 }
+      : { text: ' ChannelAlias ', selected: '', start: 5, end: 5 };
+    assert.deepEqual(insertion, expected, `Respect logical Slate line breaks for ${kind}`);
+  }
+
+  await evaluate('recentEmotesFixture.focusEditable()');
+  await clickRecentEmoteTarget(input, opener);
+  await evaluate(
+    "document.querySelector('[contenteditable]').prepend(document.createElement('br'))",
+  );
+  await clickRecentEmoteTarget(input, tile);
+  const updated = await evaluate("document.querySelector('[contenteditable]').textContent");
+  assert.equal(
+    updated,
+    'old draft ChannelAlias ',
+    'Keep the selected text after adding a line break in a plain editor',
+  );
+  await evaluate('recentEmotesFixture.finishEditable()');
+
   for (const [setup, field, content] of [
     ["recentEmotesFixture.reset('old draft', 4)", 'textarea', 'value'],
     ['recentEmotesFixture.focusEditable()', '[contenteditable]', 'textContent'],

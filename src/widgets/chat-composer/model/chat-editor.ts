@@ -1,5 +1,6 @@
 const SLATE_TEXT = '[data-slate-string], [data-slate-zero-width]';
 const SLATE_EMOTE = '[data-a-target="wysiwyg-chat-input-emote"]';
+const DRAFT_BLOCK = 'div, p';
 
 interface DraftSelection {
   readonly draft: string;
@@ -76,19 +77,19 @@ function contentCaret(editor: HTMLElement, selection: Selection): Range | undefi
   }
 }
 
-// A preview and its code have the same draft offsets. Only Slate's empty
-// leaves contribute zero characters, even when they contain a caret marker.
-function slateLayout(editor: HTMLElement) {
+function isDraftBlock(node: Node): boolean {
+  return node instanceof HTMLElement && node.matches(DRAFT_BLOCK) && !node.matches(SLATE_EMOTE);
+}
+
+// Treat paragraph boundaries and real breaks like LF without reading layout.
+// An emote contributes its code once. Slate's caret marker and its br are empty.
+function draftLayout(editor: HTMLElement) {
   let draft = '';
-  const leaves = [];
-  for (const leaf of editor.querySelectorAll<HTMLElement>(`${SLATE_TEXT}, ${SLATE_EMOTE}`)) {
-    if (leaf.matches(SLATE_EMOTE)) {
-      draft += leaf.querySelector('img')?.alt ?? leaf.textContent;
-      continue;
-    }
+  const leaves: { node: Text; start: number; end: number }[] = [];
+  function readLeaf(leaf: HTMLElement): void {
     const node = leaf.firstChild;
     if (!leaf.isContentEditable || !(node instanceof Text)) {
-      continue;
+      return;
     }
     const start = draft.length;
     if (leaf.hasAttribute('data-slate-string')) {
@@ -96,14 +97,38 @@ function slateLayout(editor: HTMLElement) {
     }
     leaves.push({ node, start, end: draft.length });
   }
+
+  function read(parent: HTMLElement): void {
+    let previous: Node | undefined;
+    for (const child of parent.childNodes) {
+      if (!(child instanceof Text || child instanceof HTMLElement)) {
+        continue;
+      }
+      if (previous && (isDraftBlock(previous) || isDraftBlock(child))) {
+        draft += '\n';
+      }
+      previous = child;
+      if (child instanceof Text) {
+        draft += child.data;
+      } else if (child.matches(SLATE_EMOTE)) {
+        draft += child.querySelector('img')?.alt ?? child.textContent;
+      } else if (child.matches(SLATE_TEXT)) {
+        readLeaf(child);
+      } else if (child instanceof HTMLBRElement) {
+        draft += '\n';
+      } else {
+        read(child);
+      }
+    }
+  }
+  read(editor);
   return { draft, leaves };
 }
 
-function readSlateSelection(editor: HTMLElement, range: Range): DraftSelection | undefined {
-  if (!editor.hasAttribute('data-slate-editor')) {
-    return;
-  }
-  const { draft, leaves } = slateLayout(editor);
+function readSlateSelection(
+  { draft, leaves }: ReturnType<typeof draftLayout>,
+  range: Range,
+): DraftSelection | undefined {
   const first = leaves.find(({ node }) => node === range.startContainer);
   const last = leaves.find(({ node }) => node === range.endContainer);
   if (first && last) {
@@ -120,7 +145,7 @@ function resolveSlateRange(
   saved: DraftSelection,
   previous: Range,
 ): Range | undefined {
-  const { draft, leaves } = slateLayout(editor);
+  const { draft, leaves } = draftLayout(editor);
   if (draft !== saved.draft) {
     return;
   }
@@ -151,9 +176,12 @@ function readCaret(editor: HTMLElement): Caret | undefined {
   const selection = getSelection();
   const range = selection && contentCaret(editor, selection);
   if (range) {
-    const slate = readSlateSelection(editor, range);
+    const layout = draftLayout(editor);
+    const slate = editor.hasAttribute('data-slate-editor')
+      ? readSlateSelection(layout, range)
+      : undefined;
     const saved = range.cloneRange();
-    return slate ? { range: saved, slate } : { range: saved, draft: editor.textContent };
+    return slate ? { range: saved, slate } : { range: saved, draft: layout.draft };
   }
 }
 
@@ -178,7 +206,7 @@ function restoreCaret(editor: HTMLElement, caret: Caret): void {
   if ('slate' in caret) {
     restored = resolveSlateRange(editor, caret.slate, caret.range);
   } else if (
-    editor.textContent === caret.draft &&
+    draftLayout(editor).draft === caret.draft &&
     editor.contains(caret.range.commonAncestorContainer)
   ) {
     restored = caret.range;
@@ -295,7 +323,7 @@ function needsEmoteSeparator(editor: HTMLElement, range: Range, slate: boolean):
   }
   prefix.setStart(editor, 0);
   // Range.toString() joins text across line breaks and paragraph boundaries.
-  for (const boundary of editor.querySelectorAll('br, div, p')) {
+  for (const boundary of editor.querySelectorAll(`br, ${DRAFT_BLOCK}`)) {
     if (!prefix.intersectsNode(boundary)) {
       continue;
     }
