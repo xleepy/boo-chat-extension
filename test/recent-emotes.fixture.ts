@@ -142,7 +142,11 @@ function addSlateText(input: HTMLElement, value: string): Text {
   } else {
     leaf.dataset.slateZeroWidth = 'n';
   }
-  return leaf.appendChild(document.createTextNode(value || '\uFEFF'));
+  const node = leaf.appendChild(document.createTextNode(value || '\uFEFF'));
+  if (!value) {
+    leaf.append(document.createElement('br'));
+  }
+  return node;
 }
 
 Object.assign(globalThis, {
@@ -196,7 +200,8 @@ Object.assign(globalThis, {
         input.dataset.selectedAtInsertion = input.dataset.selected ?? '';
         const ranges = event.getTargetRanges();
         const [range] = ranges;
-        const current = input.lastElementChild?.firstElementChild?.firstChild;
+        const leaves = input.querySelectorAll('[data-slate-string], [data-slate-zero-width]');
+        const current = leaves[leaves.length - 1]?.firstChild;
         if (
           ranges.length === 1 &&
           range.startContainer === current &&
@@ -237,6 +242,26 @@ Object.assign(globalThis, {
         throw new Error('Missing Slate leaf');
       }
       text.data = value;
+    },
+    splitSlateLines(kind: 'br' | 'div' | 'p' | 'marker' | 'explicit') {
+      const input = root.querySelector<HTMLElement>('[data-slate-editor]')!;
+      const last = input.lastElementChild!;
+      if (kind === 'marker') {
+        addSlateText(input, '');
+        last.before(input.lastElementChild!);
+      } else if (kind === 'div' || kind === 'p') {
+        for (const child of Array.from(input.children)) {
+          const line = document.createElement(kind);
+          line.dataset.slateNode = 'element';
+          child.before(line);
+          line.append(child);
+        }
+      } else {
+        if (kind === 'explicit') {
+          input.querySelector('[data-slate-string]')!.textContent = 'old';
+        }
+        last.before(document.createElement('br'));
+      }
     },
     replaceSlateText(value: string) {
       const input = root.querySelector<HTMLElement>('[data-slate-editor]')!;
