@@ -2277,6 +2277,18 @@ async function checkReusedPreviewRow(author: string, intermediateId: string): Pr
         expect(width() === 8, 'Fetch the current image when a new message reuses the same row');
       }
     }
+    props.message = { id: '' };
+    body.replaceChildren('Changed ', makeAnchor(link.href));
+    rows.enqueue(row);
+    await waitFor(() => width() === 12, 'Reload after an edit while the message ID is missing');
+    props.message = { id: 'third' };
+    body.replaceChildren('Changed ', makeAnchor(link.href));
+    rows.enqueue(row);
+    await waitFor(width, 'Restore the edited link when its ID becomes available');
+    expect(
+      width() === 12 && downloads === 3,
+      'Keep the current preview when a new message already replaced the previous text',
+    );
   });
 }
 
