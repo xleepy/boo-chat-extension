@@ -422,7 +422,10 @@ function connectDraftInsertions(
   const insertAndPreview = (text: string) => {
     const previous = editor.operations.length;
     insertText.call(editor, text);
-    if (!canPreview() || text !== ' ' || lastInsertedText(editor, previous) !== ' ') {
+    if (signal.aborted || !canPreview()) {
+      return;
+    }
+    if (text !== ' ' || lastInsertedText(editor, previous) !== ' ') {
       return;
     }
     previewCompletedWord(editor, findImage);
@@ -457,96 +460,119 @@ function connectDraftInsertions(
   );
 }
 
+interface DraftBinding {
+  readonly editor: SlateEditor;
+  readonly lifetime: AbortController;
+  readonly refresh: () => void;
+}
+
+// The input can receive either composition event while React exposes no Slate editor.
+function connectDraftInput(input: HTMLElement, onDetach: () => void) {
+  const events = new AbortController();
+  const { signal } = events;
+  const findImage = (code: string) => requestPageData(input, IMAGE_REQUEST, readImage, code);
+  let settings: DraftSettings = { enabled: true, loadingProviders: [] };
+  let composing = false;
+  let binding: DraftBinding | undefined;
+  const canPreview = () => settings.enabled && !composing;
+
+  input.addEventListener('compositionstart', () => (composing = true), { signal });
+  input.addEventListener(
+    'compositionend',
+    () => {
+      composing = false;
+      binding?.refresh();
+    },
+    { signal },
+  );
+  input.addEventListener(
+    PREVIEW,
+    (event) => {
+      const editor = binding?.editor;
+      if (!editor || !canPreview()) {
+        return;
+      }
+      const code: unknown = (event as CustomEvent<unknown>).detail;
+      if (event.target !== input || typeof code !== 'string') {
+        return;
+      }
+      if (lastInsertedText(editor)?.trim() !== code) {
+        return;
+      }
+      previewCompletedWord(editor, (word) => {
+        if (word === code) {
+          return findImage(word);
+        }
+      });
+    },
+    { signal },
+  );
+  input.addEventListener(
+    REFRESH,
+    (event) => {
+      const detail: unknown = (event as CustomEvent<unknown>).detail;
+      if (event.target !== input || !isRecord(detail)) {
+        return;
+      }
+      const { enabled, loadingProviders } = detail;
+      if (typeof enabled !== 'boolean' || !Array.isArray(loadingProviders)) {
+        return;
+      }
+      settings = {
+        enabled,
+        loadingProviders: loadingProviders.filter((provider) => typeof provider === 'string'),
+      };
+      if (!composing) {
+        binding?.refresh();
+      }
+    },
+    { signal },
+  );
+  input.addEventListener(
+    DETACH,
+    () => {
+      events.abort();
+      onDetach();
+      attach(undefined);
+    },
+    { once: true, signal },
+  );
+
+  function attach(editor: SlateEditor | undefined): void {
+    if (binding?.editor === editor) {
+      return;
+    }
+    const previous = binding;
+    binding = undefined;
+    previous?.lifetime.abort();
+    if (!editor) {
+      return;
+    }
+    const lifetime = new AbortController();
+    keepDraftWordBoundaries(editor, lifetime.signal);
+    const { refresh, recordPaste } = connectDraftHistory(editor, lifetime.signal, (display) =>
+      syncDraftPreviews(editor, display, settings, findImage),
+    );
+    connectDraftInsertions(editor, lifetime.signal, { canPreview, findImage, recordPaste });
+    binding = { editor, lifetime, refresh };
+  }
+  return attach;
+}
+
 export function installTwitchDraftEmotes(): void {
-  const connected = new WeakMap<HTMLElement, { editor: SlateEditor; composing: boolean }>();
+  const inputs = new WeakMap<HTMLElement, ReturnType<typeof connectDraftInput>>();
   document.addEventListener(ATTACH, (event) => {
     const input = event.target;
     if (!(input instanceof HTMLElement)) {
       return;
     }
-    const editor = input.matches(SLATE_INPUT) ? findSlateEditor(input) : undefined;
-    const previous = connected.get(input);
-    if (previous?.editor === editor) {
+    if (!input.matches(SLATE_INPUT)) {
+      inputs.get(input)?.(undefined);
       return;
     }
-    if (previous) {
-      input.dispatchEvent(new Event(DETACH));
-    }
-    if (!editor) {
-      return;
-    }
-
-    // Composition belongs to the input even when React swaps out its Slate editor.
-    const connection = { editor, composing: previous?.composing ?? false };
-    connected.set(input, connection);
-    const lifetime = new AbortController();
-    const { signal } = lifetime;
-    const findImage = (code: string) => requestPageData(input, IMAGE_REQUEST, readImage, code);
-    // Restore the editor methods on detach unless Twitch has since replaced them.
-    keepDraftWordBoundaries(editor, signal);
-    let settings: DraftSettings = { enabled: true, loadingProviders: [] };
-    const { refresh, recordPaste } = connectDraftHistory(editor, signal, (display) =>
-      syncDraftPreviews(editor, display, settings, findImage),
+    const attach = inputs.getOrInsertComputed(input, () =>
+      connectDraftInput(input, () => inputs.delete(input)),
     );
-    input.addEventListener('compositionstart', () => (connection.composing = true), { signal });
-    input.addEventListener(
-      'compositionend',
-      () => {
-        connection.composing = false;
-        refresh();
-      },
-      { signal },
-    );
-
-    const canPreview = () => settings.enabled && !signal.aborted && !connection.composing;
-    connectDraftInsertions(editor, signal, { canPreview, findImage, recordPaste });
-
-    input.addEventListener(
-      PREVIEW,
-      (event) => {
-        const code: unknown = (event as CustomEvent<unknown>).detail;
-        if (!settings.enabled || event.target !== input || typeof code !== 'string') {
-          return;
-        }
-        if (lastInsertedText(editor)?.trim() !== code) {
-          return;
-        }
-        previewCompletedWord(editor, (word) => {
-          if (word === code) {
-            return findImage(word);
-          }
-        });
-      },
-      { signal },
-    );
-    input.addEventListener(
-      REFRESH,
-      (event) => {
-        const detail: unknown = (event as CustomEvent<unknown>).detail;
-        if (event.target !== input || !isRecord(detail)) {
-          return;
-        }
-        const { enabled, loadingProviders } = detail;
-        if (typeof enabled !== 'boolean' || !Array.isArray(loadingProviders)) {
-          return;
-        }
-        settings = {
-          enabled,
-          loadingProviders: loadingProviders.filter((provider) => typeof provider === 'string'),
-        };
-        if (!connection.composing) {
-          refresh();
-        }
-      },
-      { signal },
-    );
-    input.addEventListener(
-      DETACH,
-      () => {
-        lifetime.abort();
-        connected.delete(input);
-      },
-      { once: true, signal },
-    );
+    attach(findSlateEditor(input));
   });
 }

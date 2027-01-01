@@ -125,6 +125,30 @@ async function checkSlateReplacement(
   composing.checkDetached();
 }
 
+function checkMissingSlate(composer: EmoteComposer, input: ReturnType<typeof draftInput>): void {
+  const composing = draftEditor('fallDamage');
+  composing.input.remove();
+  const props: { editor?: Editor } = input.__reactFiber$fixture.memoizedProps;
+  props.editor = composing.editor;
+  composer.refresh('catalog');
+  input.dispatchEvent(new CompositionEvent('compositionstart'));
+  delete props.editor;
+  composer.refresh('catalog');
+  composing.checkDetached();
+  props.editor = composing.editor;
+  composer.refresh('catalog');
+  composing.editor.insertText(' ');
+  check(!composing.emotes().length, 'keep composition active while Slate is temporarily missing');
+  delete props.editor;
+  composer.refresh('catalog');
+  input.dispatchEvent(new CompositionEvent('compositionend'));
+  props.editor = composing.editor;
+  composer.refresh('catalog');
+  composing.editor.deleteBackward('character');
+  composing.editor.insertText(' ');
+  check(composing.emotes().length === 1, 'preview after composition ends while Slate is missing');
+}
+
 async function testCatalogRefresh(): Promise<void> {
   Object.assign(globalThis, {
     chrome: { storage: { local: { get: async () => ({}), onChanged: { addListener() {} } } } },
@@ -257,6 +281,9 @@ async function testCatalogRefresh(): Promise<void> {
   editor.redo();
   check(editor.string([]) === 'hey fa!llDamage ', 'replay the edit inside the code');
   await checkSlateReplacement(composer, original);
+  composer.mount(root);
+  checkMissingSlate(composer, input);
+  composer.mount(undefined);
   root.remove();
 }
 
