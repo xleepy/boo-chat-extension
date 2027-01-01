@@ -80,6 +80,7 @@ export class EmotePalette {
     this.element.className = 'tcl-emote-menu tcl-owned';
     this.element.id = 'tcl-emote-menu';
     this.shadow.adoptedStyleSheets = [menuStyles()];
+    this.shadow.addEventListener('focusout', this.onFocusOut);
     this.store = createStore<PickerState>()(() => ({
       query: '',
       limits: new Map(),
@@ -117,6 +118,7 @@ export class EmotePalette {
             store={this.store}
             onKey={this.onKey}
             onSearch={this.setQuery}
+            onProvidersChanged={this.onProvidersChanged}
             onSelectProvider={this.selectProvider}
             onSelectScope={this.selectScope}
             onAvatarError={this.onAvatarError}
@@ -146,6 +148,7 @@ export class EmotePalette {
 
   disconnect(): void {
     this.disconnected = true;
+    this.shadow.removeEventListener('focusout', this.onFocusOut);
     this.stopObservingPageEnds();
     this.root.unmount();
   }
@@ -253,8 +256,42 @@ export class EmotePalette {
     }
   };
 
+  private readonly onProvidersChanged = (): void => {
+    // Chrome can leave focus on a newly disabled button until the next layout.
+    const active = this.shadow.activeElement;
+    if (active instanceof HTMLButtonElement && active.disabled) {
+      this.focusSearch();
+    }
+  };
+
+  private readonly onFocusOut = (event: Event): void => {
+    const button = event.target;
+    if (!(button instanceof HTMLButtonElement)) {
+      return;
+    }
+    if (!(event instanceof FocusEvent) || event.relatedTarget) {
+      return;
+    }
+    // A live update can blur a button before removing it. Wait until the
+    // commit finishes and leave any new focus (including Tab outside) alone.
+    queueMicrotask(() => {
+      if (this.disconnected || !this.element.isConnected) {
+        return;
+      }
+      if (button.isConnected && !button.disabled) {
+        return;
+      }
+      if (document.activeElement === document.body) {
+        this.focusSearch();
+      }
+    });
+  };
+
   private readonly onKey = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.key !== 'Escape') {
+      return;
+    }
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
       return;
     }
     event.preventDefault();

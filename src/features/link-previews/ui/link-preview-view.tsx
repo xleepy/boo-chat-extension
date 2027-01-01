@@ -34,6 +34,64 @@ const rememberLabels = {
   link: 'previewRememberLinkSite',
 } as const;
 
+// The menu stays in the message so moving focus never scrolls the chat.
+function fitPreviewMenu(menu: HTMLSpanElement | null) {
+  const banner = menu?.parentElement;
+  if (!menu || !banner) {
+    return;
+  }
+  const clips: HTMLElement[] = [];
+  for (
+    let frame = banner.parentElement;
+    frame && frame !== document.body;
+    frame = frame.parentElement
+  ) {
+    if (getComputedStyle(frame).overflowY !== 'visible') {
+      clips.push(frame);
+    }
+  }
+
+  const position = () => {
+    let top = 0;
+    let bottom = document.documentElement.clientHeight;
+    for (const clip of clips) {
+      const zoom = clip.currentCSSZoom;
+      const start = clip.getBoundingClientRect().top + clip.clientTop * zoom;
+      top = Math.max(top, start);
+      bottom = Math.min(bottom, start + clip.clientHeight * zoom);
+    }
+    const bounds = banner.getBoundingClientRect();
+    const gap = parseFloat(getComputedStyle(menu).marginBlockStart);
+    const above = (bounds.top - top) / menu.currentCSSZoom - gap;
+    const below = (bottom - bounds.bottom) / menu.currentCSSZoom - gap;
+    const fullHeight = menu.scrollHeight + menu.offsetHeight - menu.clientHeight;
+    const openAbove = below < fullHeight && above > below;
+    const space = openAbove ? above : below;
+    menu.toggleAttribute('data-above', openAbove);
+    menu.style.maxHeight = Math.max(0, Math.floor(space)) + 'px';
+  };
+
+  position();
+  // Earlier messages can push the menu out of view without resizing its banner or scrolling.
+  const visibility = new IntersectionObserver(position, { threshold: 1 });
+  visibility.observe(menu);
+  const resize = new ResizeObserver(position);
+  const events = new AbortController();
+  const { signal } = events;
+  resize.observe(banner);
+  for (const clip of clips) {
+    resize.observe(clip);
+    clip.addEventListener('scroll', position, { signal });
+  }
+  window.addEventListener('resize', position, { signal });
+  window.addEventListener('scroll', position, { signal });
+  return () => {
+    events.abort();
+    visibility.disconnect();
+    resize.disconnect();
+  };
+}
+
 function PreviewControls({
   prompt,
   purpose,
@@ -160,7 +218,7 @@ function PreviewControls({
             ⋯
           </button>
           {showMenu && (
-            <span className="tcl-preview-menu" id={menuId}>
+            <span className="tcl-preview-menu" id={menuId} ref={fitPreviewMenu}>
               <button
                 ref={remember}
                 type="button"

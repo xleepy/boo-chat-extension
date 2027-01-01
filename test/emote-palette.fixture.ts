@@ -11,7 +11,7 @@ import {
 import type { EmoteCatalog, EmoteCatalogSnapshot, EmoteSetStatus } from '@/entities/emote';
 import type { Emote } from '@/entities/emote';
 import type { TwitchEmoteSets } from '@/shared/lib/twitch';
-import { expect, runFixture } from './browser-fixture';
+import { createWaitFor, expect, runFixture } from './browser-fixture';
 
 const image = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
@@ -28,13 +28,7 @@ function find<T extends Element>(root: ParentNode, selector: string): T {
   return element;
 }
 
-async function waitForCommit(check: () => unknown, message: string, timeout = 800): Promise<void> {
-  const deadline = performance.now() + timeout;
-  while (!check() && performance.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 16));
-  }
-  expect(check(), message);
-}
+const waitForCommit = createWaitFor(800);
 
 const observers: PageObserver[] = [];
 type PageEntry = Pick<IntersectionObserverEntry, 'target' | 'isIntersecting'>;
@@ -254,6 +248,7 @@ async function exercisePicker(): Promise<void> {
   }
   let current = snapshot(emptyCatalog, 'loading');
   let setRetries = 0;
+  let dismissals = 0;
   const palette = new EmotePalette({
     locale,
     settings: () => settings,
@@ -270,7 +265,9 @@ async function exercisePicker(): Promise<void> {
     recentEmotes: () => ({ sevenTV: [], betterTTV: [], ffz: [global] }),
     loadTwitch: () => new Promise((resolve, reject) => requests.push({ resolve, reject })),
     insert: () => {},
-    dismiss: () => {},
+    dismiss: () => {
+      dismissals++;
+    },
     openNativeTwitch: () => {},
   });
   // Keep the catalog scrollable even in a wide test viewport.
@@ -284,6 +281,14 @@ async function exercisePicker(): Promise<void> {
     expect(root, 'The picker must render into its shadow root');
     const search = find<HTMLInputElement>(root, 'input[type="search"]');
     const scroller = find<HTMLDivElement>(root, '.catalog');
+    equal(scroller.getAttribute('aria-label'), english.emoteSets.message, 'Name the catalog group');
+    for (const control of root.querySelectorAll('.source, .scope')) {
+      equal(
+        control.getAttribute('aria-controls'),
+        scroller.id,
+        'Connect the control to the catalog',
+      );
+    }
     const buttons = () => [...root.querySelectorAll('.emote')];
     const status = () => root.querySelector('.catalog [role="status"]')?.textContent;
     const waitForStatus = (expected: string, reason: string) =>
@@ -295,6 +300,36 @@ async function exercisePicker(): Promise<void> {
       search.dispatchEvent(new Event('input', { bubbles: true }));
     };
 
+    palette.focusSearch();
+    function escape(options: KeyboardEventInit = {}) {
+      return search.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Escape',
+          bubbles: true,
+          cancelable: true,
+          ...options,
+        }),
+      );
+    }
+    for (const query of ['', 'fi']) {
+      type(query);
+      if (query) {
+        await waitForCommit(
+          () => !root.querySelector('.scopes'),
+          'Commit the search before composing',
+        );
+      }
+      search.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+      expect(escape({ isComposing: true }), 'Leave Escape to the IME');
+      search.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+      expect(escape({ keyCode: 229 }), 'Keep the final IME key after compositionend');
+      equal(search.value, query, 'Preserve the composing search');
+      equal(dismissals, 0, 'Leave the menu open during composition');
+    }
+    expect(!escape(), 'Handle regular Escape after composition');
+    await waitForCommit(() => search.value === '', 'Clear a nonempty search on Escape');
+    equal(dismissals, 0, 'Keep the menu open when clearing the search');
+    equal(root.activeElement, search, 'Keep focus on search after clearing it');
     equal(status(), english.emoteLoading.message, 'A pending 7TV set should show loading');
     type('Fixture29');
     await waitForCommit(() => !root.querySelector('.scopes'), 'Hide scopes during search');
@@ -354,6 +389,33 @@ async function exercisePicker(): Promise<void> {
     palette.refresh();
     await waitForButtons(30, 'Restore the first emote');
     equal(root.activeElement, focused, 'Keep focus when the emote returns to the second page');
+    current = snapshot(channelCatalog(emotes.filter(({ code }) => code !== 'Fixture24')), 'ready');
+    palette.refresh();
+    await waitForButtons(29, 'Remove the focused emote');
+    equal(root.activeElement, search, 'Focus the search after removing the active tile');
+    current = snapshot(catalog, 'ready');
+    palette.refresh();
+    await waitForButtons(30, 'Restore the removed emote');
+
+    const released = find<HTMLButtonElement>(root, 'button.emote');
+    released.focus();
+    released.blur();
+    current = snapshot(channelCatalog(emotes.slice(1)), 'ready');
+    palette.refresh();
+    await waitForButtons(29, 'Remove a previously blurred tile');
+    equal(root.activeElement, null, 'Do not reclaim focus after an explicit blur');
+
+    const outside = document.body.appendChild(document.createElement('button'));
+    find<HTMLButtonElement>(root, 'button.emote').focus();
+    outside.focus();
+    current = snapshot(emptyCatalog, 'ready');
+    palette.refresh();
+    await waitForButtons(0, 'Remove the whole catalog');
+    equal(document.activeElement, outside, 'Preserve focus when the user leaves the picker');
+    outside.remove();
+    current = snapshot(catalog, 'ready');
+    palette.refresh();
+    await waitForButtons(30, 'Restore the full catalog');
     palette.focusSearch();
     scroller.scrollTop = scroller.scrollHeight;
     expect(scroller.scrollTop > 0, 'Start at the end of the catalog');
@@ -411,6 +473,8 @@ async function exercisePicker(): Promise<void> {
       !root.querySelector('[data-tcl-code="ZrehplaR"]'),
       'Keep hidden codes out of the picker',
     );
+    ffzButton.focus();
+    equal(root.activeElement, ffzButton, 'Focus the enabled provider before disabling it');
     settings = { ...settings, sevenTV: false, betterTTV: false, ffz: false };
     palette.refresh();
     await waitForStatus(
@@ -418,6 +482,7 @@ async function exercisePicker(): Promise<void> {
       'Falling back to Twitch should show loading immediately',
     );
     expect(ffzButton.disabled, 'Disable the FFZ button with the provider');
+    equal(root.activeElement, search, 'Restore focus after disabling the active provider');
     type('Target');
     palette.focusSearch();
     locale.getState().setLanguage('uk');

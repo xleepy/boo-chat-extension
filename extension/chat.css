@@ -65,8 +65,12 @@
 .tcl-preview-menu {
   position: absolute;
   z-index: 3;
-  inset-block-start: calc(100% + 4px);
+  inset-block-start: 100%;
   inset-inline-start: 0;
+  margin-block: 4px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   width: max-content;
   max-width: min(280px, 100%);
   padding: 3px;
@@ -75,6 +79,7 @@
   background: var(--tcl-preview-base);
   box-shadow: 0 6px 16px #0004;
 }
+.tcl-preview-menu[data-above] { inset-block: auto 100%; }
 .tcl-preview-menu .tcl-preview-action {
   width: 100%;
   min-height: 32px;
@@ -269,6 +274,7 @@
   color: inherit !important;
 }
 .tcl-no-badges :is(.chat-room, .video-chat) :is([data-a-target="chat-badge"], .chat-badge),
+.tcl-no-replies [data-tcl-reply-label],
 .tcl-no-replies :is(.chat-room, .video-chat) :is(.chat-line__reply, .chat-line__reply-icon, .reply-line),
 .tcl-no-pin :is(.pinned-chat__message, .pinned-chat__highlight-card),
 .tcl-no-community .community-highlight-stack__card:not(:has(.pinned-chat__highlight-card)),

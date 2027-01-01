@@ -107,6 +107,10 @@ function latestSocket(host: string): FixtureSocket | undefined {
 async function checkSevenTVConnections(): Promise<void> {
   const valid = sevenTVSet(firstSet, 'RecoveredSeven');
   const invalid = [
+    { ...valid, id: '555', platform: 'TWITCH' },
+    { ...valid, id: '124', platform: 'YOUTUBE' },
+    { id: 124, emote_set_id: firstSet },
+    { platform: null, emote_set_id: firstSet },
     { emote_set_id: 123, emote_set: { id: 123, emotes: [] } },
     { emote_set_id: 123 },
     { emote_set: { id: 123, emotes: [] } },
@@ -131,10 +135,11 @@ async function checkSevenTVConnections(): Promise<void> {
     expect(reads === 1, 'Reject malformed connections before requesting a separate set');
   }
 
-  globalThis.fetch = async () => response(valid);
+  globalThis.fetch = async () => response({ ...valid, id: '124', platform: 'TWITCH' });
   const recovered = await loadEmotes('sevenTV', request);
   expect(recovered.emotes[0]?.code === 'RecoveredSeven', 'Do not cache a malformed set as empty');
   expect(recovered.sevenTVChannel?.setId === firstSet, 'Publish the recovered subscription ID');
+  expect(recovered.sevenTVChannel?.userId === userId, 'Keep the distinct 7TV user ID');
 
   globalThis.fetch = async () =>
     response({ user: valid.user, emote_set_id: null, emote_set: null });
@@ -152,7 +157,7 @@ async function checkSevenTVConnections(): Promise<void> {
 
   globalThis.fetch = async (input) => {
     if (String(input).endsWith('/users/twitch/128')) {
-      return response({ emote_set_id: firstSet });
+      return response({ id: '128', emote_set_id: firstSet });
     }
     if (String(input).endsWith('/users/twitch/129')) {
       return response({ emote_set: { id: firstSet, emotes: 'bad' } });
@@ -166,6 +171,40 @@ async function checkSevenTVConnections(): Promise<void> {
   expect(fallback.emotes[0]?.code === 'RecoveredSeven', 'Recover a malformed list by set ID');
 }
 
+async function checkSevenTVFlags(): Promise<void> {
+  const valid = sevenTVSet(firstSet, 'Plain');
+  const [emote] = valid.emote_set.emotes;
+  const cases: [string, unknown, unknown, boolean][] = [
+    ['Plain', undefined, undefined, false],
+    ['Zero', 0, 0, false],
+    ['Active', 1, { toString: null }, true],
+    ['Default', 0, 256, true],
+    ['OtherBits', 256, 1, false],
+    ['Boolean', true, null, false],
+    ['Array', [1], [256], false],
+    ['Fraction', 1.5, 256.5, false],
+    ['String', '1', '256', false],
+    ['Overflow', 2 ** 31 + 1, 2 ** 32 + 256, false],
+    ['NegativeDefault', 0, -1, false],
+    ['HighBit', 0, 2 ** 31 + 256, true],
+    ['Object', { toString: null }, { toString: null }, false],
+    ['Fallback', [1], 256, true],
+  ];
+  const emotes = cases.map(([name, flags, dataFlags]) => ({
+    ...emote,
+    name,
+    flags,
+    data: { ...emote.data, flags: dataFlags },
+  }));
+  globalThis.fetch = async () => response({ emote_set: { id: firstSet, emotes } });
+  const result = await loadEmotes('sevenTV', { channelId: '130' });
+  for (const [index, [name, , , overlay]] of cases.entries()) {
+    const current = result.emotes[index];
+    expect(current?.code === name, 'Preserve the 7TV alias and order for ' + name);
+    expect(current.overlay === overlay, 'Use only valid 7TV flag bits for ' + name);
+  }
+}
+
 async function checkChannelResponses(): Promise<void> {
   const request = { channelId: '123' };
   const sevenTV = () => loadEmotes('sevenTV', request);
@@ -173,6 +212,7 @@ async function checkChannelResponses(): Promise<void> {
   const originalFetch = globalThis.fetch;
   try {
     await checkSevenTVConnections();
+    await checkSevenTVFlags();
 
     const mismatched = { ...sevenTVSet(secondSet, 'OtherSet'), emote_set_id: firstSet };
     globalThis.fetch = async () => response(mismatched);
@@ -321,6 +361,131 @@ function checkSevenTVSubscriptionChange(): void {
   }
 }
 
+async function checkRefreshRetries(
+  loader: EmoteCatalogLoader,
+  root: HTMLElement,
+  route: ReturnType<typeof chatRoute>,
+): Promise<void> {
+  loader.updateSettings({ ...defaults, ffz: false, betterTTV: false });
+  loader.mount(root, route);
+  const socket = latestSocket('events.7tv.io');
+  expect(socket, 'Resume the 7TV subscription with the cached set');
+  const realNow = Date.now;
+  const send = chrome.runtime.sendMessage;
+  const originalFetch = globalThis.fetch;
+  let elapsed = Math.ceil(performance.now());
+  let pending: Promise<unknown> | undefined;
+  let now = Date.now() + 1_000;
+  Date.now = () => now;
+  performance.now = () => elapsed;
+  // Recheck the mounted chat at each deadline without waiting 30 seconds for the retry.
+  async function advance(ms: number) {
+    elapsed += ms;
+    now += ms;
+    loader.mount(root, route);
+    // Wait for the worker and let the loader consume its reply before changing the clock.
+    await pending;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+
+  const notify = () => socket.receive({ op: 5, d: { command: 'SUBSCRIBE' } });
+  function notifyDuringRollback() {
+    now -= 60_000;
+    notify();
+    now += 60_000;
+  }
+
+  try {
+    for (const loss of [
+      'request',
+      'reply',
+      'rollback',
+      'restoredClock',
+      'newEvent',
+      'rollbackAfterLoss',
+      'rollbackWhilePending',
+      'rollbackAfterLostReply',
+    ]) {
+      const code = 'AfterLost' + loss;
+      let attempts = 0;
+      let reads = 0;
+      const lostReply = loss === 'reply' || loss === 'rollbackAfterLostReply';
+      let remoteCode = loss === 'rollbackAfterLostReply' ? 'BeforeSecondEvent' : code;
+      globalThis.fetch = async () => {
+        reads++;
+        return response(sevenTVSet(secondSet, remoteCode));
+      };
+      Object.assign(chrome.runtime, {
+        async sendMessage(request: unknown) {
+          attempts++;
+          if (attempts === 1 && !lostReply) {
+            if (loss === 'rollbackWhilePending') {
+              notifyDuringRollback();
+            }
+            throw new Error('Lost request');
+          }
+          pending = send(request);
+          const reply: unknown = await pending;
+          if (attempts === 1) {
+            throw new Error('Lost reply');
+          }
+          return reply;
+        },
+      });
+
+      notify();
+      if (loss === 'restoredClock') {
+        now -= 60_000;
+      }
+      await advance(501);
+      expect(attempts === 1, 'Send the initial refresh for ' + loss);
+      expect(!loader.current.catalog.byCode.has(code), 'Wait for a confirmed snapshot');
+      if (loss === 'rollback') {
+        now -= 60_000;
+      } else if (loss === 'restoredClock') {
+        now += 60_000;
+      }
+      if (loss === 'newEvent') {
+        notify();
+        await advance(501);
+      } else if (loss === 'rollbackAfterLoss' || loss === 'rollbackAfterLostReply') {
+        await advance(100);
+        remoteCode = code;
+        notifyDuringRollback();
+        await advance(501);
+      } else if (loss === 'rollbackWhilePending') {
+        await advance(501);
+      } else {
+        await advance(29_999);
+        expect(attempts === 1, 'Respect the retry interval after ' + loss);
+        await advance(2);
+      }
+      expect(loader.current.catalog.byCode.has(code), 'Recover fresh 7TV emotes after ' + loss);
+      const expectedReads = loss === 'rollbackAfterLostReply' ? 2 : 1;
+      expect(reads === expectedReads, 'Expect ' + expectedReads + ' network reads after ' + loss);
+      if (loss === 'rollback') {
+        // A successful retry must release the pre-rollback timestamp. A later
+        // notification can share a fresh read by another tab on the new clock.
+        remoteCode = 'SharedAfterRollback';
+        const changedAt = now;
+        notify();
+        await advance(1);
+        await refreshSevenTV(changedAt);
+        await advance(500);
+        expect(
+          reads === 2 && loader.current.catalog.byCode.has(remoteCode),
+          'Share the next refresh after a successful retry on a new clock',
+        );
+      }
+    }
+  } finally {
+    Reflect.deleteProperty(performance, 'now');
+    Date.now = realNow;
+    globalThis.fetch = originalFetch;
+    chrome.runtime.sendMessage = send;
+  }
+}
+
 async function exercise(): Promise<void> {
   await checkChannelResponses();
   let onMessage: WorkerMessageHandler | undefined;
@@ -383,7 +548,11 @@ async function exercise(): Promise<void> {
   await import('@/app/entrypoints/worker');
 
   expect(onMessage, 'The worker should listen for emote requests');
+  const longest = '12345678901234567890';
   const invalidRequests = [
+    { channelId: 42 },
+    { channelId: '' },
+    { channelId: longest + '1' },
     { channelId: '123x' },
     { refreshAfter: 0 },
     { channelId, refreshAfter: -1 },
@@ -397,6 +566,21 @@ async function exercise(): Promise<void> {
       accepted === false,
       'Reject invalid emote requests immediately: ' + JSON.stringify(fields),
     );
+  }
+
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => response({});
+    for (const id of ['1', longest]) {
+      const reply = await chrome.runtime.sendMessage({
+        type: 'load-emotes',
+        provider: 'sevenTV',
+        channelId: id,
+      });
+      expect(reply.ok, 'Accept a valid channel ID in the worker: ' + id);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
   }
 
   const route = chatRoute('/tomatosyell');
@@ -429,6 +613,7 @@ async function exercise(): Promise<void> {
 
     const betterTTV = latestSocket('sockets.betterttv.net');
     expect(betterTTV, 'BetterTTV should start connecting before the first snapshot');
+    expect(betterTTV.url === 'wss://sockets.betterttv.net/ws', 'Use the BetterTTV event endpoint');
     betterTTV.open();
     expect(
       betterTTV.sent[0] === JSON.stringify({ name: 'join_channel', data: { name: bttvChannel } }),
@@ -439,13 +624,20 @@ async function exercise(): Promise<void> {
       () => latestSocket('events.7tv.io'),
       '7TV should watch the channel set',
     );
+    expect(sevenTV.url === 'wss://events.7tv.io/v3', 'Use the 7TV event endpoint');
     sevenTV.open();
     sevenTV.receive({ op: 1, d: {} });
     expect(sevenTV.sent.length === 2, '7TV should subscribe to the set and the user');
-    expect(
-      sevenTV.sent[0].includes(firstSet) && sevenTV.sent[1].includes(userId),
-      '7TV should subscribe by the REST IDs',
-    );
+    for (const [index, type, id] of [
+      [0, 'emote_set.*', firstSet],
+      [1, 'user.update', userId],
+    ] as const) {
+      const expected = { op: 35, d: { type, condition: { object_id: id } } };
+      expect(
+        sevenTV.sent[index] === JSON.stringify(expected),
+        'Send only the 7TV subscription for ' + type,
+      );
+    }
     const subscribedAt = Date.now();
     sevenTV.receive({ op: 5, d: { command: 'SUBSCRIBE' } });
 
@@ -599,6 +791,7 @@ async function exercise(): Promise<void> {
       newSubscription.closed && reenabled.closed,
       'Unmounting chat should close subscriptions',
     );
+    await checkRefreshRetries(loader, root, route);
   } finally {
     loader.mount(undefined, route);
     root.remove();
