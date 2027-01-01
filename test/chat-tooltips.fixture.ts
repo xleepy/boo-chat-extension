@@ -221,7 +221,42 @@ async function checkTwitchReply(chat: ChatRows, root: HTMLElement): Promise<void
   );
   chat.updateReplyTooltip(row, false);
   expect(quote.title === updated, 'Restore the complete title after separate updates');
+  document.documentElement.classList.add('tcl-no-replies');
+  try {
+    expect(!quote.getClientRects().length, 'Hide a reply without a Twitch reply wrapper');
+    expect(!quote.hasAttribute('tabindex'), 'Remove keyboard focus from the hidden quote');
+    expect(ordinary.getClientRects().length, 'Preserve an ordinary mention in the message body');
+    const standalone = document.createElement('p');
+    standalone.className = 'text-fragment';
+    standalone.title = 'Original text';
+    standalone.textContent = '@reader: ordinary message';
+    row.prepend(standalone);
+    const wrapped = document.createElement('p');
+    wrapped.title = 'More text';
+    const fragment = wrapped.appendChild(document.createElement('span'));
+    fragment.dataset.aTarget = 'chat-message-text';
+    fragment.textContent = '@reader: another message';
+    standalone.after(wrapped);
+    const replacement = document.createElement('p');
+    replacement.textContent = '@author: New reply';
+    replacement.title = 'New reply';
+    quote.replaceWith(replacement);
+    chat.updateReplyTooltip(row, false);
+    expect(standalone.getClientRects().length, 'Keep a message fragment outside the body');
+    expect(wrapped.getClientRects().length, 'Keep a paragraph wrapping a message fragment');
+    expect(!replacement.getClientRects().length, 'Hide a replacement quote while disabled');
+    standalone.remove();
+    wrapped.remove();
+    bodyText.append(quote);
+    expect(quote.getClientRects().length, 'Release a paragraph reused in the message body');
+    replacement.replaceWith(quote);
+    chat.updateReplyTooltip(row);
+    expect(!replacement.hasAttribute('data-tcl-reply-label'), 'Release the detached quote');
+  } finally {
+    document.documentElement.classList.remove('tcl-no-replies');
+  }
   chat.updateReplyTooltip(row);
+  expect(quote.getClientRects().length && quote.tabIndex === 0, 'Show the reply on re-enable');
   hover(message);
   author.textContent = '@other';
   chat.updateReplyTooltip(row);

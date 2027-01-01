@@ -1,4 +1,4 @@
-import { BODY, ROW } from '@/shared/lib/twitch';
+import { BODY, ROW, TEXT } from '@/shared/lib/twitch';
 import type { TooltipContent } from '../ui/chat-tooltip';
 
 // Twitch highlights the viewer's name inside the quote with reply-line--mentioned.
@@ -116,6 +116,10 @@ function findQuote(row: HTMLElement, previous?: ReplyQuote): ReplyQuote | undefi
     if (label.closest(ROW) !== row || label.closest(BODY)) {
       continue;
     }
+    // Some Twitch rows have text fragments without a message body wrapper.
+    if (label.closest(TEXT) || label.querySelector(TEXT)) {
+      continue;
+    }
     const quote = readQuote(label, previous);
     if (quote.ownsTitle && quote.content.author) {
       return quote;
@@ -169,12 +173,20 @@ function bindControl(trigger: HTMLElement): ReplyControl {
 export class ReplyHints {
   private readonly byRow = new Map<HTMLElement, ReplyHint>();
   private readonly byTrigger = new WeakMap<HTMLElement, ReplyContent>();
+  private readonly hiddenLabels = new WeakMap<HTMLElement, HTMLElement>();
 
   update(row: HTMLElement, visible: boolean): void {
     if (!visible) {
       this.remove(row);
+      // A standalone quote has no Twitch wrapper for the appearance rules to hide.
+      const quote = findQuote(row);
+      if (quote) {
+        quote.label.setAttribute('data-tcl-reply-label', '');
+        this.hiddenLabels.set(row, quote.label);
+      }
       return;
     }
+    this.releaseLabel(row);
     const previous = this.byRow.get(row);
     const quote = findQuote(row, previous?.quote);
     if (!quote || (!quote.content.author && !quote.content.text)) {
@@ -199,7 +211,21 @@ export class ReplyHints {
     return this.byTrigger.get(trigger);
   }
 
+  private releaseLabel(row: HTMLElement): void {
+    const label = this.hiddenLabels.get(row);
+    if (!label) {
+      return;
+    }
+    this.hiddenLabels.delete(row);
+    // A different row may already have claimed the same paragraph.
+    const owner = label.closest<HTMLElement>(ROW);
+    if (!owner || this.hiddenLabels.get(owner) !== label) {
+      label.removeAttribute('data-tcl-reply-label');
+    }
+  }
+
   remove(row: HTMLElement): void {
+    this.releaseLabel(row);
     const hint = this.byRow.get(row);
     if (!hint) {
       return;
