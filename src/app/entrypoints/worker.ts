@@ -14,7 +14,7 @@ import {
   parseRecentSelection,
   saveRecentEmote,
 } from '@/entities/emote';
-import { isRecord } from '@/shared/lib/validation';
+import { isRecord, isTwitchChannelId } from '@/shared/lib/validation';
 import { StorageWriteError, writeLocalChanges } from '@/shared/lib/worker-write';
 
 type WorkerMessage = Record<string, unknown>;
@@ -28,10 +28,6 @@ function queueWrite<Result>(write: () => Promise<Result>): Promise<Result> {
   return operation;
 }
 
-function isChannelId(value: unknown): value is string {
-  return typeof value === 'string' && /^\d{1,20}$/.test(value);
-}
-
 function isRefreshTimestamp(value: unknown): value is number {
   return (
     typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= Date.now()
@@ -43,7 +39,7 @@ function handleLoadEmotes(message: WorkerMessage) {
   if (!isEmoteProvider(provider)) {
     return;
   }
-  if (channelId !== undefined && !isChannelId(channelId)) {
+  if (channelId !== undefined && !isTwitchChannelId(channelId)) {
     return;
   }
   if (refreshAfter !== undefined) {

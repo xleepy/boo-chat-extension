@@ -1,4 +1,4 @@
-import { isRecord } from '../validation';
+import { isRecord, isTwitchChannelId } from '../validation';
 import { requestPageData } from './page-events';
 
 const PINNED_ROW = '.pinned-chat__message';
@@ -124,7 +124,7 @@ export function getChatChannel(root: Element, route: ChatRoute): ChatChannel | u
       if (!isRecord(value)) {
         return;
       }
-      if (typeof value.id !== 'string' || !/^\d{1,20}$/.test(value.id)) {
+      if (!isTwitchChannelId(value.id)) {
         return;
       }
       if (!isChannelLogin(value.login)) {

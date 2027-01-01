@@ -6,8 +6,9 @@ import { defaults } from '@/entities/settings';
 import { createLocaleStore } from '@/shared/i18n';
 import { chatRoute, watchTwitchChatRewards } from '@/shared/lib/twitch';
 import { ChatRows } from '@/widgets/chat-messages';
-import { expect, runFixture } from './browser-fixture';
+import { createWaitFor, expect, runFixture } from './browser-fixture';
 
+const waitFor = createWaitFor(1_000);
 const pixel = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 const id = '01FAK3YXRR00093YGWG35GBM88';
 
@@ -125,11 +126,25 @@ async function expectGiantComposition(row: HTMLElement, code: string, layerCodes
   expect(visibleEmotes(row, code).length === 1, 'Show only one copy of the base emote');
 }
 
-async function exerciseGiantEmotes(): Promise<void> {
-  window.requestAnimationFrame = (callback) =>
-    window.setTimeout(() => callback(performance.now()), 16);
+async function exerciseWithSlowFrames(): Promise<void> {
+  const request = window.requestAnimationFrame;
+  const cancel = window.cancelAnimationFrame;
+  let frames = 0;
+  window.requestAnimationFrame = (callback) => {
+    frames++;
+    const delay = frames <= 2 ? 80 : 16;
+    return window.setTimeout(() => callback(performance.now()), delay);
+  };
   window.cancelAnimationFrame = (id) => window.clearTimeout(id);
-  const afterRender = () => new Promise<void>((resolve) => window.setTimeout(resolve, 50));
+  try {
+    await exerciseGiantEmotes();
+  } finally {
+    window.requestAnimationFrame = request;
+    window.cancelAnimationFrame = cancel;
+  }
+}
+
+async function exerciseGiantEmotes(): Promise<void> {
   document.head.appendChild(document.createElement('style')).textContent = chatStyles;
 
   const channelLogin = chatRoute(location.pathname).login;
@@ -197,7 +212,11 @@ async function exerciseGiantEmotes(): Promise<void> {
     chat.deliver('regular-message', { rewardID: 'regular' });
     chat.deliver('foreign-message', { channel: 'other' });
     rows.invalidate();
-    await afterRender();
+    // The last row may run several frames after the first reward.
+    await waitFor(
+      () => layerSources,
+      () => `Missing still layer in ${assets.row.innerHTML}`,
+    );
     await expectGiantComposition(giant.row, 'yoshiJAM', []);
     await expectGiantComposition(layered.row, 'BTTV', ['Glow', 'Spark']);
     await expectGiantComposition(native.row, 'Kappa', ['Glow']);
@@ -259,8 +278,13 @@ async function exerciseGiantEmotes(): Promise<void> {
       'Recognize a repeated emote and stop its overlay composition at punctuation',
     );
 
+    const previous = giant.row.querySelector('.tcl-giant-emote');
+    expect(previous, 'Find the original giant emote');
     rows.invalidate();
-    await afterRender();
+    await waitFor(
+      () => !previous.isConnected && giant.row.querySelector('.tcl-giant-emote'),
+      () => `Expected a new giant emote in ${giant.row.innerHTML}`,
+    );
     expect(
       giant.row.querySelectorAll('.tcl-giant-emote').length === 1,
       'Reuse the reward on rerenders',
@@ -280,7 +304,10 @@ async function exerciseGiantEmotes(): Promise<void> {
     watchTwitchChatRewards(root);
     rows.mount(root);
     rows.invalidate();
-    await afterRender();
+    await waitFor(
+      () => giant.row.querySelector('.tcl-giant-emote'),
+      () => `Missing giant emote in replacement root: ${giant.row.innerHTML}`,
+    );
     expect(chat.subscriberCount() === 1, 'Subscribe once to the replacement root');
     await expectGiantComposition(giant.row, 'yoshiJAM', []);
 
@@ -289,7 +316,10 @@ async function exerciseGiantEmotes(): Promise<void> {
     history.replaceState(null, '', '/praden');
     watchTwitchChatRewards(root);
     rows.invalidate();
-    await afterRender();
+    await waitFor(
+      () => visibleEmotes(giant.body, 'yoshiJAM').length === 1,
+      () => `Expected an inline reward after navigation: ${giant.row.innerHTML}`,
+    );
     expect(
       !giant.row.querySelector('.tcl-giant-emote'),
       'Clear redemptions on leaving the channel route',
@@ -314,4 +344,4 @@ async function exerciseGiantEmotes(): Promise<void> {
 
 const result = document.querySelector<HTMLOutputElement>('#result');
 expect(result, 'Missing result element');
-void runFixture(result, exerciseGiantEmotes);
+void runFixture(result, exerciseWithSlowFrames);
