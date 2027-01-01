@@ -164,10 +164,14 @@ Object.assign(globalThis, {
       prefix,
       afterEmote,
       selectFrom,
+      previousLeaf,
+      backward,
     }: {
       prefix: string;
       afterEmote?: boolean;
       selectFrom?: number;
+      previousLeaf?: string;
+      backward?: boolean;
     }) {
       const input = document.createElement('div');
       input.dataset.aTarget = 'chat-input';
@@ -182,6 +186,9 @@ Object.assign(globalThis, {
         addSlateText(preview, '');
         preview.appendChild(document.createElement('p')).textContent = emote.code;
       }
+      if (previousLeaf) {
+        addSlateText(input, previousLeaf);
+      }
       const caret = addSlateText(input, prefix);
       input.addEventListener('blur', () => delete input.dataset.selected);
       input.addEventListener('beforeinput', (event) => {
@@ -189,7 +196,7 @@ Object.assign(globalThis, {
         input.dataset.selectedAtInsertion = input.dataset.selected ?? '';
         const ranges = event.getTargetRanges();
         const [range] = ranges;
-        const current = input.querySelector(':scope > [data-slate-node="text"] > span')?.firstChild;
+        const current = input.lastElementChild?.firstElementChild?.firstChild;
         if (
           ranges.length === 1 &&
           range.startContainer === current &&
@@ -203,7 +210,33 @@ Object.assign(globalThis, {
       editor.replaceWith(input);
       composer.mount(root);
       input.focus();
-      getSelection()?.setBaseAndExtent(caret, selectFrom ?? caret.length, caret, caret.length);
+      const start = selectFrom ?? caret.length;
+      const anchor = backward ? caret.length : start;
+      const focus = backward ? start : caret.length;
+      getSelection()?.setBaseAndExtent(caret, anchor, caret, focus);
+    },
+    focusEditable() {
+      const input = document.createElement('div');
+      input.dataset.aTarget = 'chat-input';
+      input.contentEditable = 'true';
+      input.style.whiteSpace = 'pre-wrap';
+      const text = input.appendChild(document.createTextNode('old draft'));
+      editor.replaceWith(input);
+      composer.mount(root);
+      input.focus();
+      getSelection()?.setBaseAndExtent(text, 9, text, 4);
+    },
+    finishEditable() {
+      root.querySelector('[contenteditable]')!.replaceWith(editor);
+      composer.mount(root);
+    },
+    updateSlateLeaf(value: string) {
+      const input = root.querySelector('[data-slate-editor]')!;
+      const text = input.lastElementChild?.firstElementChild?.firstChild;
+      if (!(text instanceof Text)) {
+        throw new Error('Missing Slate leaf');
+      }
+      text.data = value;
     },
     replaceSlateText(value: string) {
       const input = root.querySelector<HTMLElement>('[data-slate-editor]')!;

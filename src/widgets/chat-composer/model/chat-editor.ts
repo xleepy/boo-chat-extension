@@ -1,13 +1,14 @@
 const SLATE_TEXT = '[data-slate-string], [data-slate-zero-width]';
 const SLATE_EMOTE = '[data-a-target="wysiwyg-chat-input-emote"]';
 
-interface SlateSelection {
+interface DraftSelection {
   readonly draft: string;
   readonly start: number;
   readonly end: number;
 }
 
-type Caret = { range: Range; slate?: SlateSelection } | { start: number; end: number };
+type Caret =
+  DraftSelection | { range: Range; slate: DraftSelection } | { range: Range; draft: string };
 
 export class ChatEditor {
   private savedSelection?: Caret;
@@ -98,7 +99,7 @@ function slateLayout(editor: HTMLElement) {
   return { draft, leaves };
 }
 
-function readSlateSelection(editor: HTMLElement, range: Range): SlateSelection | undefined {
+function readSlateSelection(editor: HTMLElement, range: Range): DraftSelection | undefined {
   if (!editor.hasAttribute('data-slate-editor')) {
     return;
   }
@@ -114,20 +115,27 @@ function readSlateSelection(editor: HTMLElement, range: Range): SlateSelection |
   }
 }
 
-function resolveSlateRange(editor: HTMLElement, saved: SlateSelection): Range | undefined {
+function resolveSlateRange(
+  editor: HTMLElement,
+  saved: DraftSelection,
+  previous: Range,
+): Range | undefined {
   const { draft, leaves } = slateLayout(editor);
   if (draft !== saved.draft) {
     return;
   }
-  function point(offset: number) {
-    const leaf = leaves.find(({ start, end }) => start <= offset && offset <= end);
+  function point(offset: number, previousNode: Node) {
+    // At a shared boundary keep the original leaf, even if a Text.data write
+    // reset the live Range's offset to zero.
+    const candidates = leaves.filter(({ start, end }) => start <= offset && offset <= end);
+    const leaf = candidates.find(({ node }) => node === previousNode) ?? candidates[0];
     if (leaf) {
       const position = leaf.start === leaf.end ? leaf.node.length : offset - leaf.start;
       return { node: leaf.node, offset: position };
     }
   }
-  const start = point(saved.start);
-  const end = point(saved.end);
+  const start = point(saved.start, previous.startContainer);
+  const end = point(saved.end, previous.endContainer);
   if (start && end) {
     const range = document.createRange();
     range.setStart(start.node, start.offset);
@@ -138,12 +146,14 @@ function resolveSlateRange(editor: HTMLElement, saved: SlateSelection): Range | 
 
 function readCaret(editor: HTMLElement): Caret | undefined {
   if (editor instanceof HTMLTextAreaElement) {
-    return { start: editor.selectionStart, end: editor.selectionEnd };
+    return { draft: editor.value, start: editor.selectionStart, end: editor.selectionEnd };
   }
   const selection = getSelection();
   const range = selection && contentCaret(editor, selection);
   if (range) {
-    return { range: range.cloneRange(), slate: readSlateSelection(editor, range) };
+    const slate = readSlateSelection(editor, range);
+    const saved = range.cloneRange();
+    return slate ? { range: saved, slate } : { range: saved, draft: editor.textContent };
   }
 }
 
@@ -151,24 +161,34 @@ function restoreCaret(editor: HTMLElement, caret: Caret): void {
   editor.focus({ preventScroll: true });
   if (!('range' in caret)) {
     if (editor instanceof HTMLTextAreaElement) {
-      editor.setSelectionRange(caret.start, caret.end);
+      if (editor.value === caret.draft) {
+        editor.setSelectionRange(caret.start, caret.end);
+      } else {
+        editor.setSelectionRange(editor.value.length, editor.value.length);
+      }
     }
     return;
   }
-  const { range, slate } = caret;
   const selection = getSelection();
-  if (!selection || !editor.contains(range.commonAncestorContainer)) {
+  if (!selection) {
     return;
   }
-  // Replacing a paragraph while the picker is open moves its live Range
-  // to the parent. Recover the old offsets only for the same draft.
-  const intact = range.startContainer instanceof Text && range.endContainer instanceof Text;
-  const restored = slate && !intact ? resolveSlateRange(editor, slate) : range;
+  const slate = editor.hasAttribute('data-slate-editor');
+  let restored: Range | undefined;
+  if ('slate' in caret) {
+    restored = resolveSlateRange(editor, caret.slate, caret.range);
+  } else if (
+    editor.textContent === caret.draft &&
+    editor.contains(caret.range.commonAncestorContainer)
+  ) {
+    restored = caret.range;
+  }
   selection.removeAllRanges();
-  if (!restored) {
+  if (restored) {
+    selection.addRange(restored);
+  } else if (!placeCaretAtEnd(editor, selection, slate)) {
     return;
   }
-  selection.addRange(restored);
   if (slate) {
     // The picker inserts synchronously, before Chrome delivers selectionchange.
     // Let Slate pick up the restored range before it handles beforeinput.

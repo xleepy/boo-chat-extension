@@ -643,6 +643,51 @@ async function checkEmoteReplacement(input) {
     assert.deepEqual(insertion, expected, 'Restore the selection only in the same draft');
   }
 
+  for (const [draft, value, expected] of [
+    [{ prefix: 'old draft', selectFrom: 4 }, 'new words', { selected: '', start: 9, end: 9 }],
+    [{ prefix: 'old draft', selectFrom: 4 }, 'longer text', { selected: '', start: 11, end: 11 }],
+    [{ prefix: 'old draft', selectFrom: 4 }, 'old draft', { selected: 'draft', start: 4, end: 9 }],
+    [
+      { previousLeaf: 'old ', prefix: 'draft', selectFrom: 0, backward: true },
+      'draft',
+      { selected: 'draft', start: 0, end: 5 },
+    ],
+  ]) {
+    await evaluate(`recentEmotesFixture.focusSlate(${JSON.stringify(draft)})`);
+    await clickRecentEmoteTarget(input, opener);
+    await evaluate(`recentEmotesFixture.updateSlateLeaf(${JSON.stringify(value)})`);
+    await clickRecentEmoteTarget(input, tile);
+    const insertion = await evaluate('recentEmotesFixture.takeSlateInsertion()');
+    const text = expected.selected ? 'ChannelAlias ' : ' ChannelAlias ';
+    assert.deepEqual(
+      insertion,
+      { text, ...expected },
+      'Recover offsets after an in-place Slate edit',
+    );
+  }
+
+  for (const [setup, field, content] of [
+    ["recentEmotesFixture.reset('old draft', 4)", 'textarea', 'value'],
+    ['recentEmotesFixture.focusEditable()', '[contenteditable]', 'textContent'],
+  ]) {
+    for (const value of ['new words', 'longer text']) {
+      await evaluate(setup);
+      await clickRecentEmoteTarget(input, opener);
+      const target = `document.querySelector('${field}')`;
+      const property = field === 'textarea' ? 'value' : 'firstChild.data';
+      await evaluate(`${target}.${property} = ${JSON.stringify(value)}`);
+      await clickRecentEmoteTarget(input, tile);
+      const draft = await evaluate(`${target}.${content}`);
+      assert.equal(draft, `${value} ChannelAlias `, `Keep the new draft in ${field}`);
+      await evaluate("document.execCommand('undo')");
+      const undone = await evaluate(`${target}.${content}`);
+      assert.equal(undone, value, 'Undo only the emote insertion');
+      if (field !== 'textarea') {
+        await evaluate('recentEmotesFixture.finishEditable()');
+      }
+    }
+  }
+
   await evaluate("recentEmotesFixture.reset('old draft', 4)");
   await clickRecentEmoteTarget(input, opener);
   await evaluate(`(() => {
