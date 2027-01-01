@@ -552,11 +552,16 @@ async function exercise(): Promise<void> {
     first.click();
     second.setAttribute('aria-describedby', 'native-description');
     second.click();
+    const providerLink = tooltip()?.querySelector<HTMLAnchorElement>('a.tcl-chat-tooltip-provider');
+    expect(providerLink, 'Find the open emote source link');
+    providerLink.focus();
     failInlineImage(first, sevenTV);
+    expect(document.activeElement === providerLink, 'Leave the other preview focused');
     expect(!first.hasAttribute('aria-describedby'), 'Release the previous emote description');
     checkProviderLink(betterTTV);
     failInlineImage(second, betterTTV);
     expect(!tooltip(), 'Dismiss the active preview when its inline image fails');
+    expect(document.activeElement === second, 'Return focus from the preview to the fallback link');
     expect(
       second.getAttribute('aria-describedby') === 'native-description',
       'Preserve unrelated descriptions on the fallback link',

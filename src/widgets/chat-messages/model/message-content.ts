@@ -48,6 +48,11 @@ export class MessageChanges {
     }
   }
 
+  // Twitch can replace the entire class attribute of an image while it is collapsed.
+  lostHiddenClass(element: Element): boolean {
+    return this.hidden.has(element) && !element.classList.contains('tcl-source-hidden');
+  }
+
   overlay(host: Element, image: HTMLImageElement): void {
     this.overlayHosts.add(host);
     host.classList.add('tcl-overlay-host');
@@ -175,10 +180,14 @@ function nativeThumbnail(image: HTMLImageElement): EmoteThumbnail {
 }
 
 function nativeEmoteControl(image: HTMLImageElement, body: HTMLElement): HTMLElement {
-  const control =
-    image.closest<HTMLElement>(
-      '.chat-line__message--emote-button, [data-test-selector="emote-button"], [data-a-target="emote-name"]:not(img)',
-    ) ?? image.closest('button');
+  // The emote name can be a non-interactive span inside Twitch's focusable button.
+  const button = image.closest('button');
+  if (button && body.contains(button)) {
+    return button;
+  }
+  const control = image.closest<HTMLElement>(
+    '.chat-line__message--emote-button, [data-test-selector="emote-button"], [data-a-target="emote-name"]:not(img)',
+  );
   return control && body.contains(control) ? control : image;
 }
 
@@ -307,9 +316,9 @@ export class MessageRenderer {
     anchor.append(
       largeEmoteImage(source ?? nativeThumbnail(base), animated, () => {
         if (block.isConnected) {
-          this.tooltips?.unbindEmote(anchor);
-          block.remove();
           setInlineHidden(false);
+          this.tooltips?.unbindEmote(anchor, inline);
+          block.remove();
         }
       }),
     );
@@ -333,9 +342,9 @@ export class MessageRenderer {
     image.addEventListener(
       'error',
       () => {
-        tooltips?.unbindEmote(anchor);
         anchor.classList.remove('tcl-emote');
         image.replaceWith(document.createTextNode(emote.code));
+        tooltips?.unbindEmote(anchor);
       },
       { once: true },
     );

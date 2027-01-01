@@ -91,7 +91,9 @@ function channelService(channelLogin: string) {
 function addNativeEmote(body: HTMLElement): HTMLButtonElement {
   const control = document.createElement('button');
   control.dataset.testSelector = 'emote-button';
-  const image = control.appendChild(document.createElement('img'));
+  const name = control.appendChild(document.createElement('span'));
+  name.dataset.aTarget = 'emote-name';
+  const image = name.appendChild(document.createElement('img'));
   image.className = 'chat-line__message--emote';
   image.alt = 'Kappa';
   image.src = pixel;
@@ -131,10 +133,16 @@ async function checkFfzBase(row: HTMLElement, large: string, fallback: string): 
   await expectGiantComposition(row, 'FFZ', ['Glow', 'Spark']);
   const image = row.querySelector<HTMLImageElement>('.tcl-giant-emote img');
   expect(image?.src === large, 'Use the advertised FFZ 4x source for the selected animation mode');
+  const trigger = image.closest('a');
+  expect(trigger, 'Focus the enlarged emote');
+  trigger.focus();
   image.dispatchEvent(new Event('error'));
   expect(image.isConnected && image.src === fallback, 'Fall back to the matching FFZ 2x source');
+  expect(document.activeElement === trigger, 'Keep focus during the fallback download');
   image.dispatchEvent(new Event('error'));
   expect(!row.querySelector('.tcl-giant-emote'), 'Remove the unavailable giant composition');
+  const inline = row.querySelector('img[alt="FFZ"]')?.closest('a');
+  expect(inline && document.activeElement === inline, 'Restore focus to the inline FFZ link');
   for (const code of ['FFZ', 'Glow', 'Spark']) {
     expect(visibleEmotes(row, code).length === 1, 'Restore the inline image for ' + code);
   }
@@ -267,6 +275,11 @@ async function exerciseGiantEmotes(): Promise<void> {
         nativeControl.classList.contains('tcl-source-hidden'),
       'Keep the original Twitch emote control attached and hide it during giant rendering',
     );
+    const nativeBase = native.row.querySelector<HTMLImageElement>('.tcl-giant-emote img');
+    expect(nativeBase, 'Find the enlarged Twitch emote');
+    nativeBase.closest('a')?.focus();
+    nativeBase.dispatchEvent(new Event('error'));
+    expect(document.activeElement === nativeControl, 'Return focus to the native emote button');
     expect(layerSources?.large.endsWith('/4x_static.webp'), 'Use 4x for the still 7TV layer');
     expect(layerSources?.fallback === staticSource, 'Fall back to the inline still source');
     expect(

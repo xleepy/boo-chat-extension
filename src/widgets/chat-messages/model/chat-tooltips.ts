@@ -83,13 +83,19 @@ export class ChatTooltips {
     anchor.setAttribute('aria-expanded', 'false');
   }
 
-  unbindEmote(anchor: HTMLAnchorElement): void {
-    if (this.active?.anchor === anchor) {
+  unbindEmote(anchor: HTMLAnchorElement, fallback: HTMLElement = anchor): void {
+    const active = this.active?.anchor === anchor;
+    const focused = document.activeElement;
+    const restoreFocus = focused === anchor || (active && this.popup.element.contains(focused));
+    if (active) {
       this.close();
     }
     this.emotes.delete(anchor);
     anchor.removeAttribute('role');
     anchor.removeAttribute('aria-expanded');
+    if (restoreFocus && this.root.contains(fallback)) {
+      fallback.focus({ preventScroll: true });
+    }
   }
 
   updateReply(row: HTMLElement, visible: boolean): void {
