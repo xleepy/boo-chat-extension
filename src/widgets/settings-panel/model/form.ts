@@ -1,4 +1,5 @@
-import type { Settings } from '@/entities/settings';
+import type { PreviewSiteChange } from '@/entities/preview-site';
+import type { SettingKey, Settings } from '@/entities/settings';
 
 export const settingsTabs = [
   { id: 'general', label: 'settingsTabGeneral' },
@@ -21,6 +22,31 @@ export const settingsNotices = {
 } as const;
 
 export type SettingsNotice = keyof typeof settingsNotices;
+export type SaveTarget = SettingKey | PreviewSiteChange;
+export interface SaveProblem {
+  readonly operation: number;
+  readonly target: SaveTarget;
+  readonly notice: 'saveFailed' | 'forgetFailed' | 'unconfirmed';
+}
+
+function siteControl(change: PreviewSiteChange) {
+  if (change.action === 'set-link-mode' || change.purpose === 'headers') {
+    return 'link';
+  }
+  return change.purpose;
+}
+
+// Forgetting a whole site also resolves errors for its individual controls.
+export function replacesSave(target: SaveTarget, previous: SaveTarget): boolean {
+  if (typeof target === 'string' || typeof previous === 'string') {
+    return target === previous;
+  }
+  if (target.site !== previous.site) {
+    return false;
+  }
+  const control = siteControl(target);
+  return control === 'all' || control === siteControl(previous);
+}
 
 export interface SettingsFields {
   settings: Settings;
