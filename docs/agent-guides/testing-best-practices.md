@@ -13,7 +13,7 @@
 
 1. Выбери тестовую страницу по таблице ниже. Используй [общие функции](../../test/browser-fixture.ts) `runFixture` и `expect`. Для проверки отклонённого промиса пригодится `rejectionOf`, даже если причина ошибки равна `undefined`.
 2. Зарегистрируй новый сценарий через `testInBrowser` в `test/emote-palette.test.mjs`. Один файл может обслуживать несколько сценариев. По умолчанию страница открывается через `file:`. Если нужен локальный HTTP-сервер, передай `pathname` и сверь его с маршрутом в тесте.
-3. Для ввода с клавиатуры или мыши, требующего `isTrusted`, используй [withChromeInput](../../test/chrome-input.mjs). Внутри одной сессии дожидайся ответа на каждый вызов `send` и `evaluate` перед следующим. Они читают общий поток ответов.
+3. Для ввода с клавиатуры или мыши, требующего `isTrusted`, передай обработчик `input` в [testInBrowser](../../test/browser-runner.mjs). Храни сценарии в соответствующем `*.input.mjs`, а для упорядоченных действий используй [confirmFixtureActions](../../test/fixture-input.mjs). Внутри одной сессии дожидайся ответа на каждый вызов `send` и `evaluate` перед следующим. Они читают общий поток ответов [Chrome](../../test/chrome-input.mjs).
 4. Жди наблюдаемого условия с ограничением времени. Для проверки гонок управляй порядком завершения запросов. В `finally` восстанавливай подменённые API и освобождай ресурсы сценария.
 
 ## Где проверять изменения
@@ -27,7 +27,7 @@
 | Строки чата | [chat-mutations](../../test/chat-mutations.fixture.ts), [chat-copy-actions](../../test/chat-copy-actions.fixture.ts), [giant-emotes](../../test/giant-emotes.fixture.ts) | Повторный обход, удаление и повторное использование строки, копирование и размеры смайлов. |
 | Подсказки | [chat-tooltips](../../test/chat-tooltips.fixture.ts), [chat-tooltip-keyboard](../../test/chat-tooltip-keyboard.fixture.ts), [chat-tooltip-pointer](../../test/chat-tooltip-pointer.fixture.ts) | Фокус, наведение и закрытие подсказки при смене цели. |
 | Настройки | [chat-settings](../../test/chat-settings.fixture.ts), [legacy-import](../../test/legacy-import.fixture.ts), [i18n](../../test/i18n.fixture.ts) | Незавершённый ввод при смене языка, запоздалое событие хранилища и потеря подтверждения записи. |
-| Превью | [preview-image](../../test/preview-image.fixture.ts), [preview-lifecycle](../../test/preview-lifecycle.fixture.ts) | Отзыв доступа, уход строки за пределы экрана, отмена одного из двух читателей и повтор после ошибки. |
+| Превью | [preview-image](../../test/preview-image.fixture.ts), [preview-lifecycle](../../test/preview-lifecycle.fixture.ts), [preview-zone](../../test/preview-zone.fixture.ts) | Отзыв доступа, уход строки за пределы экрана, повторное использование ссылки, отмена одного из двух читателей и повтор после ошибки. |
 
 ## Производительность и интеграция
 
