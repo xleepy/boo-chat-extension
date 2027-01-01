@@ -73,11 +73,17 @@ function PreviewControls({
     }
   }, [prompt]);
 
-  function choosePrimary(event: MouseEvent<HTMLButtonElement>): void {
-    if (action && event.isTrusted) {
-      retrying.current = action === 'retry';
-      onChoose(action, event.nativeEvent);
+  function chooseAction(event: MouseEvent<HTMLButtonElement>): void {
+    const directRetry = event.currentTarget === retry.current;
+    const choice = directRetry ? 'retry' : action;
+    if (!choice || !event.isTrusted) {
+      return;
     }
+    retrying.current = choice === 'retry';
+    if (directRetry) {
+      primary.current?.focus({ preventScroll: true });
+    }
+    onChoose(choice, event.nativeEvent);
   }
 
   function chooseRemember(event: MouseEvent<HTMLButtonElement>): void {
@@ -87,14 +93,6 @@ function PreviewControls({
     primary.current?.focus({ preventScroll: true });
     setMenuOpen(false);
     onChoose('remember', event.nativeEvent);
-  }
-
-  function retryDirect(event: MouseEvent<HTMLButtonElement>): void {
-    if (event.isTrusted) {
-      retrying.current = true;
-      primary.current?.focus({ preventScroll: true });
-      onChoose('retry', event.nativeEvent);
-    }
   }
 
   function toggleMenu(): void {
@@ -132,7 +130,7 @@ function PreviewControls({
         data-tcl-action={action}
         aria-disabled={action === undefined}
         aria-describedby={describedBy}
-        onClick={choosePrimary}
+        onClick={chooseAction}
       >
         {message(label, [requestHost])}
       </button>
@@ -143,7 +141,7 @@ function PreviewControls({
           className="tcl-preview-action"
           data-tcl-action="retry"
           aria-describedby={describedBy}
-          onClick={retryDirect}
+          onClick={chooseAction}
         >
           {message('previewRetry')}
         </button>

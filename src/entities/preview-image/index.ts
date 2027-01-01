@@ -3,7 +3,7 @@ export {
   installBackgroundPreviewLoader,
   requestBackgroundPreviewAccess,
 } from './api/background-preview';
-export { PreviewImageError } from './api/preview-error';
+export { failureReason, PreviewImageError } from './api/preview-error';
 export type { PreviewImageFailure } from './api/preview-error';
 export { fetchPreviewImage, hasPreviewHeaders } from './api/preview-image';
 export { maxPreviewBytes, maxPreviewPixels } from './api/raster-budget';

@@ -21,3 +21,13 @@ export class PreviewImageError extends Error {
     super(message);
   }
 }
+
+export function failureReason(error: unknown): PreviewImageFailure {
+  if (error instanceof PreviewImageError) {
+    return error.reason;
+  }
+  if (error instanceof DOMException && error.name === 'TimeoutError') {
+    return 'timeout';
+  }
+  return 'unavailable';
+}

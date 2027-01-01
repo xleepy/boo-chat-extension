@@ -3,7 +3,7 @@ import type { PreviewImageFailure } from '@/entities/preview-image';
 export type ImagePreviewRequest = 'image' | 'background-image';
 export type PreviewRequest = 'headers' | ImagePreviewRequest;
 export type PreviewTask = PreviewRequest | 'offer' | 'offer-access';
-export type BackgroundAccess = 'idle' | 'revoked' | 'confirmed' | 'observed';
+export type BackgroundAccess = 'idle' | 'revoked' | 'observed';
 
 interface PreviewPermissions {
   purpose: 'image' | 'link';
@@ -60,6 +60,5 @@ export function allowedPreviewTask({
   if (!canShowImage) {
     return 'offer';
   }
-  const useBackground = access === 'confirmed' || access === 'observed';
-  return useBackground ? 'background-image' : 'image';
+  return access === 'observed' ? 'background-image' : 'image';
 }

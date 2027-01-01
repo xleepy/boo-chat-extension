@@ -29,14 +29,21 @@ export type CachedPreview = Pick<ReadyPreview, 'blob' | 'size'>;
 
 type PreviewResult = { kind: 'consent' } | ReadyPreview;
 
+interface PreviewOptions {
+  urgent?: boolean;
+  retry?: boolean;
+  cached?: CachedPreview;
+}
+
 interface SharedImage {
   source: ReadyPreview | QueuedPreviewTask<ReadyPreview>;
   readers: number;
+  prioritize(): void;
   dispose(): void;
 }
 
-// A returning row can have validated bytes while a newer download of the same URL is pending.
-const images = new Map<string, Set<SharedImage>>();
+// New downloads go first. Restored copies stay available to their original readers.
+const images = new Map<string, SharedImage[]>();
 
 function imageSize(image: HTMLImageElement): PreviewSize {
   const width = image.naturalWidth;
@@ -87,7 +94,8 @@ async function decodeSize(objectUrl: string, signal: AbortSignal): Promise<Previ
 // The deadline starts when a slot opens and must not expire an already displayed image.
 function downloadSignal(lifetime: AbortSignal): AbortSignal {
   lifetime.throwIfAborted();
-  return AbortSignal.any([lifetime, AbortSignal.timeout(timeoutMs)]);
+  const priority = lifetime instanceof TaskSignal ? lifetime : 'user-visible';
+  return TaskSignal.any([lifetime, AbortSignal.timeout(timeoutMs)], { priority });
 }
 
 function createImageUrl(blob: Blob, lifetime: AbortSignal): string {
@@ -118,18 +126,19 @@ async function loadImage(
 function getSharedImage(
   request: ImagePreviewRequest,
   url: URL,
-  cached?: CachedPreview,
+  { cached, retry }: PreviewOptions,
 ): SharedImage {
   const key = request + ':' + url.href;
-  const active = images.getOrInsertComputed(key, () => new Set<SharedImage>());
-  // A download starts only in an empty set, so it precedes any restored copies.
-  for (const image of active) {
-    if (!cached || ('kind' in image.source && image.source.blob === cached.blob)) {
-      return image;
-    }
+  const active = images.getOrInsertComputed(key, () => []);
+  const match = cached
+    ? active.find(({ source }) => 'kind' in source && source.blob === cached.blob)
+    : active[0];
+  // A manual retry can join a pending download, but must not reuse stale bytes.
+  if (match && (!retry || 'result' in match.source)) {
+    return match;
   }
 
-  const controller = new AbortController();
+  const controller = new TaskController();
   const { signal } = controller;
   const image: SharedImage = {
     source: cached
@@ -142,15 +151,26 @@ function getSharedImage(
         }
       : queuePreviewTask(signal, () => loadImage(request, url, signal)),
     readers: 0,
+    prioritize() {
+      if ('result' in image.source) {
+        image.source.prioritize();
+        // The local slot may already be open while the worker is still waiting.
+        controller.setPriority('user-blocking');
+      }
+    },
     dispose() {
-      active.delete(image);
-      if (active.size === 0) {
+      active.splice(active.indexOf(image), 1);
+      if (active.length === 0) {
         images.delete(key);
       }
       controller.abort();
     },
   };
-  active.add(image);
+  if (cached) {
+    active.push(image);
+  } else {
+    active.unshift(image);
+  }
   return image;
 }
 
@@ -198,18 +218,19 @@ export async function readPreview(
   request: PreviewRequest,
   url: URL,
   readerSignal: AbortSignal,
-  { urgent = false, cached }: { urgent?: boolean; cached?: CachedPreview } = {},
+  options: PreviewOptions = {},
 ): Promise<PreviewResult | undefined> {
   readerSignal.throwIfAborted();
+  const { urgent } = options;
   if (request === 'headers') {
     const check = () => hasPreviewHeaders(url, downloadSignal(readerSignal));
     const offersPreview = await runPreviewTask(readerSignal, check, urgent);
     return offersPreview ? { kind: 'consent' } : undefined;
   }
 
-  const image = getSharedImage(request, url, cached);
-  if (urgent && 'result' in image.source) {
-    image.source.prioritize();
+  const image = getSharedImage(request, url, options);
+  if (urgent) {
+    image.prioritize();
   }
   return subscribeToImage(image, readerSignal);
 }

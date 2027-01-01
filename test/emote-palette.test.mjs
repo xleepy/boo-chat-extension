@@ -680,6 +680,7 @@ testInBrowser(
         steps: [
           'direct-jpeg',
           'retry-image',
+          'retry-with-copy',
           'invalid-site',
           'allow-headers',
           'once',
@@ -703,6 +704,8 @@ testInBrowser(
           'banner-later',
           'banner-remember',
           'banner-giphy-gif',
+          'missed-grant-once',
+          'missed-grant-access',
           'remember-removed',
         ],
       });

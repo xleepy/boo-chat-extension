@@ -47,9 +47,10 @@ function checkPolicy(): void {
   );
   const task = allowedPreviewTask({ ...chosen, access: 'revoked' });
   expect(task === 'offer-access' && !consentOffer(task).secondary, 'Wait for renewed host access');
-  for (const access of ['confirmed', 'observed'] as const) {
-    expect(allowedPreviewTask({ ...chosen, access }) === 'background-image', 'Use granted access');
-  }
+  expect(
+    allowedPreviewTask({ ...chosen, access: 'observed' }) === 'background-image',
+    'Use a grant tracked by the site list',
+  );
 }
 
 function gifResponse(): Response {
@@ -290,14 +291,19 @@ async function checkPendingDuplicate(): Promise<void> {
   const cached = { blob, size: { width: 1, height: 1 } };
   window.fetch = async () => gifResponse();
   try {
-    // Subscribe all three rows before the first download can finish.
-    const [download, restored, fresh] = await Promise.all([
+    // Subscribe all readers before the first download can finish.
+    const [download, restored, fresh, retry] = await Promise.all([
       readPreview('image', url, signal),
       readPreview('image', url, signal, { cached }),
       readPreview('image', url, signal),
+      readPreview('image', url, signal, { retry: true }),
     ]);
     expect(restored?.kind === 'ready' && restored.blob === blob, 'Restore the returning row');
     expect(download?.kind === 'ready' && download.blob !== blob, 'Finish the new download');
+    expect(
+      retry?.kind === 'ready' && retry.objectUrl === download.objectUrl,
+      'A retry joins an in-flight download without starting a second one',
+    );
     expect(
       fresh?.kind === 'ready' && fresh.objectUrl === download.objectUrl,
       'A new row joins the pending download while another row restores an older cached image',

@@ -1,10 +1,9 @@
 import type { LocaleStore } from '@/shared/i18n';
 import {
+  failureReason,
   isEligibleBackgroundPreviewUrl,
-  PreviewImageError,
   requestBackgroundPreviewAccess,
 } from '@/entities/preview-image';
-import type { PreviewImageFailure } from '@/entities/preview-image';
 import { changePreviewSite, refreshPreviewSites } from '@/entities/preview-site';
 import type { PreviewSitePurpose } from '@/entities/preview-site';
 import { PreviewRoot } from '../ui/preview-root';
@@ -31,23 +30,13 @@ import type {
 import { watchPreviewZone } from './preview-zone';
 import type { PreviewZone } from './preview-zone';
 
-type LoadTrigger = 'visibility' | 'selection';
+type LoadTrigger = 'visibility' | 'selection' | 'retry';
 
 // Offscreen images retain their layout while idle and during the next download.
 type InactivePreview =
   | { kind: 'idle'; size?: PreviewSize; cacheKey?: symbol }
   | { kind: 'offer'; offer: PreviewOffer }
   | { kind: 'saving' | 'requesting' | 'hidden' };
-
-function failureReason(error: unknown): PreviewImageFailure {
-  if (error instanceof PreviewImageError) {
-    return error.reason;
-  }
-  if (error instanceof DOMException && error.name === 'TimeoutError') {
-    return 'timeout';
-  }
-  return 'unavailable';
-}
 
 interface LoadingPreview {
   readonly kind: 'loading';
@@ -82,13 +71,13 @@ class LinkPreview {
     this.sync();
   }
 
-  sync(trigger?: 'selection'): void {
+  sync(): void {
     if (!this.placement) {
       return;
     }
     this.syncBackgroundAccess();
     const pending = this.state.kind === 'saving' || this.state.kind === 'requesting';
-    this.updateTask(this.allowedTask(), trigger === 'selection' || this.once || pending);
+    this.updateTask(this.allowedTask(), this.once || pending);
     this.refresh();
   }
 
@@ -207,7 +196,7 @@ class LinkPreview {
     if ('size' in state && state.size) {
       return { phase: 'ready', size: state.size };
     }
-    if (state.kind === 'loading' && state.trigger === 'selection') {
+    if (state.kind === 'loading' && state.trigger !== 'visibility') {
       return { phase: 'loading' };
     }
     if (state.kind === 'offer') {
@@ -249,7 +238,7 @@ class LinkPreview {
     switch (action) {
       case 'once':
         this.once = true;
-        this.sync('selection');
+        this.sync();
         return;
       case 'remember':
         void this.remember();
@@ -261,7 +250,7 @@ class LinkPreview {
         return;
       case 'retry':
         if (shouldDownloadImage(task)) {
-          void this.load(task, 'selection');
+          void this.load(task, 'retry');
           this.refresh();
         }
     }
@@ -283,7 +272,12 @@ class LinkPreview {
       // A lost response leaves the grant unknown, distinct from an explicit denial.
       allowed = undefined;
     }
-    // A storage event can already have started the download or retired this offer.
+    // Saving an existing grant emits no change. Reconcile it through the same
+    // site list that will later revoke access and discard cached images.
+    if (allowed && !this.isAllowed('background', requestUrl.origin)) {
+      await refreshPreviewSites();
+    }
+    // The site update starts the download or retires this offer.
     if (this.state !== pending) {
       return;
     }
@@ -291,15 +285,9 @@ class LinkPreview {
       this.state = { kind: 'offer', offer };
       return;
     }
-    if (!allowed) {
-      const error = allowed === false ? 'denied' : 'unconfirmed';
-      this.state = { kind: 'offer', offer: { ...offer, error } };
-      this.refresh();
-      return;
-    }
-    // The worker can confirm access before the storage change reaches this row.
-    this.backgroundAccess = 'confirmed';
-    this.sync('selection');
+    const error = allowed === false ? 'denied' : 'unconfirmed';
+    this.state = { kind: 'offer', offer: { ...offer, error } };
+    this.refresh();
   }
 
   private async remember(): Promise<void> {
@@ -342,10 +330,11 @@ class LinkPreview {
       size,
     };
     this.state = pending;
+    const selectedOrReturning = trigger !== 'visibility' || size !== undefined;
     try {
-      const urgent = trigger === 'selection' || size !== undefined;
       const result = await readPreview(request, this.source.requestUrl, pending.controller.signal, {
-        urgent,
+        urgent: selectedOrReturning,
+        retry: trigger === 'retry',
         cached,
       });
       if (this.state !== pending) {
@@ -367,11 +356,7 @@ class LinkPreview {
       }
       const directBlocked = request === 'image' && error instanceof TypeError;
       // Automatic checks of unknown links can encounter ordinary web pages.
-      const expectedImage =
-        this.source.purpose === 'image' ||
-        this.once ||
-        trigger === 'selection' ||
-        size !== undefined;
+      const expectedImage = this.source.purpose === 'image' || this.once || selectedOrReturning;
       if (directBlocked && this.isBackgroundUrlEligible) {
         this.stop({ kind: 'offer', offer: failureOffer('blocked') });
       } else if (expectedImage) {

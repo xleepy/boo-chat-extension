@@ -185,6 +185,10 @@ async function exerciseLocale(): Promise<void> {
     const addSite = dialog.querySelector('.tcl-add-preview-site');
     expect(list && addSite, 'Show preview sites and the add action');
     expect(list.clientHeight === list.scrollHeight, 'Keep a short list free of scrollbars');
+    expect(
+      getComputedStyle(list).overscrollBehaviorY === 'auto',
+      'Pass wheel scrolling over a short site list to the settings panel',
+    );
     dialog.querySelector<HTMLButtonElement>('.tcl-site-toggle')?.click();
     const catalogs = { en: english, ru: russian, uk: ukrainian, be: belarusian };
     for (const language of ['en', 'ru', 'uk', 'be'] as const) {

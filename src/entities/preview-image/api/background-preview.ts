@@ -1,8 +1,8 @@
 import { isRecord } from '@/shared/lib/validation';
 import { backgroundPreviewTarget } from '../model/background-site';
 import type { BackgroundPreviewTarget } from '../model/background-site';
-import { runPreviewTask } from '../model/preview-queue';
-import { isPreviewImageFailure, PreviewImageError } from './preview-error';
+import { queuePreviewTask } from '../model/preview-queue';
+import { failureReason, isPreviewImageFailure, PreviewImageError } from './preview-error';
 import type { PreviewImageFailure } from './preview-error';
 import { fetchPreviewImage, previewPayloadFailure } from './preview-image';
 
@@ -14,6 +14,13 @@ export async function fetchBackgroundPreview(url: URL, signal: AbortSignal): Pro
   // A port reports completion through events. Closing it also cancels the worker's fetch.
   const { promise, resolve, reject } = Promise.withResolvers<unknown>();
   const onAbort = () => reject(signal.reason);
+  const onPriorityChange = () => {
+    try {
+      port.postMessage('prioritize');
+    } catch (error) {
+      reject(error);
+    }
+  };
   try {
     signal.addEventListener('abort', onAbort, { once: true });
     port.onMessage.addListener(resolve);
@@ -21,7 +28,11 @@ export async function fetchBackgroundPreview(url: URL, signal: AbortSignal): Pro
       const message = chrome.runtime.lastError?.message ?? 'Image preview connection closed';
       reject(new PreviewImageError('unavailable', message));
     });
-    port.postMessage(url.href);
+    const urgent = signal instanceof TaskSignal && signal.priority === 'user-blocking';
+    if (!urgent) {
+      signal.addEventListener('prioritychange', onPriorityChange, { once: true });
+    }
+    port.postMessage({ url: url.href, urgent });
   } catch (error) {
     reject(error);
   }
@@ -30,6 +41,7 @@ export async function fetchBackgroundPreview(url: URL, signal: AbortSignal): Pro
     reply = await promise;
   } finally {
     signal.removeEventListener('abort', onAbort);
+    signal.removeEventListener('prioritychange', onPriorityChange);
     port.disconnect();
   }
   signal.throwIfAborted();
@@ -96,17 +108,30 @@ export function installBackgroundPreviewLoader(
 
     async function request(value: unknown): Promise<void> {
       port.onMessage.removeListener(request);
-      const target = backgroundPreviewTarget(value);
-      if (!target) {
+      const target = isRecord(value) && backgroundPreviewTarget(value.url);
+      if (!target || typeof value.urgent !== 'boolean') {
         port.disconnect();
         return;
+      }
+      const task = queuePreviewTask(signal, () => loadGrantedPreview(target, isApproved, signal));
+      const promote = (message: unknown) => {
+        if (message === 'prioritize') {
+          task.prioritize();
+        }
+      };
+      if (value.urgent) {
+        task.prioritize();
+      } else {
+        port.onMessage.addListener(promote);
       }
       // Only a validated failure code may cross the port alongside successful Blob replies.
       let reply: Blob | PreviewImageFailure;
       try {
-        reply = await runPreviewTask(signal, () => loadGrantedPreview(target, isApproved, signal));
+        reply = await task.result;
       } catch (error) {
-        reply = error instanceof PreviewImageError ? error.reason : 'unavailable';
+        reply = failureReason(error);
+      } finally {
+        port.onMessage.removeListener(promote);
       }
       // The content script closes the port when the row leaves view or its request times out.
       if (signal.aborted) {
