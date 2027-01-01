@@ -41,7 +41,7 @@ export function SettingsForm({
   dismiss,
   showLegacyImport,
 }: SettingsFormProps) {
-  const { settings, unconfirmed, tab, notice, previewSites, chatPause } = useStore(store);
+  const { settings, unconfirmed, tab, notice, problems, previewSites, chatPause } = useStore(store);
   const { message } = useI18n();
   const loading = <p role="status">{message('settingsLoading')}</p>;
   const unconfirmedKeys = Object.keys(unconfirmed) as SettingKey[];
@@ -49,14 +49,19 @@ export function SettingsForm({
   if (settings && unconfirmedKeys.length) {
     fields = { ...settings, ...unconfirmed };
   }
-  let status = '';
-  const showUnconfirmed = unconfirmedKeys.length > 0 && (!notice || notice === 'saved');
-  if (showUnconfirmed) {
+  const warnings = problems.map(({ target, notice }) => {
+    const label =
+      typeof target === 'string' ? settingLabel(target, message) : new URL(target.site).host;
+    return message(settingsNotices[notice]) + ' — ' + label;
+  });
+  if (unconfirmedKeys.length) {
     const labels = unconfirmedKeys.map((key) => settingLabel(key, message));
-    status = message('settingsSaveUnconfirmed') + ' — ' + labels.join(', ');
-  } else if (notice) {
-    status = message(settingsNotices[notice]);
+    warnings.push(message('settingsSaveUnconfirmed') + ' — ' + labels.join(', '));
   }
+  if (notice && (notice !== 'saved' || !warnings.length)) {
+    warnings.unshift(message(settingsNotices[notice]));
+  }
+  const status = warnings.join(' · ');
   let legacyImportReview;
   if (showLegacyImport) {
     legacyImportReview = <LegacyImportReview />;

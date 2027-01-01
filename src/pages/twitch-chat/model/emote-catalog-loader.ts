@@ -34,7 +34,7 @@ interface EmoteSlot {
   due: number;
   pending: boolean;
   // The worker can share a read if it began after this notification.
-  refreshAfter?: number;
+  notification?: { readonly refreshAfter: number };
 }
 
 interface ChannelLookup {
@@ -198,18 +198,22 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
   }
 
   private async loadSet(slot: EmoteSlot): Promise<void> {
-    const { provider, scope, refreshAfter } = slot;
+    const { provider, scope, notification } = slot;
     const channelId = scope === 'channel' ? this.channel?.id : undefined;
     const hasChannelSnapshot = scope === 'channel' && slot.status === 'ready';
     if (!hasChannelSnapshot) {
       slot.status = 'loading';
     }
-    slot.refreshAfter = undefined;
     slot.pending = true;
     slot.due = Infinity;
     let result;
     try {
-      result = await requestEmoteSet({ provider, channelId, refreshAfter });
+      result = await requestEmoteSet({
+        provider,
+        channelId,
+        // Clamp only the outgoing timestamp in case a clock rollback is temporary.
+        refreshAfter: notification && Math.min(notification.refreshAfter, Date.now()),
+      });
     } catch {
       // A lost worker reply follows the same retry schedule as an invalid snapshot.
       result = undefined;
@@ -226,6 +230,10 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
     slot.due = Math.min(slot.due, performance.now() + delay);
     let emotesChanged = false;
     if (result) {
+      // Keep later notifications even if they arrived in the same millisecond.
+      if (slot.notification === notification) {
+        slot.notification = undefined;
+      }
       emotesChanged = this.emoteSets.replace(provider, scope, result);
       slot.status = 'ready';
     } else if (!hasChannelSnapshot) {
@@ -244,12 +252,16 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
 
   private queueChannelRefresh(provider: EmoteProvider): void {
     const slot = this.slots[provider].channel;
-    const alreadyQueued = slot.refreshAfter !== undefined;
-    slot.refreshAfter = Date.now();
-    if (alreadyQueued) {
+    const now = Date.now();
+    // A clock rollback can make a read between two events look newer than both.
+    // In that case require a fresh read at dispatch until the worker confirms it.
+    const rollback = slot.notification && now < slot.notification.refreshAfter;
+    slot.notification = { refreshAfter: rollback ? Infinity : now };
+    const due = performance.now() + CHANNEL_CHANGE_BATCH_MS;
+    if (slot.due <= due) {
       return;
     }
-    slot.due = Math.min(slot.due, performance.now() + CHANNEL_CHANGE_BATCH_MS);
+    slot.due = due;
     this.scheduleRefresh();
   }
 
