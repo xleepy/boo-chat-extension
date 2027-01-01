@@ -38,7 +38,7 @@ interface RowState {
   gifs?: GifToggles;
   gifMessage?: Pick<MessageText, 'text' | 'user'>;
   visibleMessage?: MessageText;
-  previewMessageId?: string;
+  lastMessageId?: string;
   snapshot?: { id: string; message: MessageText };
 }
 
@@ -349,14 +349,15 @@ export class ChatRows {
       state.visibleMessage = display?.message;
       if (display) {
         const { text, user } = display.message;
-        const previousId = state.previewMessageId;
+        // A GIF description can change while Twitch temporarily omits the message ID.
+        const previousId = state.lastMessageId;
         const idChanged = id !== undefined && previousId !== undefined && id !== previousId;
+        state.lastMessageId = id ?? previousId;
+        if (idChanged) {
+          state.gifs?.clear();
+        }
         if (idChanged || previous?.text !== text || previous.user !== user) {
           state.previews.clear();
-          state.previewMessageId = id;
-        } else {
-          // Twitch can briefly omit the ID while rebuilding the same message.
-          state.previewMessageId ??= id;
         }
         this.renderMessage(source, display, state, context);
       } else {
