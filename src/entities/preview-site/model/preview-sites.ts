@@ -28,6 +28,23 @@ export type PreviewSiteChange =
   | { action: 'forget'; purpose: PreviewSitePurpose | 'all'; site: string }
   | { action: 'set-link-mode'; mode: LinkPreviewMode; site: string };
 
+export function changedPreviewSites(
+  previous: PreviewSites,
+  patch: Partial<PreviewSites>,
+): ReadonlySet<string> {
+  const changed = new Set<string>();
+  for (const purpose of purposes) {
+    const next = patch[purpose];
+    if (!next || next === previous[purpose]) {
+      continue;
+    }
+    for (const site of previous[purpose].symmetricDifference(next)) {
+      changed.add(site);
+    }
+  }
+  return changed;
+}
+
 export function isLinkPreviewMode(value: unknown): value is LinkPreviewMode {
   return typeof value === 'string' && Object.hasOwn(linkModePermissions, value);
 }

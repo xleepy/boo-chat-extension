@@ -1,4 +1,5 @@
 import type { Emote } from '@/entities/emote';
+import { changedPreviewSites } from '@/entities/preview-site';
 import type { PreviewSitePurpose, PreviewSites } from '@/entities/preview-site';
 import type { SettingKey, Settings } from '@/entities/settings';
 import { MessagePreviews } from '@/features/link-previews';
@@ -137,9 +138,13 @@ export class ChatRows {
   }
 
   updatePreviewSites(patch: Partial<PreviewSites>): void {
+    const changed = changedPreviewSites(this.previewSites, patch);
+    if (!changed.size) {
+      return;
+    }
     this.previewSites = { ...this.previewSites, ...patch };
     for (const { previews } of this.rowStates.values()) {
-      previews.sync();
+      previews.sync(changed);
     }
   }
 

@@ -20,6 +20,7 @@ import { MessagePreviews } from '@/features/link-previews';
 import { cachePreview, takeCachedPreview } from '@/features/link-previews/model/preview-cache';
 import { readPreview } from '@/features/link-previews/model/preview-loader';
 import { resolvePreviewSource } from '@/features/link-previews/model/preview-source';
+import { PreviewRoot } from '@/features/link-previews/ui/preview-root';
 import { createLocaleStore } from '@/shared/i18n';
 import { isRecord } from '@/shared/lib/validation';
 import { ChatRows } from '@/widgets/chat-messages';
@@ -243,6 +244,70 @@ async function withChat(
     root.remove();
     style.remove();
   }
+}
+
+async function checkSiteRenderScope(): Promise<void> {
+  const site = 'https://photos.example.test';
+  const page = 'https://imgur.com';
+  const cdn = 'https://i.imgur.com';
+  const requests: { url: string; signal: AbortSignal }[] = [];
+  const holdImage: typeof fetch = async (input, options) => {
+    const signal = options?.signal;
+    expect(signal, 'Pass the lifetime of the requested image');
+    requests.push({ url: String(input), signal });
+    return new Promise((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    });
+  };
+  await withChat({ fetch: holdImage }, async ({ root, rows }) => {
+    // Stack the links so all of them receive their initial visibility report.
+    root.style.cssText = 'position:fixed;top:0;left:0;width:400px';
+    const count = 200;
+    for (let i = 0; i < count; i++) {
+      const { row } = chatLink(site + '/' + i + '.png');
+      row.style.position = 'absolute';
+      root.append(row);
+    }
+    const offers = () => root.querySelectorAll('[data-tcl-action="once"]').length;
+    rows.invalidate();
+    await waitFor(() => offers() === count, 'Show all the image offers');
+    root.style.top = '-1000px';
+    await nextFrames(2);
+
+    const render = PreviewRoot.prototype.render;
+    let renders = 0;
+    PreviewRoot.prototype.render = function (...args) {
+      renders++;
+      render.apply(this, args);
+    };
+    try {
+      for (const allow of [true, false, true, false, true]) {
+        rows.updatePreviewSites({ image: new Set(allow ? [page] : []) });
+      }
+      expect(renders === 0, 'Unrelated site edits rendered ' + renders + ' offers');
+    } finally {
+      PreviewRoot.prototype.render = render;
+    }
+
+    rows.updatePreviewSites({ image: new Set([site]) });
+    expect(!root.querySelector('.tcl-preview'), 'Grant access even on offscreen rows');
+    rows.updatePreviewSites({ image: new Set([page]) });
+    root.style.top = '0';
+    await waitFor(() => offers() === count, 'Honor an offscreen revocation on return');
+    const { row } = chatLink(page + '/abc123');
+    root.append(row);
+    rows.enqueue(row);
+    await waitFor(() => offers() === count + 1, 'Check consent for the actual image host');
+    expect(!requests.length, 'An original page grant cannot authorize its CDN');
+
+    rows.updatePreviewSites({ image: new Set([cdn]) });
+    await waitFor(() => requests.length, 'Grant access to the CDN');
+    const [image] = requests;
+    expect(image.url === cdn + '/abc123.jpg', 'Download the resolved CDN URL');
+    rows.updatePreviewSites({ image: new Set([page]) });
+    expect(image.signal.aborted, 'Cancel the CDN request synchronously on revocation');
+    await waitFor(() => offers() === count + 1, 'Offer the CDN image again after revocation');
+  });
 }
 
 async function checkPinnedLinks(): Promise<void> {
@@ -2646,6 +2711,7 @@ async function exercisePreviews(): Promise<void> {
   for (const extension of ['AVIF', 'tif', 'TiFf']) {
     checkUnsupportedImageLink(extension);
   }
+  await checkSiteRenderScope();
   await checkPinnedLinks();
   await checkDirectJpeg(jpeg);
   await checkFailedImageRetry();
