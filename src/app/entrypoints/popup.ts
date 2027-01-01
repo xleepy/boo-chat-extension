@@ -1,5 +1,5 @@
 import { defaults, normalizeSettings } from '@/entities/settings';
-import { getLocale } from '@/shared/i18n';
+import { getPopupText } from '@/shared/i18n';
 
 async function showPopup(): Promise<void> {
   let stored: unknown;
@@ -9,14 +9,14 @@ async function showPopup(): Promise<void> {
     // The popup can still use the default language when storage is unavailable.
   }
   const preference = normalizeSettings(stored).language ?? defaults.language;
-  const { language, message } = getLocale(preference);
   const { name, version } = chrome.runtime.getManifest();
+  const text = getPopupText(preference, version);
 
   // The deferred script runs after popup.html has parsed these elements.
-  document.documentElement.lang = language;
+  document.documentElement.lang = text.language;
   document.getElementById('name')!.textContent = name;
-  document.getElementById('description')!.textContent = message('extensionDescription');
-  document.getElementById('version')!.textContent = message('settingsVersion', version);
+  document.getElementById('description')!.textContent = text.description;
+  document.getElementById('version')!.textContent = text.version;
 }
 
 void showPopup();

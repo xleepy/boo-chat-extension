@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import { runInNewContext } from 'node:vm';
 import { build } from 'esbuild';
 import { reactBuildOptions } from '../scripts/react-build.mjs';
 import { withChromeInput } from './chrome-input.mjs';
@@ -1015,6 +1016,62 @@ testInBrowser(
   checkFixtureOutput,
   { pathname: '/import-acknowledgement' },
 );
+test('popup localizes its description and version without bundling full catalogs', async () => {
+  const { outputFiles } = await build({
+    ...reactBuildOptions,
+    entryPoints: [fileURLToPath(new URL('../src/app/entrypoints/popup.ts', import.meta.url))],
+    minify: true,
+    write: false,
+  });
+  const [popup] = outputFiles;
+  const manifest = { name: 'Test extension', version: '1.2.3' };
+  const catalog = (language) =>
+    readFile(new URL(`../src/shared/i18n/locales/${language}.json`, import.meta.url));
+  for (const [stored, browser, chromeLocale, language] of [
+    ['en', 'be', 'ru', 'en'],
+    ['ru', 'uk', 'uk', 'ru'],
+    ['uk', 'en', 'en', 'uk'],
+    ['be', 'en', 'en', 'be'],
+    ['auto', 'be-BY', 'en', 'be'],
+    ['auto', 'fr', 'fr', 'en'],
+    ['invalid', 'en', 'uk', 'uk'],
+    [undefined, 'en', 'ru', 'ru'],
+  ]) {
+    const source = await catalog(language);
+    const messages = JSON.parse(source);
+    const fields = { name: {}, description: {}, version: {} };
+    const document = { documentElement: {}, getElementById: (id) => fields[id] };
+    function get() {
+      if (stored === undefined) {
+        throw new Error('Storage unavailable');
+      }
+      return { language: stored };
+    }
+    const chrome = {
+      i18n: { getMessage: () => chromeLocale },
+      runtime: { getManifest: () => manifest },
+      storage: { local: { get } },
+    };
+    runInNewContext(
+      popup.text,
+      { chrome, document, navigator: { language: browser } },
+      { microtaskMode: 'afterEvaluate' },
+    );
+    assert.equal(document.documentElement.lang, language);
+    assert.equal(fields.name.textContent, manifest.name);
+    assert.equal(fields.description.textContent, messages.extensionDescription.message);
+    assert.equal(
+      fields.version.textContent,
+      messages.settingsVersion.message.replace('$VERSION$', manifest.version),
+    );
+  }
+  const english = await catalog('en');
+  assert.ok(
+    popup.contents.byteLength < english.byteLength,
+    'Keep the popup smaller than one full catalog',
+  );
+});
+
 testInBrowser(
   'locale updates reach separate React roots and keep the options page independent',
   'i18n.fixture.ts',
