@@ -1,3 +1,5 @@
+import { needsTwitchDraftSeparator } from '@/shared/lib/twitch';
+
 const SLATE_TEXT = '[data-slate-string], [data-slate-zero-width]';
 const SLATE_EMOTE = '[data-a-target="wysiwyg-chat-input-emote"]';
 const DRAFT_BLOCK = 'div, p';
@@ -381,8 +383,7 @@ function emoteText(code: string, needsSeparator: boolean): string {
 }
 
 function needsEmoteSeparator(editor: HTMLElement, range: Range, slate: boolean): boolean {
-  // Twitch recognizes only a space or LF before a draft emote.
-  const needsSpace = slate ? /[^ \n]$/u : /\S$/u;
+  const needsSpace = slate ? needsTwitchDraftSeparator : (text: string) => /\S$/u.test(text);
   const prefix = range.cloneRange();
   prefix.collapse(true);
   const leaf = prefix.startContainer.parentElement;
@@ -392,7 +393,7 @@ function needsEmoteSeparator(editor: HTMLElement, range: Range, slate: boolean):
     // and the caret counts, and Slate's zero-width caret marker is not a space.
     prefix.setStart(text, 0);
     const between = prefix.toString();
-    return !between || between === '\uFEFF' || needsSpace.test(between);
+    return !between || between === '\uFEFF' || needsSpace(between);
   }
 
   if (slate && leaf?.hasAttribute('data-slate-zero-width')) {
@@ -410,7 +411,7 @@ function needsEmoteSeparator(editor: HTMLElement, range: Range, slate: boolean):
       prefix.setStartAfter(boundary);
     }
   }
-  return needsSpace.test(prefix.toString());
+  return needsSpace(prefix.toString());
 }
 
 function insertIntoTextarea(

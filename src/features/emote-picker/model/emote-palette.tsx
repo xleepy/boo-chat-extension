@@ -16,8 +16,9 @@ import type {
 } from '@/entities/emote';
 import { EmotePaletteView } from '../ui/emote-palette-view';
 import { PickerCatalog } from '../ui/picker-catalog';
-import { GROUP_PAGE_SIZE } from './palette-types';
+import { GROUP_PAGE_SIZE, pageLimit } from './palette-types';
 import type {
+  PageEnd,
   PickerGroup,
   PickerProvider,
   PickerState,
@@ -72,7 +73,6 @@ export class EmotePalette {
   private readonly shadow = this.element.attachShadow({ mode: 'open' });
   private readonly root = createRoot(this.shadow);
   private readonly store: PickerStore;
-  private pageObserver?: IntersectionObserver;
   private disconnected = false;
   private viewMounted = false;
 
@@ -129,7 +129,7 @@ export class EmotePalette {
               onInsert={this.options.insert}
               onRetryTwitch={this.retryTwitch}
               onRetrySets={this.retryFailedSets}
-              observePageEnds={this.observePageEnds}
+              onPageEnds={this.showNextPages}
               openNativeTwitch={this.options.openNativeTwitch}
             />
           </EmotePaletteView>
@@ -149,7 +149,6 @@ export class EmotePalette {
   disconnect(): void {
     this.disconnected = true;
     this.shadow.removeEventListener('focusout', this.onFocusOut);
-    this.stopObservingPageEnds();
     this.root.unmount();
   }
 
@@ -204,50 +203,19 @@ export class EmotePalette {
     this.shadow.querySelector('.catalog')?.scrollTo(0, 0);
   }
 
-  private stopObservingPageEnds(): void {
-    this.pageObserver?.disconnect();
-    this.pageObserver?.takeRecords();
-  }
-
-  private readonly observePageEnds = (): (() => void) | undefined => {
-    const catalog = this.shadow.querySelector('.catalog');
-    if (!catalog) {
-      return;
+  private readonly showNextPages = (pages: readonly PageEnd[]): void => {
+    const current = this.store.getState().limits;
+    let limits: Map<PickerGroup['id'], number> | undefined;
+    for (const { group, offset } of pages) {
+      if (offset !== pageLimit(limits ?? current, group)) {
+        continue;
+      }
+      limits ??= new Map(current);
+      limits.set(group, offset + GROUP_PAGE_SIZE);
     }
-    const pageEnds = catalog.querySelectorAll('[data-next-group]');
-    if (!pageEnds.length) {
-      return;
+    if (limits) {
+      this.store.setState({ limits });
     }
-
-    this.pageObserver ??= new IntersectionObserver(
-      (entries) => {
-        if (!this.element.isConnected) {
-          return;
-        }
-        const current = this.store.getState().limits;
-        let limits: Map<PickerGroup['id'], number> | undefined;
-        for (const entry of entries) {
-          if (!entry.isIntersecting || !catalog.contains(entry.target)) {
-            continue;
-          }
-          const group = entry.target.getAttribute('data-next-group') as PickerGroup['id'];
-          const limit = (limits ?? current).get(group) ?? GROUP_PAGE_SIZE;
-          if (entry.target.getAttribute('data-next-offset') !== String(limit)) {
-            continue;
-          }
-          limits ??= new Map(current);
-          limits.set(group, limit + GROUP_PAGE_SIZE);
-        }
-        if (limits) {
-          this.store.setState({ limits });
-        }
-      },
-      { root: catalog, rootMargin: '0px 0px 72px' },
-    );
-    for (const pageEnd of pageEnds) {
-      this.pageObserver.observe(pageEnd);
-    }
-    return () => this.stopObservingPageEnds();
   };
 
   private readonly onAvatarError = (url: string): void => {

@@ -33,6 +33,7 @@ export {
   previewTwitchDraftEmote,
   refreshTwitchDraftEmotes,
 } from './twitch-draft-emotes';
+export { needsTwitchDraftSeparator } from './twitch-draft-words';
 export { reactProps } from './twitch-react';
 export { getTwitchMessageId, installTwitchMessageReader } from './twitch-message';
 export {

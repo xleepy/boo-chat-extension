@@ -4,7 +4,7 @@ import type { Translate } from '@/shared/i18n';
 import { useI18n } from '@/shared/ui/i18n';
 import type { EmoteSelection } from '@/entities/emote';
 import { emoteProviderNames, emoteSource } from '@/entities/emote';
-import type { PickerEmote, PickerGroup } from '../model/palette-types';
+import type { PageEnd, PickerEmote, PickerGroup } from '../model/palette-types';
 import { groupTitleKeys } from './group-title-keys';
 import { PickerIcon } from './picker-icons';
 
@@ -19,6 +19,45 @@ function groupTitle(group: PickerGroup, message: Translate): string {
     scope = message('emoteGlobal');
   }
   return `${emoteProviderNames[group.provider]} · ${scope}`;
+}
+
+export function createPageEndWatcher(onPageEnds: (pages: readonly PageEnd[]) => void) {
+  const targets = new Map<Element, PageEnd>();
+  let observer: IntersectionObserver | undefined;
+  return (target: HTMLDivElement, page: PageEnd) => {
+    const catalog = target.closest('.catalog');
+    if (!catalog) {
+      return;
+    }
+    observer ??= new IntersectionObserver(
+      (entries) => {
+        if (!catalog.isConnected) {
+          return;
+        }
+        const visible: PageEnd[] = [];
+        for (const entry of entries) {
+          const current = targets.get(entry.target);
+          if (current && entry.isIntersecting && catalog.contains(entry.target)) {
+            visible.push(current);
+          }
+        }
+        if (visible.length) {
+          onPageEnds(visible);
+        }
+      },
+      { root: catalog, rootMargin: '0px 0px 72px' },
+    );
+    targets.set(target, page);
+    observer.observe(target);
+    return () => {
+      targets.delete(target);
+      observer?.unobserve(target);
+      if (!targets.size) {
+        observer?.disconnect();
+        observer?.takeRecords();
+      }
+    };
+  };
 }
 
 type ThumbnailListener = (visible: boolean) => void;
@@ -105,17 +144,25 @@ export function CatalogPage({
   limit,
   animated,
   onInsert,
+  watchPageEnd,
 }: {
   group: PickerGroup;
   limit: number;
   animated: boolean;
   onInsert: (emote: EmoteSelection) => void;
+  watchPageEnd: ReturnType<typeof createPageEndWatcher>;
 }) {
   const { message } = useI18n();
   const [watch] = useState(createThumbnailWatcher);
   const title = groupTitle(group, message);
   // Keep each button under the same parent when live updates move it across page boundaries.
   const emotes = group.emotes.slice(0, limit);
+  // Key the marker by its offset so queued observations cannot advance a newer page.
+  function observeEnd(target: HTMLDivElement | null) {
+    if (target) {
+      return watchPageEnd(target, { group: group.id, offset: limit });
+    }
+  }
   return (
     <section aria-label={title} data-group={group.id}>
       <h3>
@@ -136,12 +183,7 @@ export function CatalogPage({
         </div>
       )}
       {group.emotes.length > limit && (
-        <div
-          className="page-end"
-          data-next-group={group.id}
-          data-next-offset={limit}
-          aria-hidden="true"
-        />
+        <div key={limit} ref={observeEnd} className="page-end" aria-hidden="true" />
       )}
       {!emotes.length && <p className="empty">{message('emoteUnavailable')}</p>}
     </section>
