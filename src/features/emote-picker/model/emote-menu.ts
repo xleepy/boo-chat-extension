@@ -24,7 +24,7 @@ interface EmoteMenuOptions {
   settings: () => Settings;
   emotes: EmoteCatalogSource;
   locale: LocaleStore;
-  insert: (emote: EmoteSelection, opener: HTMLButtonElement) => void;
+  prepareInsertion: (opener: HTMLButtonElement) => (emote: EmoteSelection) => void;
 }
 
 export class EmoteMenu {
@@ -123,13 +123,14 @@ export class EmoteMenu {
 
   private open(root: HTMLElement, opener: HTMLButtonElement): void {
     this.close();
+    const insert = this.options.prepareInsertion(opener);
     const events = new AbortController();
     const palette = new EmotePalette({
       ...this.options,
       recentEmotes: () => this.recentEmotes,
       insert: (emote) => {
         this.close();
-        this.options.insert(emote, opener);
+        insert(emote);
       },
       dismiss: () => this.close(true),
       loadTwitch: async () => {
