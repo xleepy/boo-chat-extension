@@ -1277,6 +1277,56 @@ async function checkDisabledImageRetry(): Promise<void> {
   });
 }
 
+async function checkRevocationReadback(): Promise<void> {
+  const { sendMessage } = chrome.runtime;
+  const { get } = chrome.storage.local;
+  const site = 'https://readback.example.test';
+  const revoke = () => changePreviewSite({ action: 'forget', purpose: 'background', site });
+  let writes = 0;
+  let checks = 0;
+  let grant: unknown;
+  const lost = new Error('Permission lookup failed');
+  Object.assign(chrome.runtime, {
+    async sendMessage(message: { type: string }) {
+      if (message.type === 'change-preview-site') {
+        writes++;
+        return { ok: false, error: 'storage' };
+      }
+      expect(message.type === 'has-preview-grant', 'Check only the optional grant');
+      checks++;
+      if (grant === lost) {
+        throw lost;
+      }
+      return grant;
+    },
+  });
+  try {
+    const unknownGrants = [{ ok: false }, null, { ok: true, value: 'false' }, lost];
+    for (grant of unknownGrants) {
+      const result = await revoke();
+      expect(result === 'unconfirmed', 'A failed grant check leaves the outcome unknown');
+    }
+    grant = { ok: true, value: true };
+    const rejected = await rejectionOf(revoke());
+    expect(rejected?.reason instanceof Error, 'An existing grant confirms a failed removal');
+    grant = { ok: true, value: false };
+    const removed = await revoke();
+    expect(removed === 'saved', 'Both an absent grant and an empty list confirm revocation');
+    chrome.storage.local.get = async () => {
+      throw new Error('Cannot read preview sites');
+    };
+    const unavailable = await revoke();
+    expect(unavailable === 'unconfirmed', 'An absent grant alone cannot confirm list changes');
+    expect(
+      writes === unknownGrants.length + 3 && checks === writes,
+      'Never repeat a write or check',
+    );
+  } finally {
+    chrome.storage.local.get = get;
+    chrome.runtime.sendMessage = sendMessage;
+  }
+}
+
 async function checkLostSiteReply(): Promise<void> {
   const site = 'https://lost-reply.example.test';
   const pattern = site + '/*';
@@ -2656,6 +2706,7 @@ async function exercisePreviews(): Promise<void> {
   await checkDisabledImageRetry();
   await checkAccessRecovery();
   await checkLostSiteReply();
+  await checkRevocationReadback();
   await checkBackgroundAccess(jpeg);
   await checkPreviewMenu();
   await checkInlineActions(webp);
