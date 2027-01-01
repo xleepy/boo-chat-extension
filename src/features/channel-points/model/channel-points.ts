@@ -58,7 +58,15 @@ export class ChannelPointCollector {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['aria-label', 'aria-disabled', 'aria-hidden', 'disabled', 'hidden'],
+      attributeFilter: [
+        'aria-label',
+        'class',
+        'data-test-selector',
+        'aria-disabled',
+        'aria-hidden',
+        'disabled',
+        'hidden',
+      ],
     });
     this.claim();
   }

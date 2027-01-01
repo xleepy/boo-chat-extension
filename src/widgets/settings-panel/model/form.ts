@@ -18,7 +18,7 @@ export const settingsNotices = {
   saveFailed: 'settingsSaveFailed',
   unconfirmed: 'settingsSaveUnconfirmed',
   forgetFailed: 'settingsForgetFailed',
-  unavailable: 'settingsUnavailable',
+  linkModeChanged: 'settingsLinkModeChanged',
 } as const;
 
 export type SettingsNotice = keyof typeof settingsNotices;
@@ -26,7 +26,7 @@ export type SaveTarget = SettingKey | PreviewSiteChange;
 export interface SaveProblem {
   readonly operation: number;
   readonly target: SaveTarget;
-  readonly notice: 'saveFailed' | 'forgetFailed' | 'unconfirmed';
+  readonly notice: 'saveFailed' | 'forgetFailed' | 'unconfirmed' | 'linkModeChanged';
 }
 
 function siteControl(change: PreviewSiteChange) {

@@ -24,6 +24,11 @@ const NON_CONTROLS = `:is(${ROW}, .tcl-owned)`;
 const CHAT_CONTROL = `:not(${NON_CONTROLS}, ${NON_CONTROLS} *)`;
 export const EDITOR = '[data-a-target="chat-input"]' + CHAT_CONTROL;
 export const POINTS_SUMMARY = '[data-test-selector="community-points-summary"]' + CHAT_CONTROL;
+const controlSelectors = new Map([
+  ['data-a-target', EDITOR],
+  ['data-test-selector', POINTS_SUMMARY],
+]);
+export const CHAT_CONTROL_ATTRIBUTES = [...controlSelectors.keys()];
 export const BODY = '[data-a-target="chat-line-message-body"], .video-chat__message-body';
 export const TEXT = '[data-a-target="chat-message-text"], .text-fragment';
 export const NATIVE_EMOTE = 'img.chat-line__message--emote, img[data-a-target="emote-name"]';
@@ -45,11 +50,12 @@ export function chatControlCandidates(
 ): HTMLElement[] {
   const candidates = new Set<HTMLElement>();
   for (const { attributeName, target, addedNodes } of records) {
+    const selector = attributeName && controlSelectors.get(attributeName);
     if (
-      attributeName === 'data-a-target' &&
+      selector &&
       target instanceof HTMLElement &&
       root.contains(target) &&
-      target.matches(EDITOR)
+      target.matches(selector)
     ) {
       candidates.add(target);
     }

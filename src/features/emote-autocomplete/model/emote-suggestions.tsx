@@ -166,6 +166,14 @@ export class EmoteSuggestions {
       ) {
         this.updateEditorAria(shown.selected);
       }
+      // Twitch can assign or remove .chat-input without moving the editor or its tray.
+      const wrapperChanged = records.some(
+        ({ attributeName, target }) => attributeName === 'class' && target.contains(editor),
+      );
+      if (wrapperChanged && this.syncScope()) {
+        this.refresh();
+        return;
+      }
       if (editor !== document.activeElement || !this.options.settings().autocomplete) {
         return;
       }
@@ -182,6 +190,7 @@ export class EmoteSuggestions {
       childList: true,
       characterData: true,
       attributes: true,
+      attributeOldValue: true,
       attributeFilter: [
         'alt',
         'src',
@@ -214,6 +223,19 @@ export class EmoteSuggestions {
     return chatInputScope(editor, root) ?? root;
   }
 
+  private syncScope(): boolean {
+    const scope = this.editorScope;
+    if (this.scope === scope) {
+      return false;
+    }
+    this.observer.disconnect();
+    this.suppression.clear();
+    this.scope = scope;
+    this.suppression = new NativeCompletionSuppression(scope);
+    this.observeScope();
+    return true;
+  }
+
   private get editorAnchor(): Element {
     const { editor } = this.options;
     return editor.closest('.chat-wysiwyg-input-box') ?? editor;
@@ -226,15 +248,7 @@ export class EmoteSuggestions {
     if (this.dock.isConnected && !controls.some((control) => control.contains(editor))) {
       return false;
     }
-    const scope = this.editorScope;
-    const scopeChanged = this.scope !== scope;
-    if (scopeChanged) {
-      this.observer.disconnect();
-      this.suppression.clear();
-      this.scope = scope;
-      this.suppression = new NativeCompletionSuppression(scope);
-      this.observeScope();
-    }
+    const scopeChanged = this.syncScope();
     const anchor = this.editorAnchor;
     const moved = this.dock.nextElementSibling !== anchor;
     if (moved) {

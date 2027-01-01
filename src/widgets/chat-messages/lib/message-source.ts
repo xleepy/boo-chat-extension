@@ -3,12 +3,18 @@ import { USERNAME } from './chat-author';
 import type { MessageText } from './filters';
 
 export const OWNED = '.tcl-owned';
+// Twitch can append a combining grapheme joiner to a repeated message.
+export const REPEAT_MARKER = '\u034f';
 const CHAT_LINK = 'a.link-fragment, a[data-a-target="chat-message-link"]';
 const PART = [TEXT, NATIVE_EMOTE, CHAT_LINK, ':is(' + BODY + ') a'].join(', ');
 const BADGE_IMAGE = 'img.chat-badge, [data-a-target="chat-badge"] img';
 
 // Ignore changes made by Boo's controls and ordinary emote resolution changes.
 export function chatMutationTarget(record: MutationRecord): Element | null {
+  // The chat also observes control discovery outside message rows.
+  if (record.attributeName === 'data-test-selector') {
+    return null;
+  }
   const target = record.target instanceof Element ? record.target : record.target.parentElement;
   if (!target || target.closest(OWNED)) {
     return null;
@@ -94,8 +100,8 @@ function originalBodyText(
   return text;
 }
 
-function normalizeMessageText(text: string): string {
-  return text.trim().replace(/\u034f/g, '');
+export function normalizeMessageText(text: string): string {
+  return text.trim().replaceAll(REPEAT_MARKER, '');
 }
 
 function messagePartText(part: HTMLElement): string {

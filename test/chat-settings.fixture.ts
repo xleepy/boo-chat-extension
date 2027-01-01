@@ -95,6 +95,19 @@ async function openDialogAndGetShadow(openDialog: () => void | Promise<void>): P
   return shadow;
 }
 
+async function exerciseDialogRemoval(openDialog: () => void): Promise<void> {
+  const shadow = await openDialogAndGetShadow(openDialog);
+  const dialog = shadow.querySelector('dialog');
+  expect(dialog && listeners.size === 2, 'Subscribe to settings and preview sites');
+  dialog.querySelector<HTMLButtonElement>('#tab-chat')?.click();
+  await waitFor(() => dialog.querySelector('[name="chatPauseSetting"]'), 'Start polling Twitch');
+  shadow.host.remove();
+  await waitFor(
+    () => !listeners.size && !dialog.childElementCount,
+    'Unmount the settings panel when Twitch removes the host without closing the dialog',
+  );
+}
+
 async function exerciseChatPause(
   openDialog: () => void,
   changes: readonly string[],
@@ -106,6 +119,7 @@ async function exerciseChatPause(
     throw new Error('Expected the settings dialog to open');
   }
   try {
+    expect(listeners.size === 2, 'Reopen with just one pair of storage subscriptions');
     await checkSiteFocus(dialog);
     dialog.querySelector<HTMLButtonElement>('#tab-chat')?.click();
     const pauseField = () =>
@@ -376,7 +390,19 @@ async function exerciseChatSettings(): Promise<void> {
     await waitFor(() => !nativePause.checkVisibility(), 'Expected the Twitch item to be hidden');
     const pause = chatPauseControl(opener, booButton.parentElement!);
     const openDialog = () => openSettingsDialog(opener, locale, pause);
+    let reads = 0;
+    await exerciseDialogRemoval(() =>
+      openSettingsDialog(opener, locale, {
+        ...pause,
+        read() {
+          reads++;
+          return pause.read();
+        },
+      }),
+    );
+    const beforeReopen = reads;
     await exerciseChatPause(openDialog, changes, props);
+    expect(reads === beforeReopen, 'Only the open panel continues polling Twitch');
     if (!nativePause.checkVisibility()) {
       throw new Error('Restore the original menu item if the Twitch mode is no longer supported');
     }

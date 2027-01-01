@@ -1,5 +1,29 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
+
+const runBrowser = promisify(execFile);
+
+function launchError(error) {
+  if (error.code === 'ENOENT') {
+    return new Error('Set CHROME_BIN to the path of Chrome or another Chromium browser.', {
+      cause: error,
+    });
+  }
+  return error;
+}
+
+export async function dumpChromePage({ executable, args, url }) {
+  try {
+    const { stdout } = await runBrowser(
+      executable,
+      [...args, '--virtual-time-budget=2000', '--dump-dom', url],
+      { timeout: 15_000, windowsHide: true },
+    );
+    return stdout;
+  } catch (error) {
+    throw launchError(error);
+  }
+}
 
 async function* devToolsMessages(stream) {
   stream.setEncoding('utf8');
@@ -30,7 +54,7 @@ export async function withChromeInput({ executable, args, url }, exercise) {
   let lastId = 0;
 
   browser.on('error', (error) => {
-    processError = error;
+    processError = launchError(error);
   });
   // The write callback already returns pipe errors to the caller.
   input.on('error', () => {});

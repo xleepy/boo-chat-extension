@@ -1,11 +1,11 @@
 import { ROW } from '@/shared/lib/twitch';
 import chatStyles from '../extension/chat.css';
-import { expect, runFixture } from './browser-fixture';
+import { expect, rejectionOf, runFixture } from './browser-fixture';
 
 type StorageListener = (changes: Record<string, chrome.storage.StorageChange>) => void;
 const storageListeners = new Set<StorageListener>();
 
-function changeSetting(key: string, value: boolean | string | number): void {
+function changeSetting(key: string, value: boolean | string | number | string[]): void {
   for (const listener of storageListeners) {
     listener({ [key]: { newValue: value } });
   }
@@ -44,6 +44,25 @@ function appendRow(root: HTMLElement, message: string) {
 async function startChat(): Promise<void> {
   const { startTwitchChat } = await import('@/pages/twitch-chat');
   await startTwitchChat();
+}
+
+async function exerciseFailedStart(): Promise<void> {
+  const { get } = chrome.storage.local;
+  const error = new Error('Settings unavailable');
+  chrome.storage.local.get = async () => {
+    throw error;
+  };
+  try {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const failure = await rejectionOf(startChat());
+      expect(failure?.reason === error, 'Preserve the initial storage failure');
+    }
+    expect(!storageListeners.size, 'Release all subscriptions after failed starts');
+  } finally {
+    chrome.storage.local.get = get;
+  }
+  await startChat();
+  expect(storageListeners.size === 3, 'Subscribe once each to settings, preview sites and history');
 }
 
 async function exerciseReplyHighlights(root: HTMLElement): Promise<void> {
@@ -105,6 +124,14 @@ async function exercisePreviewFocus(root: HTMLElement): Promise<void> {
   button.focus();
   expect(document.activeElement === button, 'Focus the preview button before updating srcset');
 
+  const fragment = text.parentElement;
+  const link = row.querySelector('.tcl-chat-link');
+  expect(fragment && link, 'Find both copies of the text link');
+  fragment.className = 'text-fragment refreshed';
+  await waitFor(() => !fragment.checkVisibility(), 'Keep the replaced source hidden');
+  expect(fragment.classList.contains('refreshed'), 'Preserve the new Twitch classes');
+  expect(link.isConnected && document.activeElement === button, 'Keep the link and preview focus');
+
   image.srcset = regularEmote + ' 1x';
   // Let both the chat MutationObserver and the row's scheduled render run.
   await nextFrame();
@@ -148,6 +175,74 @@ async function exercisePreviewFocus(root: HTMLElement): Promise<void> {
   }, 'Reset the preview when a different author posts the same link');
 }
 
+async function exerciseRepeatedLinks(root: HTMLElement): Promise<void> {
+  const url = 'https://example.test/x.png';
+  const message = url + '\u034f. ' + url + '!\u034f';
+  const { row, body, text } = appendRow(root, message);
+  const native = body.appendChild(document.createElement('a'));
+  native.className = 'link-fragment';
+  native.href = 'https://example.test/native.png';
+  native.textContent = url + '\u034f';
+  root.prepend(row);
+  row.scrollIntoView();
+  await waitFor(
+    () => row.querySelectorAll('.tcl-preview button[data-tcl-action="once"]').length === 3,
+    'Offer both repeated links and the native image',
+  );
+  const links = Array.from(row.querySelectorAll<HTMLAnchorElement>('a.tcl-chat-link'));
+  expect(
+    links.length === 2 && links.every((link) => link.href === url),
+    'Strip repeat markers and punctuation only from the address',
+  );
+  expect(native.href === 'https://example.test/native.png', 'Keep the original Twitch destination');
+
+  const originalFetch = window.fetch;
+  let downloads = 0;
+  window.fetch = () => {
+    downloads++;
+    return originalFetch(gif);
+  };
+  try {
+    changeSetting('previewSites', ['https://example.test']);
+    const pictures = await waitFor(() => {
+      const images = row.querySelectorAll<HTMLImageElement>('.tcl-preview-picture img');
+      if (images.length === 3 && images.values().every((image) => image.naturalWidth)) {
+        return images;
+      }
+    }, 'Load the repeated and native image previews');
+    const before = downloads;
+    const fragment = text.parentElement;
+    expect(fragment, 'Find the source of the loaded previews');
+    fragment.className = 'text-fragment updated';
+    await waitFor(() => !fragment.checkVisibility(), 'Repair the source of the loaded previews');
+    await nextFrame();
+    expect(
+      pictures.values().every((image) => image.isConnected) && downloads === before,
+      'Preserve the loaded previews without new downloads',
+    );
+  } finally {
+    window.fetch = originalFetch;
+    changeSetting('previewSites', []);
+  }
+  changeSetting('mediaMode', 'hide');
+  await waitFor(() => !native.checkVisibility(), 'Hide the native image link');
+  const hidden = row.querySelectorAll<HTMLAnchorElement>('a.tcl-chat-link');
+  expect(
+    hidden.length === 2 && hidden.values().every((link) => !link.checkVisibility()),
+    'Apply the media setting to repeated image links',
+  );
+  expect(hidden[0].parentElement?.textContent === message, 'Keep the original display text');
+  native.className = 'link-fragment refreshed';
+  await waitFor(
+    () => !native.checkVisibility(),
+    'Restore the hidden native link after a class rewrite',
+  );
+  expect(
+    hidden[0].isConnected && native.classList.contains('refreshed'),
+    'Repair only the missing class',
+  );
+}
+
 async function exerciseControlFocus(root: HTMLElement): Promise<void> {
   const { row, body, text } = appendRow(root, 'https://example.com/first');
   const quote = document.createElement('p');
@@ -160,6 +255,10 @@ async function exerciseControlFocus(root: HTMLElement): Promise<void> {
   expect(quote.hasAttribute('data-tcl-reply-hint'), 'Attach the reply tooltip');
   link.focus();
   expect(document.activeElement === link, 'Focus the generated link');
+  text.parentElement!.dataset.testSelector = 'other';
+  await nextFrame();
+  await nextFrame();
+  expect(document.activeElement === link, 'Ignore control attributes inside a message');
 
   changeSetting('copyMessages', true);
   await waitFor(() => row.querySelector('.tcl-copy'), 'Enable copying the visible message');
@@ -245,6 +344,29 @@ async function exerciseBonusDiscovery(root: HTMLElement): Promise<void> {
   expect(claimed, 'Observe the replacement toolbar after a move');
   toolbar.remove();
   row.remove();
+  await nextFrame();
+
+  const panel = root.appendChild(document.createElement('div'));
+  const claimCount = () => claims;
+  panel.append(bonusButton(countClaim));
+  await nextFrame();
+  panel.dataset.testSelector = 'community-points-summary';
+  await nextFrame();
+  expect(claimCount() === 2, 'Discover an existing panel when it acquires its role');
+  for (const attribute of ['class', 'data-test-selector']) {
+    const control = panel.appendChild(document.createElement('button'));
+    control.onclick = countClaim;
+    const icon = control.appendChild(document.createElement('span'));
+    await nextFrame();
+    const previous = claimCount();
+    icon.setAttribute(attribute, 'claimable-bonus__icon');
+    await nextFrame();
+    expect(claimCount() === previous + 1, 'Recognize a bonus icon by its new ' + attribute);
+    control.className = 'processing';
+    await nextFrame();
+    expect(claimCount() === previous + 1, 'Do not claim a pending bonus twice');
+  }
+  panel.remove();
 }
 
 async function exerciseControlSearches(root: HTMLElement): Promise<void> {
@@ -947,10 +1069,13 @@ async function exerciseChatUpdates(root: HTMLElement): Promise<void> {
   await exerciseControlFocus(root);
   await exerciseBonusDiscovery(root);
   await exercisePinnedUpdates(root);
+  await exerciseRepeatedLinks(root);
 }
 
 function runScenario(root: HTMLElement): Promise<void> {
   switch (location.pathname) {
+    case '/failed-start':
+      return exerciseFailedStart();
     case '/reply-highlights':
       return exerciseReplyHighlights(root);
     case '/editor-switch':
@@ -1001,6 +1126,9 @@ async function exercise(): Promise<void> {
           onChanged: {
             addListener(listener: StorageListener) {
               storageListeners.add(listener);
+            },
+            removeListener(listener: StorageListener) {
+              storageListeners.delete(listener);
             },
           },
         },

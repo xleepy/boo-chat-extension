@@ -401,14 +401,18 @@ class LinkPreview {
     error: unknown,
     selectedOrReturning: boolean,
   ): InactivePreview {
-    const directBlocked = request === 'image' && error instanceof TypeError;
-    if (directBlocked && this.isBackgroundUrlEligible) {
+    const reason = failureReason(error);
+    if (request === 'image' && reason === 'requestFailed' && this.isBackgroundUrlEligible) {
       return { kind: 'offer', offer: failureOffer('blocked') };
     }
     // Automatic checks of unknown links can encounter ordinary web pages.
-    const expectedImage = this.source.purpose === 'image' || this.once || selectedOrReturning;
+    const expectedImage =
+      this.source.purpose === 'image' ||
+      reason === 'interrupted' ||
+      this.once ||
+      selectedOrReturning;
     if (expectedImage) {
-      return { kind: 'offer', offer: failureOffer(failureReason(error)) };
+      return { kind: 'offer', offer: failureOffer(reason) };
     }
     return { kind: 'hidden' };
   }

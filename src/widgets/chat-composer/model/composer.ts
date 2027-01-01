@@ -11,7 +11,7 @@ import {
 import { EmoteMenu } from '@/features/emote-picker';
 import type { EmoteCatalogSource, EmoteSelection } from '@/entities/emote';
 import { EmoteSuggestions } from '@/features/emote-autocomplete';
-import { emoteSource, matchesEmoteImage, recordRecentEmote } from '@/entities/emote';
+import { emoteImageSelection, emoteSource, recordRecentEmote } from '@/entities/emote';
 import type { Settings } from '@/entities/settings';
 import type { LocaleStore } from '@/shared/i18n';
 import { ChatEditor } from './chat-editor';
@@ -59,14 +59,18 @@ export class EmoteComposer {
   constructor(private readonly options: ComposerOptions) {
     this.menu = new EmoteMenu({
       ...options,
-      insert: (emote, opener) => {
-        const editor = this.editorForInsertion(opener);
-        if (!editor) {
-          return;
-        }
-        editor.restoreSelection();
-        // The picker forwards selections only after a trusted click.
-        this.insert(emote, { editor, recordHistory: true });
+      prepareInsertion: (opener) => {
+        // The open menu can outlive the editor session when another input mounts.
+        const selection = this.editorForInsertion(opener)?.takeSelection();
+        return (emote) => {
+          const editor = this.editorForInsertion(opener);
+          if (!editor) {
+            return;
+          }
+          editor.restoreSelection(selection);
+          // The picker forwards selections only after a trusted click.
+          this.insert(emote, { editor, recordHistory: true });
+        };
       },
     });
   }
@@ -104,8 +108,6 @@ export class EmoteComposer {
       return;
     }
 
-    const draft = this.connectDraft(session.editor.element, session);
-    this.session = { ...session, draft };
     this.refresh();
   }
 
@@ -122,7 +124,11 @@ export class EmoteComposer {
 
     const events = new AbortController();
     const editor = new ChatEditor(element, events.signal);
-    const draft = this.connectDraft(element, previous);
+    // Reusing the same input must keep Slate's undo history and composition intact.
+    const draft = previous?.editor.element === element ? previous.draft : undefined;
+    if (!draft) {
+      previous?.draft?.events.abort();
+    }
     const suggestions = this.connectSuggestions(root, editor);
     this.session = { editor, events, suggestions, draft };
     this.refresh();
@@ -142,20 +148,13 @@ export class EmoteComposer {
     });
   }
 
-  private connectDraft(element: HTMLElement, previous?: EditorSession): EditorSession['draft'] {
-    // Rebuilding suggestions must not undo the text under the caret. The page bridge
-    // checks whether Twitch kept the same Slate editor behind the input.
-    if (previous?.draft && previous.editor.element === element) {
-      previous.draft.reattach();
-      return previous.draft;
-    }
-    previous?.draft?.events.abort();
+  private connectDraft(element: HTMLElement): EditorSession['draft'] {
     const events = new AbortController();
     const { emotes, settings } = this.options;
     const reattach = connectTwitchDraftEmotes(element, events.signal, (code) => {
       const emote = emotes.current.catalog.byCode.get(code);
       if (emote) {
-        return emoteSource(emote, settings().animatedEmotes);
+        return { provider: emote.provider, url: emoteSource(emote, settings().animatedEmotes) };
       }
     });
     if (reattach) {
@@ -168,7 +167,11 @@ export class EmoteComposer {
     root.addEventListener(
       'focusin',
       ({ target }) => {
-        if (!(target instanceof HTMLElement) || target === this.session?.editor.element) {
+        if (!(target instanceof HTMLElement)) {
+          return;
+        }
+        if (target === this.session?.editor.element) {
+          this.refreshDraft();
           return;
         }
         if (target === document.activeElement && target.matches(EDITOR)) {
@@ -226,25 +229,37 @@ export class EmoteComposer {
   refresh(target: RefreshTarget = 'all'): void {
     this.pendingRefresh = undefined;
     if (target !== 'suggestions') {
-      this.refreshCatalog();
+      this.refreshDraft();
+      this.menu.refresh();
     }
     if (target !== 'catalog') {
       this.session?.suggestions.refresh();
     }
   }
 
-  private refreshCatalog(): void {
-    if (this.session) {
-      const { catalog, status } = this.options.emotes.current;
-      const loadingProviders = catalog.groups
-        .filter(({ provider, scope }) => status[provider][scope] === 'loading')
-        .map(({ provider }) => provider);
-      refreshTwitchDraftEmotes(this.session.editor.element, {
-        enabled: this.options.settings().emoteDraftPreview,
-        loadingProviders,
-      });
+  private refreshDraft(): void {
+    const session = this.session;
+    if (!session) {
+      return;
     }
-    this.menu.refresh();
+    // Twitch can replace the Slate instance without moving the editor or its controls.
+    const { element } = session.editor;
+    if (session.draft) {
+      session.draft.reattach();
+    } else {
+      const draft = this.connectDraft(element);
+      if (draft) {
+        this.session = { ...session, draft };
+      }
+    }
+    const { catalog, status } = this.options.emotes.current;
+    const loadingProviders = catalog.groups
+      .filter(({ provider, scope }) => status[provider][scope] === 'loading')
+      .map(({ provider }) => provider);
+    refreshTwitchDraftEmotes(element, {
+      enabled: this.options.settings().emoteDraftPreview,
+      loadingProviders,
+    });
   }
 
   private editorForInsertion(opener?: Element): ChatEditor | undefined {
@@ -295,27 +310,23 @@ export class EmoteComposer {
     if (!this.options.settings().insertOnRightClick) {
       return;
     }
-    if (!(event.target instanceof Element) || !event.target.closest(ROW)) {
+    const image = event.target;
+    if (!(image instanceof HTMLImageElement) || !image.closest(ROW)) {
       return;
     }
-    const external = event.target.closest<HTMLImageElement>('img.tcl-emote-image[data-tcl-code]');
-    const code =
-      external?.dataset.tclCode ?? event.target.closest<HTMLImageElement>(NATIVE_EMOTE)?.alt;
-    if (!code) {
+    const selection = emoteImageSelection(image);
+    if (!selection && !image.matches(NATIVE_EMOTE)) {
+      return;
+    }
+    const emote = selection ?? { code: image.alt };
+    if (!emote.code) {
       return;
     }
     const editor = this.editorForInsertion();
     if (!editor) {
       return;
     }
-    let selection: EmoteSelection = { code };
-    if (external) {
-      const emote = this.options.emotes.current.catalog.byCode.get(code);
-      if (emote && matchesEmoteImage(emote, external.src)) {
-        selection = emote;
-      }
-    }
-    if (this.insert(selection, { editor, recordHistory: event.isTrusted })) {
+    if (this.insert(emote, { editor, recordHistory: event.isTrusted })) {
       event.preventDefault();
     }
   }

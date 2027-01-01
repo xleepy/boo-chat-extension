@@ -350,6 +350,9 @@
   "settingsForgetFailed": {
     "message": "Не вдалося підтвердити видалення сайту"
   },
+  "settingsLinkModeChanged": {
+    "message": "Режим перевірки посилань змінився"
+  },
   "settingsUnavailable": {
     "message": "Налаштування недоступні"
   },

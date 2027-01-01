@@ -1,4 +1,4 @@
-import { chatRoute } from './twitch-dom';
+import { chatInputScope, chatRoute } from './twitch-dom';
 import { requestTwitchEmoteSets, TWITCH_PICKER } from './twitch-emote-data';
 import type { TwitchEmoteSets } from './twitch-emote-data';
 
@@ -29,14 +29,29 @@ function isOpenPicker(picker: Element): boolean {
   return picker.getClientRects().length > 0 && !picker.closest('[hidden], [aria-hidden="true"]');
 }
 
-function pickerToggle(root: HTMLElement, opener: HTMLButtonElement): HTMLButtonElement | undefined {
-  if (root.contains(opener)) {
+function pickerToggle(
+  root: HTMLElement,
+  opener: HTMLButtonElement,
+  owner?: HTMLElement,
+): HTMLButtonElement | undefined {
+  if (root.contains(opener) && chatInputScope(opener, root) === owner) {
     return opener;
   }
-  return root
-    .querySelectorAll<HTMLButtonElement>(EMOTE_PICKER_BUTTON)
-    .values()
-    .find((button) => !button.disabled && button.checkVisibility({ visibilityProperty: true }));
+  // Only a unique replacement in the same toolbar can close the picker we opened.
+  let replacement: HTMLButtonElement | undefined;
+  for (const button of (owner ?? root).querySelectorAll<HTMLButtonElement>(EMOTE_PICKER_BUTTON)) {
+    if (chatInputScope(button, root) !== owner || button.disabled) {
+      continue;
+    }
+    if (!button.checkVisibility({ visibilityProperty: true })) {
+      continue;
+    }
+    if (replacement) {
+      return;
+    }
+    replacement = button;
+  }
+  return replacement;
 }
 
 export async function loadTwitchEmoteSets(
@@ -72,12 +87,21 @@ async function readFromChat(
   opener: HTMLButtonElement,
   signal: AbortSignal,
 ): Promise<TwitchEmoteSets> {
-  if (!opener.isConnected || visibleTwitchPicker(root)) {
+  if (!opener.isConnected || !root.contains(opener) || visibleTwitchPicker(root)) {
     throw new Error('Twitch picker unavailable');
   }
+  const owner = chatInputScope(opener, root);
+  const belongsToInput = (candidate: Element) => {
+    if (!root.contains(candidate)) {
+      return false;
+    }
+    // Some Twitch dialogs are mounted directly in the chat, outside the input.
+    const scope = chatInputScope(candidate, root);
+    return !scope || scope === owner;
+  };
 
   // Twitch can keep the catalog mounted after dismissing its dialog.
-  const mounted = root.querySelector(TWITCH_PICKER);
+  const mounted = root.querySelectorAll(TWITCH_PICKER).values().find(belongsToInput);
   if (mounted) {
     const cached = requestTwitchEmoteSets(mounted);
     if (cached) {
@@ -95,7 +119,10 @@ async function readFromChat(
     const deadline = performance.now() + LOAD_TIMEOUT_MS;
     let mountDeadline: number | undefined;
     while (sameChat() && performance.now() < deadline) {
-      picker ??= root.querySelectorAll(TWITCH_PICKER).values().find(isOpenPicker);
+      picker ??= root
+        .querySelectorAll(TWITCH_PICKER)
+        .values()
+        .find((candidate) => belongsToInput(candidate) && isOpenPicker(candidate));
       if (signal.aborted || !root.contains(opener)) {
         // Twitch can replace the opener before mounting the dialog we need to close.
         mountDeadline ??= performance.now() + PICKER_TRANSITION_MS;
@@ -103,7 +130,7 @@ async function readFromChat(
           break;
         }
       } else if (picker) {
-        if (!root.contains(picker)) {
+        if (!belongsToInput(picker)) {
           break;
         }
         const sets = requestTwitchEmoteSets(picker);
@@ -116,23 +143,25 @@ async function readFromChat(
     signal.throwIfAborted();
     throw new Error('Twitch emote catalog unavailable');
   } finally {
-    // Twitch can reuse both the container and the open picker for another channel.
-    await finishPickerRead(root, opener, sameChat() ? picker : undefined);
+    // Twitch can reuse the open picker in another input or channel between polls.
+    const canClose = picker && sameChat() && belongsToInput(picker);
+    await finishPickerRead(root, opener, owner, canClose ? picker : undefined);
   }
 }
 
 async function finishPickerRead(
   root: HTMLElement,
   opener: HTMLButtonElement,
+  owner: HTMLElement | undefined,
   picker?: Element,
 ): Promise<void> {
   try {
-    if (!picker || !root.contains(picker) || !isOpenPicker(picker)) {
+    if (!picker || !isOpenPicker(picker)) {
       return;
     }
 
     const close =
-      picker.querySelector<HTMLButtonElement>(CLOSE_PICKER) ?? pickerToggle(root, opener);
+      picker.querySelector<HTMLButtonElement>(CLOSE_PICKER) ?? pickerToggle(root, opener, owner);
     if (!close) {
       return;
     }

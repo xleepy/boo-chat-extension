@@ -215,21 +215,25 @@ async function exercisePickerCancellation(): Promise<void> {
     expect(failure?.reason === menu.signal.reason, 'Reject the cancelled read with its reason');
   }
 
+  function publishCatalog(): void {
+    Object.assign(picker, {
+      __reactFiber$fixture: {
+        memoizedProps: {
+          channelLogin: chatRoute(location.pathname).login,
+          frequentlyUsedEmotes: [],
+          globalEmotes: [{ id: '1', token: 'Ready' }],
+          sortedChannelEmotes: [],
+        },
+      },
+    });
+  }
+
   let opens = 0;
   opener.onclick = () => {
     opens++;
     root.append(picker);
     if (opens === 2) {
-      Object.assign(picker, {
-        __reactFiber$fixture: {
-          memoizedProps: {
-            channelLogin: chatRoute(location.pathname).login,
-            frequentlyUsedEmotes: [],
-            globalEmotes: [{ id: '1', token: 'Ready' }],
-            sortedChannelEmotes: [],
-          },
-        },
-      });
+      publishCatalog();
     }
   };
 
@@ -292,6 +296,40 @@ async function exercisePickerCancellation(): Promise<void> {
       }
     }
 
+    const other = root.appendChild(document.createElement('div'));
+    other.className = 'chat-input';
+    const foreign = other.appendChild(document.createElement('button'));
+    foreign.dataset.aTarget = 'emote-picker-button';
+    let foreignClicks = 0;
+    foreign.onclick = () => {
+      foreignClicks++;
+    };
+    const owner = root.appendChild(document.createElement('div'));
+    owner.className = 'chat-input';
+    owner.append(opener);
+    opener.onclick = () => owner.append(picker);
+    for (const cancel of [true, false]) {
+      const menu = new AbortController();
+      const before: number = lateReads;
+      const read = loadTwitchEmoteSets(root, opener, menu.signal);
+      expect(lateReads === before + 1, 'Poll the original input before Twitch moves the picker');
+      other.append(picker);
+      publishCatalog();
+      if (cancel) {
+        menu.abort();
+      }
+      const failure = await rejectionOf(read);
+      expect(failure, 'Reject a catalog that now belongs to another input');
+      if (cancel) {
+        expect(failure.reason === menu.signal.reason, 'Keep the original cancellation reason');
+      }
+      expect(lateReads === before + 1, 'Stop polling a picker moved to another input');
+      expect(picker.parentElement === other, 'Leave the other input’s close button alone');
+      expect(!root.classList.contains('tcl-reading-twitch-emotes'), 'Reveal the moved picker');
+      picker.remove();
+      Object.assign(picker, { __reactFiber$fixture: {} });
+    }
+
     // Some Twitch dialogs only have a toggle in the input toolbar.
     close.remove();
     const toggle = document.createElement('button');
@@ -306,7 +344,19 @@ async function exercisePickerCancellation(): Promise<void> {
     opener.replaceWith(toggle);
     root.append(picker);
     await lateDialog;
+    expect(foreignClicks === 0, 'Leave the earlier picker button of another input alone');
     expect(toggles === 1 && picker.hidden, 'Dismiss a late dialog with the replacement toggle');
+
+    picker.remove();
+    picker.hidden = false;
+    toggle.replaceWith(opener);
+    const ambiguous = cancelRead();
+    opener.replaceWith(toggle);
+    owner.append(foreign);
+    root.append(picker);
+    await ambiguous;
+    expect(toggles === 1 && foreignClicks === 0, 'Do not guess between two replacement buttons');
+    foreign.remove();
 
     picker.remove();
     picker.hidden = false;

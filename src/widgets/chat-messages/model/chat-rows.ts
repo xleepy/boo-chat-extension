@@ -174,8 +174,8 @@ export class ChatRows {
     return this.rowStates.has(target) || this.queue.has(target);
   }
 
-  private enqueueGifChange(target: Node): void {
-    if (!(target instanceof HTMLImageElement) || target.closest(OWNED)) {
+  private updateSourceClass(target: Node): void {
+    if (!(target instanceof HTMLElement)) {
       return;
     }
     const row = target.closest<HTMLElement>(ROW);
@@ -186,11 +186,13 @@ export class ChatRows {
     if (!state?.visibleMessage || this.queue.get(row) === 'message') {
       return;
     }
+    state.changes.restoreHiddenClass(target);
+    if (!(target instanceof HTMLImageElement) || target.closest(OWNED)) {
+      return;
+    }
     // Toggling our own visibility class leaves the image in the same set.
     const hasToggle = state.gifs?.has(target) ?? false;
-    const membershipChanged = hasToggle !== target.matches(NATIVE_GIF);
-    const lostVisibility = hasToggle && state.changes.lostHiddenClass(target);
-    if (!membershipChanged && !lostVisibility) {
+    if (hasToggle === target.matches(NATIVE_GIF)) {
       return;
     }
     if (this.context().settings.hideNativeGifs && row.querySelector(BODY)?.contains(target)) {
@@ -201,7 +203,7 @@ export class ChatRows {
   handleMutations(records: readonly MutationRecord[]): void {
     for (const record of records) {
       if (record.attributeName === 'class' && !this.changedRowRole(record.target)) {
-        this.enqueueGifChange(record.target);
+        this.updateSourceClass(record.target);
         continue;
       }
       const element = chatMutationTarget(record);
@@ -421,6 +423,7 @@ export class ChatRows {
         state.visibleMessage = next.message;
         if (next.changed) {
           state.previews.clear();
+          this.copyActions?.reset(row);
         }
         this.renderMessage(source, display, state, context);
       } else {

@@ -4,7 +4,7 @@ import type { LocaleStore } from '@/shared/i18n';
 import type { ChatPauseControl } from '../model/chat-pause';
 import { mountSettingsPanel } from '../model/settings-panel';
 
-let activeDialog: HTMLDialogElement | undefined;
+let activeDialog: { dialog: HTMLDialogElement; cleanup: () => void } | undefined;
 let sheet: CSSStyleSheet | undefined;
 
 function settingsStyles(): CSSStyleSheet {
@@ -20,12 +20,19 @@ export function openSettingsDialog(
   locale: LocaleStore,
   pause: ChatPauseControl,
 ): void {
-  if (activeDialog?.open && activeDialog.isConnected) {
+  if (activeDialog?.dialog.open && activeDialog.dialog.isConnected) {
     return;
   }
+  activeDialog?.cleanup();
 
   const lifetime = new AbortController();
   const host = document.createElement('div');
+  // Twitch can detach the shadow host without dispatching the dialog's close event.
+  const observer = new MutationObserver(() => {
+    if (!host.isConnected) {
+      cleanup();
+    }
+  });
   host.className = 'tcl-settings-host tcl-owned';
   if (document.documentElement.classList.contains('tw-root--theme-dark')) {
     host.dataset.theme = 'dark';
@@ -77,9 +84,13 @@ export function openSettingsDialog(
   }
 
   function cleanup(): void {
+    if (lifetime.signal.aborted) {
+      return;
+    }
+    observer.disconnect();
     lifetime.abort();
     host.remove();
-    if (activeDialog === dialog) {
+    if (activeDialog?.dialog === dialog) {
       activeDialog = undefined;
     }
   }
@@ -99,9 +110,10 @@ export function openSettingsDialog(
       pause,
     });
     document.body.append(host);
+    observer.observe(document.body, { childList: true });
     dialog.showModal();
     dialog.querySelector<HTMLElement>('.settings-close')?.focus();
-    activeDialog = dialog;
+    activeDialog = { dialog, cleanup };
   } catch (error) {
     pause.restoreMenu();
     cleanup();

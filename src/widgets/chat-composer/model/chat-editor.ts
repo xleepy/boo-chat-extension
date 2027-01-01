@@ -13,6 +13,11 @@ interface DraftSelection {
 type Caret =
   DraftSelection | { range: Range; slate: DraftSelection } | { range: Range; draft: string };
 
+interface SavedSelection {
+  readonly element: HTMLElement;
+  readonly caret: Caret;
+}
+
 export class ChatEditor {
   private savedSelection?: Caret;
 
@@ -34,11 +39,18 @@ export class ChatEditor {
     this.savedSelection = readCaret(this.element);
   }
 
-  restoreSelection(): void {
-    const caret = this.savedSelection;
+  takeSelection(): SavedSelection | undefined {
+    const { element } = this;
+    const caret = this.savedSelection ?? readCaret(element);
     this.savedSelection = undefined;
-    if (caret && this.element.isConnected) {
-      restoreCaret(this.element, caret);
+    if (caret) {
+      return { element, caret };
+    }
+  }
+
+  restoreSelection(selection?: SavedSelection): void {
+    if (selection?.element === this.element && this.element.isConnected) {
+      restoreCaret(this.element, selection.caret);
     }
   }
 

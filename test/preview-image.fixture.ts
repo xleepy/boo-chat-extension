@@ -767,6 +767,60 @@ async function checkSiteUpdates(): Promise<void> {
   onChanged.emit({ previewSites: { newValue: [origin] } });
   await cancelled;
   expect(updates.length === count, 'Stop both refreshes and storage events on unsubscribe');
+  await checkOverlappingSiteReads();
+}
+
+async function checkOverlappingSiteReads(): Promise<void> {
+  const site = 'https://updates.example.test';
+  const saved = { previewSites: [site], linkCheckSites: [site] };
+  for (const { initialFirst, succeeds } of [
+    { initialFirst: true, succeeds: false },
+    { initialFirst: false, succeeds: false },
+    { initialFirst: true, succeeds: true },
+    { initialFirst: false, succeeds: true },
+  ]) {
+    const onChanged = fixtureEvent<[Record<string, chrome.storage.StorageChange>]>();
+    const initial = Promise.withResolvers<Record<string, unknown>>();
+    const shared = Promise.withResolvers<Record<string, unknown>>();
+    const chatRead = Promise.resolve(saved);
+    const reads = [chatRead, initial.promise, shared.promise];
+    const local = { onChanged, get: () => reads.shift() };
+    Object.assign(globalThis, { chrome: { storage: { local } } });
+    const chat: Partial<PreviewSites> = {};
+    const dialog: Partial<PreviewSites> = {};
+    const stopChat = watchPreviewSites((patch) => Object.assign(chat, patch));
+    await chatRead;
+    const stopDialog = watchPreviewSites((patch) => Object.assign(dialog, patch));
+    try {
+      onChanged.emit({ previewHeaderSites: { newValue: [site] } });
+      const refresh = refreshPreviewSites();
+      if (initialFirst) {
+        initial.resolve(saved);
+        await initial.promise;
+      }
+      onChanged.emit({ linkCheckSites: { oldValue: [site] } });
+      if (succeeds) {
+        shared.resolve({ previewHeaderSites: [site], linkCheckSites: [site] });
+      } else {
+        shared.reject(new Error('Shared site read failed'));
+      }
+      const refreshed = await refresh;
+      expect(refreshed === succeeds, 'Report the result of the shared read');
+      if (!initialFirst) {
+        initial.resolve(saved);
+        await initial.promise;
+      }
+      const order = initialFirst ? 'initial-first' : 'refresh-first';
+      for (const sites of [chat, dialog]) {
+        expect(sites.headers?.has(site), 'Keep the earlier storage event: ' + order);
+        expect(sites.image?.has(site) === !succeeds, 'Use the newest successful read: ' + order);
+        expect(sites.link?.size === 0, 'Never restore revoked access: ' + order);
+      }
+    } finally {
+      stopDialog();
+      stopChat();
+    }
+  }
 }
 
 async function checkSiteRenderScope(): Promise<void> {
@@ -1375,6 +1429,38 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
       () => imagePreview(imageLink)?.naturalWidth === 4,
       'Automatically download the image',
     );
+    const status = () => settingsPanel.querySelector('#status')?.textContent;
+    const { sendMessage } = chrome.runtime;
+    try {
+      Object.assign(chrome.runtime, { sendMessage: async () => ({ ok: false }) });
+      mode.blur();
+      mode.focus({ preventScroll: true });
+      requestInput('failed-ask');
+      await waitFor(() => status()?.includes('Could not save'), 'Reject the first switch to Ask');
+    } finally {
+      chrome.runtime.sendMessage = sendMessage;
+    }
+    const beforeRepeat = requests.length;
+    headerInput.value = new URL(origin).hostname;
+    headerInput.focus({ preventScroll: true });
+    requestInput('repeat-headers');
+    await waitFor(
+      () => headerInput.value === '' && status() === 'Saved',
+      'Confirm adding the site',
+    );
+    expect(
+      row.querySelector('select')?.value === 'ask' &&
+        sites.headers.has(origin) &&
+        !sites.link.has(origin),
+      'Adding an automatic site must replace its link mode with Ask',
+    );
+    imageLink.scrollIntoView({ block: 'center' });
+    await waitFor(() => previewButton(imageLink, 'once'), 'Ask for consent again');
+    const checks = requests.slice(beforeRepeat).filter(({ url }) => url === imageUrl);
+    expect(
+      checks.length && checks.every(({ options }) => options?.method === 'HEAD'),
+      'Only check headers after adding the site again',
+    );
     await checkForgetSite(settingsPanel, () => sites);
   } finally {
     settingsLifetime.abort();
@@ -1494,6 +1580,48 @@ async function checkBlockedLink(): Promise<void> {
       methods.join() === 'GET,GET,HEAD',
       'Retry only when enabled and check headers in Ask mode',
     );
+  });
+}
+
+async function checkInterruptedResponse(
+  purpose: 'image' | 'link',
+  type: string | undefined,
+  backgroundSite?: string,
+): Promise<void> {
+  const site = backgroundSite ?? 'https://interrupted.example.test';
+  const { row } = chatLink(site + (purpose === 'image' ? '/photo.jpg' : '/photo'));
+  const fetch = async () => {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        if (type !== 'image/jpeg') {
+          controller.enqueue(Uint8Array.of(0xff, 0xd8, 0xff));
+        }
+      },
+      pull() {
+        throw new TypeError('Stream interrupted');
+      },
+    });
+    const headers = type ? { 'Content-Type': type } : undefined;
+    return new Response(body, { headers });
+  };
+  await withChat({ fetch }, async ({ root, rows }) => {
+    root.append(row);
+    rows.updatePreviewSites({
+      [purpose]: new Set([site]),
+      background: new Set(backgroundSite ? [backgroundSite] : []),
+    });
+    rows.enqueue(row);
+    await waitFor(
+      () => row.querySelector('[data-tcl-action="retry"]'),
+      'Retry a broken body with ' + (type ?? 'no Content-Type') + ' from ' + site,
+    );
+    expect(
+      !row.querySelector('[data-tcl-action="access"]'),
+      'An interrupted body needs no host access',
+    );
+    if (backgroundSite) {
+      expect(backgroundPortReplies.at(-1) === 'interrupted', 'Only send the interruption code');
+    }
   });
 }
 
@@ -1998,6 +2126,7 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       panel.remove();
     }
   });
+  await checkInterruptedResponse('link', 'application/octet-stream', otherSite);
 
   async function checkWorkerPriority(trigger: 'restore' | 'join'): Promise<void> {
     const lifetime = new AbortController();
@@ -2485,10 +2614,14 @@ async function checkMissedHeaderSite(outcome: 'restored' | 'revoked' | 'failed' 
   const { local } = chrome.storage;
   const { get, set } = local;
   let snapshots = 0;
+  let stopChat: (() => void) | undefined;
   let captured = false;
   let writes = 0;
   Object.assign(local, {
     async get(keys: string | string[]) {
+      if (outcome === 'restored' && Array.isArray(keys) && keys.includes('language')) {
+        throw new Error('Settings unavailable during the independent site update');
+      }
       if (
         !Array.isArray(keys) ||
         !keys.includes('previewHeaderSites') ||
@@ -2499,6 +2632,9 @@ async function checkMissedHeaderSite(outcome: 'restored' | 'revoked' | 'failed' 
       snapshots++;
       if (snapshots === 1) {
         throw new Error('Lost initial preview site snapshot');
+      }
+      if (outcome === 'revoked' && snapshots > 2) {
+        throw new Error('The chat cannot read a separate snapshot');
       }
       const snapshot = await get(keys);
       captured = true;
@@ -2516,16 +2652,29 @@ async function checkMissedHeaderSite(outcome: 'restored' | 'revoked' | 'failed' 
   document.body.append(panel);
   try {
     mountSettingsPanel(panel, { locale: createLocaleStore('en'), signal: lifetime.signal });
+    if (outcome === 'revoked') {
+      stopChat = watchWithMissedSnapshot(() => {});
+    }
     panel.querySelector<HTMLButtonElement>('#tab-media')?.click();
     panel.querySelector<HTMLElement>('#media summary')?.click();
     const input = panel.querySelector<HTMLInputElement>('[name="previewHeaderSite"]');
     const add = panel.querySelector<HTMLButtonElement>('.tcl-allow-preview-site button');
     expect(input && add && !siteRow(panel, site), 'Start without the previously saved site');
+    const status = () => panel.querySelector('#status')?.textContent;
+    if (outcome === 'restored') {
+      await waitFor(() => status() === 'Settings unavailable', 'Explain disabled fields');
+      input.value = 'bad site';
+      input.focus();
+      requestInput('invalid-when-unavailable');
+      await waitFor(() => status()?.includes('Check the value'), 'Reject an invalid address');
+      expect(status()?.includes('Settings unavailable'), 'Keep the settings load error visible');
+    }
     input.value = host;
     input.focus();
     requestInput(`site-${outcome}`);
     await waitFor(() => captured, 'Refresh an existing site after missing its initial snapshot');
     expect(writes === 0, 'An already saved site needs no storage write');
+    expect(!status()?.includes('Saved'), 'Do not announce success before checking the site');
 
     if (outcome === 'closed') {
       lifetime.abort();
@@ -2544,17 +2693,29 @@ async function checkMissedHeaderSite(outcome: 'restored' | 'revoked' | 'failed' 
     await waitFor(() => add.ariaDisabled === 'false', 'Finish adding the site');
     if (outcome === 'restored') {
       expect(siteRow(panel, site), 'Show the saved permission so it can be revoked');
+      expect(status()?.includes('Saved'), 'Report the confirmed mode after refresh');
       expect(input.value === 'new.example.test', 'Preserve a newer address');
       input.value = host;
       requestInput('site-known');
       await waitFor(() => input.value === '', 'A matching list confirms the entry immediately');
+      await waitFor(
+        () => status() === 'Settings unavailable',
+        'The temporary success message must not erase the load error',
+        2500,
+      );
     } else {
       expect(!siteRow(panel, site), 'Never infer a grant after a revocation or a failed read');
       expect(input.value === host, 'Keep the address when the permission is still missing');
+      const expected =
+        outcome === 'failed'
+          ? 'Could not confirm the changes were saved'
+          : 'Link checking mode changed';
+      expect(status()?.includes(expected) && !status()?.includes('Saved'), 'Explain ' + outcome);
     }
     expect(snapshots === 2, 'Read again only for a missing site');
     expect(writes === (outcome === 'revoked' ? 1 : 0), 'Only the concurrent revocation writes');
   } finally {
+    stopChat?.();
     lifetime.abort();
     release.resolve();
     panel.remove();
@@ -3121,6 +3282,10 @@ async function exercisePreviews(): Promise<void> {
   await checkRetryWithCachedCopy();
   await checkFailureMessages();
   await checkBlockedLink();
+  await checkInterruptedResponse('image', 'image/jpeg');
+  await checkInterruptedResponse('link', 'image/jpeg');
+  await checkInterruptedResponse('link', 'application/octet-stream');
+  await checkInterruptedResponse('link', undefined);
   await checkExtensionlessLinks(jpeg);
   await checkDisabledImageRetry();
   await checkAccessRecovery();

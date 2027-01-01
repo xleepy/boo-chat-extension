@@ -350,6 +350,9 @@
   "settingsForgetFailed": {
     "message": "Не удалось подтвердить удаление"
   },
+  "settingsLinkModeChanged": {
+    "message": "Режим проверки ссылок изменился"
+  },
   "settingsUnavailable": {
     "message": "Настройки недоступны"
   },

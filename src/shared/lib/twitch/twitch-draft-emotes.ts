@@ -19,20 +19,20 @@ const IMAGE_REQUEST = {
   response: 'twitch-7tv-lite:draft-emote-image-data',
 };
 const EMOTE_CODE = /^[^\s\p{Cc}]{1,100}$/u;
-const IMAGE_SOURCES = [
-  { provider: 'sevenTV', pattern: /^https:\/\/cdn\.7tv\.app\/emote\/[a-z\d-]+\/[a-z\d_.-]+$/i },
-  {
-    provider: 'betterTTV',
-    pattern: /^https:\/\/cdn\.betterttv\.net\/emote\/[a-z\d-]+\/[a-z\d_.-]+$/i,
-  },
-  {
-    provider: 'ffz',
-    pattern: /^https:\/\/cdn\.frankerfacez\.com\/emote\/[1-9]\d*\/(?:animated\/)?[124]$/,
-  },
-];
+// The page can forge an image response, including its provider. Validate both in MAIN.
+const IMAGE_SOURCES = {
+  sevenTV: /^https:\/\/cdn\.7tv\.app\/emote\/[a-z\d-]+\/[a-z\d_.-]+$/i,
+  betterTTV: /^https:\/\/cdn\.betterttv\.net\/emote\/[a-z\d-]+\/[a-z\d_.-]+$/i,
+  ffz: /^https:\/\/cdn\.frankerfacez\.com\/emote\/[1-9]\d*\/(?:animated\/)?[124]$/,
+};
 const TWITCH_EMOTE_FRAGMENT = 6;
 
-type EmoteImageLookup = (code: string) => string | undefined;
+export interface DraftImage {
+  readonly provider: keyof typeof IMAGE_SOURCES;
+  readonly url: string;
+}
+
+type EmoteImageLookup = (code: string) => DraftImage | undefined;
 
 export function connectTwitchDraftEmotes(
   input: HTMLElement,
@@ -79,21 +79,24 @@ export function refreshTwitchDraftEmotes(input: HTMLElement, settings: DraftSett
 
 type SlateEntry = [unknown, SlatePath];
 
-function draftEmoteData(code: string, image: string) {
+function draftEmoteData(code: string, image: DraftImage) {
   return {
-    type: TWITCH_EMOTE_FRAGMENT,
-    // Twitch reads the image sources directly when the fragment has no Twitch emote ID.
-    content: { alt: code, images: { themed: false, sources: { '1x': image } } },
+    tclDraftProvider: image.provider,
+    emoteData: {
+      type: TWITCH_EMOTE_FRAGMENT,
+      // Twitch reads the image sources directly when the fragment has no Twitch emote ID.
+      content: { alt: code, images: { themed: false, sources: { '1x': image.url } } },
+    },
   };
 }
 
-function twitchDraftEmote(word: DraftWord, image: string) {
+function twitchDraftEmote(word: DraftWord, image: DraftImage) {
   const code = word.tclDraftText.text;
   return {
     type: 'emote',
     emoteName: code,
     ...word,
-    emoteData: draftEmoteData(code, image),
+    ...draftEmoteData(code, image),
     children: [{ type: 'text', text: '' }],
   } as const;
 }
@@ -112,7 +115,7 @@ interface SlateEditor extends SlateHistoryEditor {
     options: { at: SlateRange | SlatePath; select: false },
   ): void;
   removeNodes(options: { at: SlatePath }): void;
-  setNodes(props: Pick<TwitchDraftEmote, 'emoteData'>, options: { at: SlatePath }): void;
+  setNodes(props: ReturnType<typeof draftEmoteData>, options: { at: SlatePath }): void;
   nodes(options: { at: SlatePath; match: (node: unknown) => boolean }): Iterable<SlateEntry>;
   normalizeNode(entry: SlateEntry, options?: unknown): void;
 }
@@ -175,13 +178,17 @@ function lastInsertedText(editor: SlateEditor, from = 0): string | undefined {
   }
 }
 
-function imageProvider(url: string): string | undefined {
-  return IMAGE_SOURCES.find(({ pattern }) => pattern.test(url))?.provider;
+function isDraftProvider(value: unknown): value is DraftImage['provider'] {
+  return typeof value === 'string' && Object.hasOwn(IMAGE_SOURCES, value);
 }
 
-function readImage(value: unknown): string | undefined {
-  if (typeof value === 'string' && imageProvider(value)) {
-    return value;
+function readImage(value: unknown): DraftImage | undefined {
+  if (!isRecord(value)) {
+    return;
+  }
+  const { provider, url } = value;
+  if (isDraftProvider(provider) && typeof url === 'string' && IMAGE_SOURCES[provider].test(url)) {
+    return { provider, url };
   }
 }
 
@@ -192,25 +199,22 @@ function restoreDraftText(editor: SlateEditor, path: SlatePath, text: SlateText)
   editor.removeNodes({ at: next });
 }
 
-function currentImage(node: unknown): string | undefined {
+function currentImage(node: unknown): DraftImage | undefined {
   if (!isRecord(node) || !isRecord(node.emoteData)) {
     return;
   }
   const { content } = node.emoteData;
   if (isRecord(content) && isRecord(content.images) && isRecord(content.images.sources)) {
-    const image = content.images.sources['1x'];
-    if (typeof image === 'string') {
-      return image;
-    }
+    return readImage({ provider: node.tclDraftProvider, url: content.images.sources['1x'] });
   }
 }
 
 function resolveDraftImage(
   code: string,
-  previous: string | undefined,
+  previous: DraftImage | undefined,
   settings: DraftSettings,
   findImage: EmoteImageLookup,
-): string | undefined {
+): DraftImage | undefined {
   if (!settings.enabled) {
     return;
   }
@@ -219,8 +223,7 @@ function resolveDraftImage(
     return image;
   }
   // A set can be temporarily empty while switching channels.
-  const provider = imageProvider(previous);
-  if (provider && settings.loadingProviders.includes(provider)) {
+  if (settings.loadingProviders.includes(previous.provider)) {
     return previous;
   }
 }
@@ -254,7 +257,7 @@ function syncDraftPreviews(
   if (settings.enabled) {
     display.restorePreviews((code) => Boolean(findImage(code)));
   }
-  const images: { path: SlatePath; emoteData: TwitchDraftEmote['emoteData'] }[] = [];
+  const images: { path: SlatePath; properties: ReturnType<typeof draftEmoteData> }[] = [];
   const missing = new Set<DraftWord>();
   const previews = editor.nodes({
     at: [],
@@ -269,14 +272,14 @@ function syncDraftPreviews(
     const image = resolveDraftImage(text.text, previous, settings, findImage);
     if (!image) {
       missing.add(node);
-    } else if (image !== previous) {
-      images.push({ path, emoteData: draftEmoteData(text.text, image) });
+    } else if (!previous || image.url !== previous.url || image.provider !== previous.provider) {
+      images.push({ path, properties: draftEmoteData(text.text, image) });
     }
   }
   if (images.length) {
     display.updateImages(() => {
-      for (const { path, emoteData } of images) {
-        editor.setNodes({ emoteData }, { at: path });
+      for (const { path, properties } of images) {
+        editor.setNodes(properties, { at: path });
       }
     });
   }
@@ -419,7 +422,10 @@ function connectDraftInsertions(
   const insertAndPreview = (text: string) => {
     const previous = editor.operations.length;
     insertText.call(editor, text);
-    if (!canPreview() || text !== ' ' || lastInsertedText(editor, previous) !== ' ') {
+    if (signal.aborted || !canPreview()) {
+      return;
+    }
+    if (text !== ' ' || lastInsertedText(editor, previous) !== ' ') {
       return;
     }
     previewCompletedWord(editor, findImage);
@@ -454,95 +460,119 @@ function connectDraftInsertions(
   );
 }
 
+interface DraftBinding {
+  readonly editor: SlateEditor;
+  readonly lifetime: AbortController;
+  readonly refresh: () => void;
+}
+
+// The input can receive either composition event while React exposes no Slate editor.
+function connectDraftInput(input: HTMLElement, onDetach: () => void) {
+  const events = new AbortController();
+  const { signal } = events;
+  const findImage = (code: string) => requestPageData(input, IMAGE_REQUEST, readImage, code);
+  let settings: DraftSettings = { enabled: true, loadingProviders: [] };
+  let composing = false;
+  let binding: DraftBinding | undefined;
+  const canPreview = () => settings.enabled && !composing;
+
+  input.addEventListener('compositionstart', () => (composing = true), { signal });
+  input.addEventListener(
+    'compositionend',
+    () => {
+      composing = false;
+      binding?.refresh();
+    },
+    { signal },
+  );
+  input.addEventListener(
+    PREVIEW,
+    (event) => {
+      const editor = binding?.editor;
+      if (!editor || !canPreview()) {
+        return;
+      }
+      const code: unknown = (event as CustomEvent<unknown>).detail;
+      if (event.target !== input || typeof code !== 'string') {
+        return;
+      }
+      if (lastInsertedText(editor)?.trim() !== code) {
+        return;
+      }
+      previewCompletedWord(editor, (word) => {
+        if (word === code) {
+          return findImage(word);
+        }
+      });
+    },
+    { signal },
+  );
+  input.addEventListener(
+    REFRESH,
+    (event) => {
+      const detail: unknown = (event as CustomEvent<unknown>).detail;
+      if (event.target !== input || !isRecord(detail)) {
+        return;
+      }
+      const { enabled, loadingProviders } = detail;
+      if (typeof enabled !== 'boolean' || !Array.isArray(loadingProviders)) {
+        return;
+      }
+      settings = {
+        enabled,
+        loadingProviders: loadingProviders.filter((provider) => typeof provider === 'string'),
+      };
+      if (!composing) {
+        binding?.refresh();
+      }
+    },
+    { signal },
+  );
+  input.addEventListener(
+    DETACH,
+    () => {
+      events.abort();
+      onDetach();
+      attach(undefined);
+    },
+    { once: true, signal },
+  );
+
+  function attach(editor: SlateEditor | undefined): void {
+    if (binding?.editor === editor) {
+      return;
+    }
+    const previous = binding;
+    binding = undefined;
+    previous?.lifetime.abort();
+    if (!editor) {
+      return;
+    }
+    const lifetime = new AbortController();
+    keepDraftWordBoundaries(editor, lifetime.signal);
+    const { refresh, recordPaste } = connectDraftHistory(editor, lifetime.signal, (display) =>
+      syncDraftPreviews(editor, display, settings, findImage),
+    );
+    connectDraftInsertions(editor, lifetime.signal, { canPreview, findImage, recordPaste });
+    binding = { editor, lifetime, refresh };
+  }
+  return attach;
+}
+
 export function installTwitchDraftEmotes(): void {
-  const connected = new WeakMap<HTMLElement, SlateEditor>();
+  const inputs = new WeakMap<HTMLElement, ReturnType<typeof connectDraftInput>>();
   document.addEventListener(ATTACH, (event) => {
     const input = event.target;
     if (!(input instanceof HTMLElement)) {
       return;
     }
-    const editor = input.matches(SLATE_INPUT) ? findSlateEditor(input) : undefined;
-    const previous = connected.get(input);
-    if (previous === editor) {
+    if (!input.matches(SLATE_INPUT)) {
+      inputs.get(input)?.(undefined);
       return;
     }
-    if (previous) {
-      input.dispatchEvent(new Event(DETACH));
-    }
-    if (!editor) {
-      return;
-    }
-
-    connected.set(input, editor);
-    const lifetime = new AbortController();
-    const { signal } = lifetime;
-    const findImage = (code: string) => requestPageData(input, IMAGE_REQUEST, readImage, code);
-    // Restore the editor methods on detach unless Twitch has since replaced them.
-    keepDraftWordBoundaries(editor, signal);
-    let settings: DraftSettings = { enabled: true, loadingProviders: [] };
-    const { refresh, recordPaste } = connectDraftHistory(editor, signal, (display) =>
-      syncDraftPreviews(editor, display, settings, findImage),
+    const attach = inputs.getOrInsertComputed(input, () =>
+      connectDraftInput(input, () => inputs.delete(input)),
     );
-    let composing = false;
-    input.addEventListener('compositionstart', () => (composing = true), { signal });
-    input.addEventListener(
-      'compositionend',
-      () => {
-        composing = false;
-        refresh();
-      },
-      { signal },
-    );
-
-    const canPreview = () => settings.enabled && !signal.aborted && !composing;
-    connectDraftInsertions(editor, signal, { canPreview, findImage, recordPaste });
-
-    input.addEventListener(
-      PREVIEW,
-      (event) => {
-        const code: unknown = (event as CustomEvent<unknown>).detail;
-        if (!settings.enabled || event.target !== input || typeof code !== 'string') {
-          return;
-        }
-        if (lastInsertedText(editor)?.trim() !== code) {
-          return;
-        }
-        previewCompletedWord(editor, (word) => {
-          if (word === code) {
-            return findImage(word);
-          }
-        });
-      },
-      { signal },
-    );
-    input.addEventListener(
-      REFRESH,
-      (event) => {
-        const detail: unknown = (event as CustomEvent<unknown>).detail;
-        if (event.target !== input || !isRecord(detail)) {
-          return;
-        }
-        const { enabled, loadingProviders } = detail;
-        if (typeof enabled !== 'boolean' || !Array.isArray(loadingProviders)) {
-          return;
-        }
-        settings = {
-          enabled,
-          loadingProviders: loadingProviders.filter((provider) => typeof provider === 'string'),
-        };
-        if (!composing) {
-          refresh();
-        }
-      },
-      { signal },
-    );
-    input.addEventListener(
-      DETACH,
-      () => {
-        lifetime.abort();
-        connected.delete(input);
-      },
-      { once: true, signal },
-    );
+    attach(findSlateEditor(input));
   });
 }

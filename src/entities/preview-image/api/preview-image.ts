@@ -25,15 +25,28 @@ export function previewPayloadFailure(type: string, size: number): PreviewImageF
   }
 }
 
-function requestPreview(url: URL, method: 'GET' | 'HEAD', signal: AbortSignal): Promise<Response> {
-  return fetch(url.href, {
-    method,
-    mode: 'cors',
-    credentials: 'omit',
-    redirect: 'error',
-    referrerPolicy: 'no-referrer',
-    signal,
-  });
+async function requestPreview(
+  url: URL,
+  method: 'GET' | 'HEAD',
+  signal: AbortSignal,
+): Promise<Response> {
+  try {
+    const response = await fetch(url.href, {
+      method,
+      mode: 'cors',
+      credentials: 'omit',
+      redirect: 'error',
+      referrerPolicy: 'no-referrer',
+      signal,
+    });
+    return response;
+  } catch (error) {
+    if (error instanceof TypeError && !signal.aborted) {
+      // A request failure alone cannot tell us whether CORS prevented access.
+      throw new PreviewImageError('requestFailed', { cause: error });
+    }
+    throw error;
+  }
 }
 
 function readPreviewHeaders(response: Response) {
@@ -71,6 +84,21 @@ export async function fetchPreviewImage(url: URL, signal: AbortSignal): Promise<
     throw new PreviewImageError(failure ?? 'unavailable');
   }
 
+  try {
+    return await readImageBody(body, type);
+  } catch (error) {
+    // The headers have already passed the GET checks, including generic MIME types.
+    if (error instanceof TypeError && !signal.aborted) {
+      throw new PreviewImageError('interrupted', { cause: error });
+    }
+    throw error;
+  }
+}
+
+async function readImageBody(
+  body: ReadableStream<Uint8Array<ArrayBuffer>>,
+  type: string,
+): Promise<Blob> {
   const chunks: BlobPart[] = [];
   let size = 0;
   for await (const chunk of body) {

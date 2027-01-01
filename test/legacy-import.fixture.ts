@@ -489,6 +489,7 @@ async function checkOverlappingSaves(
   lifetime: AbortController,
 ): Promise<void> {
   const { sendMessage } = chrome.runtime;
+  const { get } = local;
   const replies: PromiseWithResolvers<{ ok: boolean }>[] = [];
   Object.assign(chrome.runtime, {
     sendMessage() {
@@ -515,6 +516,122 @@ async function checkOverlappingSaves(
     const better = container.querySelector<HTMLInputElement>('[name="betterTTV"]');
     expect(seven && better, 'Edit two independent providers');
     await waitFor(() => !seven.checked && !better.checked, 'Start with both providers disabled');
+
+    const enable = await submit('enable-provider', seven);
+    const disable = await submit('disable-provider', seven);
+    await local.set({ sevenTV: true });
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(!seven.checked, 'Keep the second choice while the first storage event arrives');
+    disable.reject(new Error('Lost second reply'));
+    enable.resolve({ ok: true });
+    const uncertain = () => status()?.includes(russian.settingsSaveUnconfirmed.message);
+    await waitFor(() => uncertain() && failed(sevenLabel), 'Name the unconfirmed provider');
+    const independent = await submit('independent-provider', better);
+    await local.set({ betterTTV: true });
+    independent.resolve({ ok: true });
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(
+      !seven.checked && better.checked && uncertain() && failed(sevenLabel),
+      'Preserve the latest choice and warning after another provider is saved',
+    );
+    const followedByExternalEdit = await submit('external-provider', better);
+    await local.set({ betterTTV: false });
+    await local.set({ betterTTV: true });
+    followedByExternalEdit.resolve({ ok: true });
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(better.checked, 'A late acknowledgement must not undo an edit from another tab');
+    await local.set({ sevenTV: false, betterTTV: false });
+    await waitFor(() => !uncertain() && !better.checked, 'Accept a later storage update');
+
+    for (const [firstStep, secondStep, replyFirst] of [
+      ['late-enable', 'lost-disable', false],
+      ['acknowledged-enable', 'unconfirmed-disable', true],
+    ] as const) {
+      const lateEnable = await submit(firstStep, seven);
+      const lostDisable = await submit(secondStep, seven);
+      if (replyFirst) {
+        lateEnable.resolve({ ok: true });
+      }
+      local.get = async () => {
+        local.get = get;
+        throw new Error('Lost second readback');
+      };
+      lostDisable.reject(new Error('Lost second reply before the first storage event'));
+      await waitFor(() => uncertain() && failed(sevenLabel), 'Wait for the unconfirmed edit');
+      await local.set({ sevenTV: true });
+      if (!replyFirst) {
+        lateEnable.resolve({ ok: true });
+      }
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      expect(!seven.checked && uncertain(), 'The older event must not resolve ' + secondStep);
+      await local.set({ sevenTV: false });
+      await waitFor(() => !uncertain(), 'Resolve the newer edit with its own storage event');
+    }
+
+    const savedEnable = await submit('saved-before-next-click', seven);
+    savedEnable.resolve({ ok: true });
+    await waitFor(
+      () => status() === russian.settingsSaved.message,
+      'Finish the previous save before submitting a second edit',
+    );
+    const lostAfterSave = await submit('lost-after-acknowledgement', seven);
+    await local.set({ sevenTV: true });
+    lostAfterSave.reject(new Error('Lost reply after a delayed notification'));
+    await waitFor(
+      () => uncertain() && failed(sevenLabel),
+      'Keep the unconfirmed edit after a previously acknowledged save',
+    );
+    expect(!seven.checked, 'Keep the second edit after the first notification');
+    await local.set({ sevenTV: false });
+    await waitFor(() => !seven.checked && !uncertain(), 'Confirm the second edit');
+
+    for (const [firstStep, middleStep, lastStep, replyFirst] of [
+      ['first-enable', 'middle-disable', 'last-enable', false],
+      ['saved-first-enable', 'saved-middle-disable', 'pending-last-enable', true],
+    ] as const) {
+      const firstEnable = await submit(firstStep, seven);
+      if (replyFirst) {
+        firstEnable.resolve({ ok: true });
+        await waitFor(() => status() === russian.settingsSaved.message, 'Confirm the first edit');
+      }
+      const middleDisable = await submit(middleStep, seven);
+      if (replyFirst) {
+        middleDisable.resolve({ ok: true });
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
+      const lastEnable = await submit(lastStep, seven);
+      await local.set({ sevenTV: true });
+      await local.set({ sevenTV: false });
+      if (!replyFirst) {
+        firstEnable.resolve({ ok: true });
+        middleDisable.resolve({ ok: true });
+      }
+      lastEnable.reject(new Error('Lost reply to the repeated choice'));
+      await waitFor(() => uncertain() && failed(sevenLabel), 'Keep the warning for ' + lastStep);
+      expect(seven.checked, 'Show the latest choice for ' + lastStep);
+      await local.set({ sevenTV: true });
+      await waitFor(() => !uncertain(), 'Confirm the repeated choice with its own notification');
+      await local.set({ sevenTV: false });
+      await waitFor(() => !seven.checked, 'Accept a later edit from another tab');
+    }
+
+    await local.set({ fontFamily: 'Arial' });
+    container.querySelector<HTMLButtonElement>('#tab-chat')?.click();
+    const font = container.querySelector<HTMLInputElement>('[name="fontFamily"]');
+    expect(font, 'Edit the existing font');
+    await waitFor(() => font.value === 'Arial', 'Start with the saved font');
+    font.focus();
+    font.setSelectionRange(font.value.length, font.value.length);
+    requestInput('normalize-font');
+    await waitFor(() => font.value === 'Arial ', 'Append a space to the saved font');
+    font.blur();
+    const unchanged = await waitFor(() => replies.shift(), 'Submit the normalized font');
+    expect(font.value === 'Arial', 'Normalize the edit to the stored value');
+    await local.set({ fontFamily: 'Verdana' });
+    unchanged.resolve({ ok: true });
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(String(font.value) === 'Verdana', 'An unchanged save cannot undo a concurrent edit');
+    container.querySelector<HTMLButtonElement>('#tab-emotes')?.click();
 
     const first = await submit('first-provider', seven);
     const second = await submit('second-provider', better);
@@ -597,6 +714,7 @@ async function checkOverlappingSaves(
     expect(better.checked && !container.childElementCount, 'Leave the closed form alone');
   } finally {
     chrome.runtime.sendMessage = sendMessage;
+    local.get = get;
   }
 }
 
@@ -609,7 +727,7 @@ async function exerciseImport(): Promise<void> {
   await checkLostImportReply();
   await checkLostSettingsReply();
   let receive: Listener | undefined;
-  let nextReply: 'reject' | 'missing' | 'unchanged' | 'loseConfirmation' | undefined;
+  let nextReply: 'reject' | 'missing' | 'unchanged' | 'loseConfirmation' | 'removed' | undefined;
   const resetReply = Promise.withResolvers<void>();
   const onChanged = event<[Changes, string]>();
   const local = storage((changes) => onChanged.dispatch(changes, 'local'), {
@@ -657,6 +775,9 @@ async function exerciseImport(): Promise<void> {
             case 'reject':
               return { ok: false };
             case 'missing':
+              return undefined;
+            case 'removed':
+              await local.remove('stripeColor');
               return undefined;
             case 'unchanged':
               // Re-saving the stored value does not emit a storage change.
@@ -953,6 +1074,23 @@ async function exerciseImport(): Promise<void> {
     expect(
       !checkbox.checked && !container.querySelector(picker),
       'Keep the confirmed stripe state',
+    );
+    await local.set({ stripeColor: '#123456' });
+    await waitFor(() => checkbox.checked, 'Enable the custom color before deleting its key');
+    nextReply = 'removed';
+    requestInput('removed-stripe');
+    await waitFor(unconfirmed, 'Removing a stored key does not confirm saving its default');
+    expect(!checkbox.checked && !Object.hasOwn(local.data, 'stripeColor'), 'Show the default');
+    await local.set({ stripeColor: '#123456' });
+    await waitFor(
+      () => checkbox.checked && !unconfirmed(),
+      'Follow a replacement from another tab',
+    );
+    nextReply = 'loseConfirmation';
+    requestInput('explicit-reset');
+    await waitFor(
+      () => status() === russian.settingsSaved.message && local.data.stripeColor === '',
+      'An explicit empty value confirms the reset even if readback fails',
     );
     await checkOverlappingSaves(container, local, lifetime);
   } finally {

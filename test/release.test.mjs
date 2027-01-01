@@ -156,6 +156,22 @@ test('release notes omit documentation and manifest-only version bumps', (t) => 
   );
 });
 
+test('release notes include changes to the packaged license and staging script', (t) => {
+  const { cli, write, commit, first } = checkout(t);
+  write('LICENSE', 'License for the packaged extension');
+  commit('Update packaged license');
+  write('scripts/stage-release.mjs', "copyFileSync('LICENSE', join(stage, 'LICENSE'));");
+  commit('Stage the extension license');
+  write('README.md', 'Packaging instructions');
+  commit('Document packaging');
+
+  const changes = cli('release-changes.mjs', first + '..HEAD', 'https://example.test/boo');
+  assert.deepEqual(
+    changes.split('\n').map((line) => line.split(' (')[0]),
+    ['- Update packaged license', '- Stage the extension license'],
+  );
+});
+
 test('the release package contains only the extension, translations and licenses', (t) => {
   const { root, cli, run, write } = workspace(t);
   cpSync(join(project, 'extension'), join(root, 'extension'), { recursive: true });

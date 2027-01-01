@@ -25,6 +25,7 @@ interface ReplyControl {
 }
 
 interface ReplyHint {
+  row: HTMLElement;
   quote: ReplyQuote;
   control: ReplyControl;
 }
@@ -105,10 +106,13 @@ function readQuote(label: HTMLElement, previous?: ReplyQuote): ReplyQuote {
   return { label, visible, content, title, ownsTitle: suppressed || title !== null };
 }
 
-function findQuote(row: HTMLElement, previous?: ReplyQuote): ReplyQuote | undefined {
+function findQuote(
+  row: HTMLElement,
+  read: (label: HTMLElement) => ReplyQuote,
+): ReplyQuote | undefined {
   const line = row.querySelector<HTMLElement>(REPLY_LINE);
   if (line?.closest(ROW) === row) {
-    return readQuote(line.querySelector('p') ?? line, previous);
+    return read(line.querySelector('p') ?? line);
   }
 
   // Twitch also renders a plain paragraph with the author in the text and only the message in title.
@@ -120,7 +124,7 @@ function findQuote(row: HTMLElement, previous?: ReplyQuote): ReplyQuote | undefi
     if (label.closest(TEXT) || label.querySelector(TEXT)) {
       continue;
     }
-    const quote = readQuote(label, previous);
+    const quote = read(label);
     if (quote.ownsTitle && quote.content.author) {
       return quote;
     }
@@ -172,29 +176,37 @@ function bindControl(trigger: HTMLElement): ReplyControl {
 
 export class ReplyHints {
   private readonly byRow = new Map<HTMLElement, ReplyHint>();
-  private readonly byTrigger = new WeakMap<HTMLElement, ReplyContent>();
+  private readonly byLabel = new WeakMap<HTMLElement, ReplyHint>();
+  private readonly byTrigger = new WeakMap<HTMLElement, ReplyHint>();
   private readonly hiddenLabels = new WeakMap<HTMLElement, HTMLElement>();
+  private readonly readLabel = (label: HTMLElement) =>
+    readQuote(label, this.byLabel.get(label)?.quote);
 
   update(row: HTMLElement, visible: boolean): void {
     if (!visible) {
       this.remove(row);
       // A standalone quote has no Twitch wrapper for the appearance rules to hide.
-      const quote = findQuote(row);
+      const quote = findQuote(row, this.readLabel);
       if (quote) {
+        const owner = this.byLabel.get(quote.label);
+        if (owner) {
+          this.remove(owner.row);
+        }
         quote.label.setAttribute('data-tcl-reply-label', '');
         this.hiddenLabels.set(row, quote.label);
       }
       return;
     }
     this.releaseLabel(row);
-    const previous = this.byRow.get(row);
-    const quote = findQuote(row, previous?.quote);
+    const quote = findQuote(row, this.readLabel);
     if (!quote || (!quote.content.author && !quote.content.text)) {
       this.remove(row);
       return;
     }
 
+    const previous = this.claimQuote(row, quote.label);
     if (previous && previous.quote.label !== quote.label) {
+      this.byLabel.delete(previous.quote.label);
       restoreTitle(previous.quote);
     }
     if (quote.ownsTitle && quote.label.title) {
@@ -202,13 +214,32 @@ export class ReplyHints {
     }
 
     const trigger = findTrigger(row, quote.label, previous?.control);
+    const owner = this.byTrigger.get(trigger);
+    if (owner && owner !== previous) {
+      // Twitch moved the button but replaced the label inside it.
+      this.remove(owner.row);
+    }
     const control = this.updateControl(trigger, previous?.control);
-    this.byRow.set(row, { quote, control });
-    this.byTrigger.set(trigger, quote.content);
+    const hint = { row, quote, control };
+    this.byRow.set(row, hint);
+    this.byLabel.set(quote.label, hint);
+    this.byTrigger.set(trigger, hint);
   }
 
   content(trigger: HTMLElement): ReplyContent | undefined {
-    return this.byTrigger.get(trigger);
+    return this.byTrigger.get(trigger)?.quote.content;
+  }
+
+  private claimQuote(row: HTMLElement, label: HTMLElement): ReplyHint | undefined {
+    const hint = this.byLabel.get(label);
+    if (!hint || hint.row === row) {
+      return this.byRow.get(row);
+    }
+    // The destination may render first. Transfer the saved title and tab stop
+    // before the previous row can restore them or detach the trigger.
+    this.remove(row);
+    this.byRow.delete(hint.row);
+    return hint;
   }
 
   private releaseLabel(row: HTMLElement): void {
@@ -232,6 +263,7 @@ export class ReplyHints {
     }
     restoreTitle(hint.quote);
     this.unbind(hint.control);
+    this.byLabel.delete(hint.quote.label);
     this.byRow.delete(row);
   }
 

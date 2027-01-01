@@ -2,6 +2,8 @@ const failureMessages = {
   tooLarge: 'Preview image too large',
   tooManyPixels: 'Preview dimensions too large',
   unsupported: 'Unsupported preview image type',
+  requestFailed: 'Preview request failed',
+  interrupted: 'Preview download interrupted',
   unavailable: 'Preview image unavailable',
   timeout: 'Preview image timed out',
   invalid: 'Invalid preview image',
@@ -16,9 +18,9 @@ export function isPreviewImageFailure(value: unknown): value is PreviewImageFail
 export class PreviewImageError extends Error {
   constructor(
     readonly reason: PreviewImageFailure,
-    message = failureMessages[reason],
+    options?: ErrorOptions & { message?: string },
   ) {
-    super(message);
+    super(options?.message ?? failureMessages[reason], options);
   }
 }
 
