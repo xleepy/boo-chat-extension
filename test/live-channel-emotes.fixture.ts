@@ -107,6 +107,10 @@ function latestSocket(host: string): FixtureSocket | undefined {
 async function checkSevenTVConnections(): Promise<void> {
   const valid = sevenTVSet(firstSet, 'RecoveredSeven');
   const invalid = [
+    { ...valid, id: '555', platform: 'TWITCH' },
+    { ...valid, id: '124', platform: 'YOUTUBE' },
+    { id: 124, emote_set_id: firstSet },
+    { platform: null, emote_set_id: firstSet },
     { emote_set_id: 123, emote_set: { id: 123, emotes: [] } },
     { emote_set_id: 123 },
     { emote_set: { id: 123, emotes: [] } },
@@ -131,10 +135,11 @@ async function checkSevenTVConnections(): Promise<void> {
     expect(reads === 1, 'Reject malformed connections before requesting a separate set');
   }
 
-  globalThis.fetch = async () => response(valid);
+  globalThis.fetch = async () => response({ ...valid, id: '124', platform: 'TWITCH' });
   const recovered = await loadEmotes('sevenTV', request);
   expect(recovered.emotes[0]?.code === 'RecoveredSeven', 'Do not cache a malformed set as empty');
   expect(recovered.sevenTVChannel?.setId === firstSet, 'Publish the recovered subscription ID');
+  expect(recovered.sevenTVChannel?.userId === userId, 'Keep the distinct 7TV user ID');
 
   globalThis.fetch = async () =>
     response({ user: valid.user, emote_set_id: null, emote_set: null });
@@ -152,7 +157,7 @@ async function checkSevenTVConnections(): Promise<void> {
 
   globalThis.fetch = async (input) => {
     if (String(input).endsWith('/users/twitch/128')) {
-      return response({ emote_set_id: firstSet });
+      return response({ id: '128', emote_set_id: firstSet });
     }
     if (String(input).endsWith('/users/twitch/129')) {
       return response({ emote_set: { id: firstSet, emotes: 'bad' } });
@@ -166,6 +171,40 @@ async function checkSevenTVConnections(): Promise<void> {
   expect(fallback.emotes[0]?.code === 'RecoveredSeven', 'Recover a malformed list by set ID');
 }
 
+async function checkSevenTVFlags(): Promise<void> {
+  const valid = sevenTVSet(firstSet, 'Plain');
+  const [emote] = valid.emote_set.emotes;
+  const cases: [string, unknown, unknown, boolean][] = [
+    ['Plain', undefined, undefined, false],
+    ['Zero', 0, 0, false],
+    ['Active', 1, { toString: null }, true],
+    ['Default', 0, 256, true],
+    ['OtherBits', 256, 1, false],
+    ['Boolean', true, null, false],
+    ['Array', [1], [256], false],
+    ['Fraction', 1.5, 256.5, false],
+    ['String', '1', '256', false],
+    ['Overflow', 2 ** 31 + 1, 2 ** 32 + 256, false],
+    ['NegativeDefault', 0, -1, false],
+    ['HighBit', 0, 2 ** 31 + 256, true],
+    ['Object', { toString: null }, { toString: null }, false],
+    ['Fallback', [1], 256, true],
+  ];
+  const emotes = cases.map(([name, flags, dataFlags]) => ({
+    ...emote,
+    name,
+    flags,
+    data: { ...emote.data, flags: dataFlags },
+  }));
+  globalThis.fetch = async () => response({ emote_set: { id: firstSet, emotes } });
+  const result = await loadEmotes('sevenTV', { channelId: '130' });
+  for (const [index, [name, , , overlay]] of cases.entries()) {
+    const current = result.emotes[index];
+    expect(current?.code === name, 'Preserve the 7TV alias and order for ' + name);
+    expect(current.overlay === overlay, 'Use only valid 7TV flag bits for ' + name);
+  }
+}
+
 async function checkChannelResponses(): Promise<void> {
   const request = { channelId: '123' };
   const sevenTV = () => loadEmotes('sevenTV', request);
@@ -173,6 +212,7 @@ async function checkChannelResponses(): Promise<void> {
   const originalFetch = globalThis.fetch;
   try {
     await checkSevenTVConnections();
+    await checkSevenTVFlags();
 
     const mismatched = { ...sevenTVSet(secondSet, 'OtherSet'), emote_set_id: firstSet };
     globalThis.fetch = async () => response(mismatched);
