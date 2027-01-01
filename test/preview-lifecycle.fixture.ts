@@ -1,6 +1,10 @@
 import { PreviewImageError, queuePreviewTask, runPreviewTask } from '@/entities/preview-image';
 import { readPreview } from '@/features/link-previews/model/preview-loader';
-import { allowedPreviewTask } from '@/features/link-previews/model/preview-policy';
+import {
+  allowedPreviewTask,
+  consentOffer,
+  failureOffer,
+} from '@/features/link-previews/model/preview-policy';
 import { expect, rejectionOf, runFixture } from './browser-fixture';
 
 function checkPolicy(): void {
@@ -25,19 +29,24 @@ function checkPolicy(): void {
     allowedPreviewTask({ ...image, access: 'idle', canCheckHeaders: true }) === 'offer',
     'Offer a recognized image without contacting the site, even when link checks are enabled',
   );
+  const blocked = failureOffer('blocked');
+  expect(
+    blocked.primary === 'access' && blocked.secondary === 'retry',
+    'Allow a direct retry alongside optional Chrome access',
+  );
   const chosen = { ...image, canShowImage: true };
   expect(
     allowedPreviewTask({ ...chosen, access: 'idle' }) === 'image',
     'Try a direct download first',
   );
-  for (const access of ['blocked', 'needed', 'requesting', 'unavailable'] as const) {
-    expect(allowedPreviewTask({ ...chosen, access }) === 'offer-access', 'Wait for host access');
-    expect(allowedPreviewTask({ ...link, access }) === undefined, 'Off cancels the link retry');
-    expect(
-      allowedPreviewTask({ ...link, access, canCheckHeaders: true }) === 'headers',
-      'Ask only checks headers after switching modes',
-    );
-  }
+  const revoked = { ...link, access: 'revoked' } as const;
+  expect(allowedPreviewTask(revoked) === undefined, 'Off cancels the link retry');
+  expect(
+    allowedPreviewTask({ ...revoked, canCheckHeaders: true }) === 'headers',
+    'Ask only checks headers after switching modes',
+  );
+  const task = allowedPreviewTask({ ...chosen, access: 'revoked' });
+  expect(task === 'offer-access' && !consentOffer(task).secondary, 'Wait for renewed host access');
   for (const access of ['confirmed', 'observed'] as const) {
     expect(allowedPreviewTask({ ...chosen, access }) === 'background-image', 'Use granted access');
   }
@@ -147,6 +156,8 @@ async function checkSharedImage(): Promise<void> {
   const first = new AbortController();
   const second = new AbortController();
   const third = new AbortController();
+  const restoredRow = new AbortController();
+  const newRow = new AbortController();
   const started = Promise.withResolvers<void>();
   const finish = Promise.withResolvers<void>();
   let downloads = 0;
@@ -183,7 +194,20 @@ async function checkSharedImage(): Promise<void> {
     expect(left.objectUrl === right.objectUrl, 'Display the same image resource');
     second.abort();
     expect(!revoked.length, 'Keep the resource alive for the last reader');
+    const restored = await readPreview('image', url, restoredRow.signal, { cached: left });
+    expect(
+      restored?.kind === 'ready' && restored.objectUrl === right.objectUrl,
+      'Reuse the active Blob URL when a cached duplicate returns',
+    );
     third.abort();
+    const copy = await readPreview('image', url, newRow.signal);
+    expect(
+      copy?.kind === 'ready' && copy.objectUrl === restored.objectUrl && downloads === 1,
+      'A restored reader keeps the download shared for new rows',
+    );
+    restoredRow.abort();
+    expect(!revoked.length, 'Keep the shared URL for the new row');
+    newRow.abort();
     expect(revoked.join() === left.objectUrl, 'Revoke the shared image exactly once');
     const returning = new AbortController();
     try {
@@ -197,6 +221,8 @@ async function checkSharedImage(): Promise<void> {
     first.abort();
     second.abort();
     third.abort();
+    restoredRow.abort();
+    newRow.abort();
     HTMLImageElement.prototype.decode = originalDecode;
     URL.revokeObjectURL = originalRevoke;
     window.fetch = originalFetch;
@@ -280,6 +306,11 @@ async function checkCachedDuplicate(): Promise<void> {
     expect(
       failure?.reason instanceof PreviewImageError && failure.reason.reason === 'unavailable',
       'Keep the failure of the independent request',
+    );
+    const copy = await readPreview('image', url, pending.signal);
+    expect(
+      copy?.kind === 'ready' && copy.objectUrl === result.objectUrl,
+      'A failed concurrent download must not discard the restored image',
     );
   } finally {
     hold.resolve();

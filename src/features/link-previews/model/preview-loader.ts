@@ -30,13 +30,13 @@ export type CachedPreview = Pick<ReadyPreview, 'blob' | 'size'>;
 type PreviewResult = { kind: 'consent' } | ReadyPreview;
 
 interface SharedImage {
-  readonly task: QueuedPreviewTask<ReadyPreview>;
+  source: ReadyPreview | QueuedPreviewTask<ReadyPreview>;
   readers: number;
   dispose(): void;
 }
 
-// Concurrent downloads share one queue slot and one Blob URL per transport and URL.
-const images = new Map<string, SharedImage>();
+// A returning row can have validated bytes while a newer download of the same URL is pending.
+const images = new Map<string, Set<SharedImage>>();
 
 function imageSize(image: HTMLImageElement): PreviewSize {
   const width = image.naturalWidth;
@@ -115,20 +115,48 @@ async function loadImage(
   return { kind: 'ready', request, blob, objectUrl, size };
 }
 
-function getSharedImage(request: ImagePreviewRequest, url: URL): SharedImage {
+function getSharedImage(
+  request: ImagePreviewRequest,
+  url: URL,
+  cached?: CachedPreview,
+): SharedImage {
   const key = request + ':' + url.href;
-  return images.getOrInsertComputed(key, () => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    return {
-      task: queuePreviewTask(signal, () => loadImage(request, url, signal)),
-      readers: 0,
-      dispose() {
+  const active = images.getOrInsertComputed(key, () => new Set<SharedImage>());
+  let pending: SharedImage | undefined;
+  for (const image of active) {
+    if ('result' in image.source) {
+      pending = image;
+    } else if (!cached || image.source.blob === cached.blob) {
+      return image;
+    }
+  }
+  if (pending && !cached) {
+    return pending;
+  }
+
+  const controller = new AbortController();
+  const { signal } = controller;
+  const image: SharedImage = {
+    source: cached
+      ? {
+          kind: 'ready',
+          request,
+          blob: cached.blob,
+          size: cached.size,
+          objectUrl: createImageUrl(cached.blob, signal),
+        }
+      : queuePreviewTask(signal, () => loadImage(request, url, signal)),
+    readers: 0,
+    dispose() {
+      active.delete(image);
+      if (active.size === 0) {
         images.delete(key);
-        controller.abort();
-      },
-    };
-  });
+      }
+      controller.abort();
+    },
+  };
+  active.add(image);
+  return image;
 }
 
 async function subscribeToImage(
@@ -136,7 +164,6 @@ async function subscribeToImage(
   readerSignal: AbortSignal,
 ): Promise<ReadyPreview> {
   image.readers++;
-  const reader = Promise.withResolvers<ReadyPreview>();
 
   function release(): void {
     image.readers--;
@@ -146,14 +173,20 @@ async function subscribeToImage(
   }
 
   // Release synchronously on abort, even if the decoder has not settled yet.
-  const cancel = () => reader.reject(readerSignal.reason);
   readerSignal.addEventListener('abort', release, { once: true });
+  if ('kind' in image.source) {
+    return image.source;
+  }
+  const reader = Promise.withResolvers<ReadyPreview>();
+  const cancel = () => reader.reject(readerSignal.reason);
   readerSignal.addEventListener('abort', cancel, { once: true });
-  void image.task.result.then(reader.resolve, reader.reject);
+  void image.source.result.then(reader.resolve, reader.reject);
   let result: ReadyPreview | undefined;
   try {
     result = await reader.promise;
     readerSignal.throwIfAborted();
+    // Later readers can now match this exact Blob, including after scrolling.
+    image.source = result;
     return result;
   } finally {
     readerSignal.removeEventListener('abort', cancel);
@@ -179,14 +212,9 @@ export async function readPreview(
     return offersPreview ? { kind: 'consent' } : undefined;
   }
 
-  if (cached) {
-    // This row already has validated bytes, even if a different row is fetching the same URL.
-    const { blob, size } = cached;
-    return { kind: 'ready', request, blob, size, objectUrl: createImageUrl(blob, readerSignal) };
-  }
-  const image = getSharedImage(request, url);
-  if (urgent) {
-    image.task.prioritize();
+  const image = getSharedImage(request, url, cached);
+  if (urgent && 'result' in image.source) {
+    image.source.prioritize();
   }
   return subscribeToImage(image, readerSignal);
 }

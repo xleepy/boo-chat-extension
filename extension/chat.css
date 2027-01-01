@@ -92,11 +92,13 @@
   max-width: min(var(--tcl-image-width, 200px), 100%);
   border-radius: 5px;
 }
-/* The placeholder canvas has the image's intrinsic size, so the same rules give the same box. */
+/* Use the validated dimensions before the Blob loads. Limit width by height too,
+   so a tall image keeps the same aspect ratio and box as its placeholder. */
 .tcl-preview img, .tcl-preview-placeholder {
+  --tcl-preview-ratio: calc(attr(width type(<number>)) / attr(height type(<number>)));
   display: block;
+  width: min(attr(width px), var(--tcl-image-height, 200px) * var(--tcl-preview-ratio));
   max-width: 100%;
-  max-height: var(--tcl-image-height, 200px);
   height: auto;
   border-radius: 5px;
 }

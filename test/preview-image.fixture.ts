@@ -1199,6 +1199,34 @@ async function checkBlockedLink(): Promise<void> {
   });
 }
 
+async function checkDisabledImageRetry(): Promise<void> {
+  const site = 'https://blocked.example.test';
+  const { row } = chatLink(site + '/photo.jpg');
+  let downloads = 0;
+  const fetchImage: typeof fetch = async () => {
+    downloads++;
+    throw new TypeError('Cross-origin request blocked');
+  };
+  await withChat({ fetch: fetchImage }, async ({ root, rows }) => {
+    root.append(row);
+    rows.updatePreviewSites({ image: new Set([site]) });
+    rows.enqueue(row);
+    const retry = () => row.querySelector('[data-tcl-action="retry"]');
+    await waitFor(retry, 'Offer a retry for an automatically requested image');
+    rows.updatePreviewSites({ image: new Set() });
+    await waitFor(
+      () => row.querySelector('[data-tcl-action="once"]'),
+      'Show one-time consent immediately when automatic previews are disabled',
+    );
+    expect(!retry() && downloads === 1, 'Drop the blocked retry without another GET');
+    rows.updatePreviewSites({ image: new Set([site]) });
+    await waitFor(
+      () => downloads === 2 && retry(),
+      'Retry normally after enabling automatic previews',
+    );
+  });
+}
+
 async function checkLostSiteReply(): Promise<void> {
   const site = 'https://lost-reply.example.test';
   const pattern = site + '/*';
@@ -1322,6 +1350,7 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
   const requestStart = chromePreviewRequests.length;
   const requests: string[] = [];
   let directRequests = 0;
+  const secondRetry = Promise.withResolvers<void>();
   const fetchImage: typeof fetch = async (input, options) => {
     const url = new URL(String(input));
     expect(
@@ -1334,6 +1363,9 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       return new Response(jpeg);
     }
     requests.push(url.href);
+    if (requests.length === 3) {
+      await secondRetry.promise;
+    }
     if (!chromePreviewGrants.has(url.origin + '/*')) {
       throw new TypeError('Cross-origin image fetch blocked');
     }
@@ -1406,6 +1438,8 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
         () => previewImage(direct)?.naturalWidth === 4,
         'Render the direct image before granting Chrome access',
       );
+      const directPreview = direct.querySelector<HTMLAnchorElement>('.tcl-preview-link');
+      expect(directPreview, 'Offer a focusable link on the direct preview');
       const directPreviewSrc = previewImage(direct)?.src;
       expect(directPreviewSrc?.startsWith('blob:'), 'Load the direct preview as a Blob');
 
@@ -1449,7 +1483,24 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
         requests[1] === url && chromePreviewRequests.length === requestStart,
         'A direct retry only contacts the original site',
       );
-      const firstDownloads = [url, url, url];
+      expect(
+        document.activeElement === row.querySelector('[data-tcl-action="retry"]'),
+        'Keep focus on Retry after another blocked direct request',
+      );
+      result.dataset.previewConsent = 'retry-direct-again';
+      try {
+        await waitFor(() => requests.length === 3, 'Retry twice with Enter');
+        expect(
+          requests[2] === url && chromePreviewRequests.length === requestStart,
+          'Repeated Enter must not request Chrome access',
+        );
+        directPreview.focus();
+      } finally {
+        secondRetry.resolve();
+      }
+      await waitFor(() => accessButton(row), 'Offer access again when the second retry fails');
+      expect(document.activeElement === directPreview, 'Respect focus changes during a retry');
+      const firstDownloads = [url, url, url, url];
       accessButton(row)?.focus();
       result.dataset.previewConsent = 'load-background';
       await waitFor(
@@ -1503,7 +1554,21 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
         'A refused grant does not load an image',
       );
 
+      const retryAfterDenial = other.querySelector<HTMLButtonElement>('[data-tcl-action="retry"]');
+      expect(retryAfterDenial, 'Keep direct retry available after Chrome denies access');
+      retryAfterDenial.focus();
+      result.dataset.previewConsent = 'retry-after-denial';
+      const afterDenial = [...firstDownloads, otherUrl, otherUrl];
+      await waitFor(
+        () => requests.length === afterDenial.length && accessButton(other),
+        'Retry a direct download after Chrome declines access',
+      );
+      expect(
+        requests.join() === afterDenial.join() && chromePreviewRequests.length === requestStart + 2,
+        'Retry without asking Chrome again after a denial',
+      );
       declinedPreviewGrant = undefined;
+      accessButton(other)?.focus();
       const delayedChanges: (() => void)[] = [];
       delayedBackgroundSiteChanges = delayedChanges;
       result.dataset.previewConsent = 'load-other-background';
@@ -1512,7 +1577,7 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
         'Load from the second domain before the storage notification arrives',
       );
       expect(
-        requests.join() === [...firstDownloads, otherUrl, otherUrl].join() &&
+        requests.join() === [...afterDenial, otherUrl].join() &&
           chromePreviewRequests.slice(requestStart).join() ===
             [firstSite, otherSite, otherSite].map((site) => site + '/*').join(),
         'Each access request targets only the image domain and loads through the worker after approval',
@@ -1558,12 +1623,16 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
         'Retain the direct preview without a second GET or a worker request',
       );
       expect(
-        requests.join() === [...firstDownloads, otherUrl, otherUrl].join(),
+        requests.join() === [...afterDenial, otherUrl].join(),
         'Revocation does not retry the download',
       );
       expect(siteRow(panel, otherSite), 'Revoking a host keeps the other grant');
       row.scrollIntoView();
       await waitFor(() => accessButton(row), 'Offer access when the revoked preview returns');
+      expect(
+        !row.querySelector('[data-tcl-action="retry"]'),
+        'Revoking a working grant does not imply a blocked direct request',
+      );
 
       await checkBackgroundPort(lifetime.signal);
     } finally {
@@ -2061,6 +2130,11 @@ async function checkOffscreenPreviews(mediaMode: 'both' | 'preview'): Promise<vo
       const preview = row.querySelector('.tcl-preview');
       expect(shown && preview, 'Show the preview of ' + url);
       const { width, height } = shown.getBoundingClientRect();
+      expect(
+        width * shown.naturalHeight === height * shown.naturalWidth &&
+          Math.max(width, height) === 200,
+        'Fit the preview to the 200 px limit without stretching it' + label,
+      );
       const scrollHeight = scroll.scrollHeight;
       const requested = requestCount(url);
 
@@ -2100,13 +2174,24 @@ async function checkOffscreenPreviews(mediaMode: 'both' | 'preview'): Promise<vo
       const gate = Promise.withResolvers<void>();
       const signal = new AbortController().signal;
       const blockers = Array.from({ length: 3 }, () => runPreviewTask(signal, () => gate.promise));
+      // Measure at insertion, before the new Blob URL has loaded its intrinsic dimensions.
+      let restoredBox: DOMRect | undefined;
+      const observer = new MutationObserver(() => {
+        restoredBox ??= image(row)?.getBoundingClientRect();
+      });
+      observer.observe(preview, { childList: true, subtree: true });
       try {
         scrollTo(row, 0);
         await waitFor(
           () => image(row)?.naturalWidth === naturalWidth,
           'Restore cached image with a full queue' + label,
         );
+        expect(
+          restoredBox?.width === width && restoredBox.height === height,
+          'Keep the placeholder dimensions from the first render of the cached image' + label,
+        );
       } finally {
+        observer.disconnect();
         gate.resolve();
         await Promise.all(blockers);
       }
@@ -2296,6 +2381,7 @@ async function exercisePreviews(): Promise<void> {
   await checkFailureMessages();
   await checkBlockedLink();
   await checkExtensionlessLinks(jpeg);
+  await checkDisabledImageRetry();
   await checkAccessRecovery();
   await checkLostSiteReply();
   await checkBackgroundAccess(jpeg);
