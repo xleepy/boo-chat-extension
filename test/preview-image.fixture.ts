@@ -245,6 +245,93 @@ async function withChat(
   }
 }
 
+async function checkMenuPosition(edge: 'bottom' | 'top' | 'middle'): Promise<void> {
+  const narrow = edge === 'middle';
+  const host = narrow
+    ? 'a-very-long-image-site-with-a-long-label.example.test'
+    : 'images.example.test';
+  const { row } = chatLink('https://' + host + '/photo.png');
+  const fetch = async () => {
+    throw new Error('Opening a preview menu must not load the image');
+  };
+  await withChat({ fetch }, async ({ root, rows }) => {
+    root.style.cssText = 'height: 150px; width: 340px; overflow: auto; overflow-anchor: none';
+    if (narrow) {
+      root.style.width = '185px';
+      root.style.zoom = '1.25';
+    }
+    row.style.cssText = 'padding-block: 200px; overflow-wrap: anywhere';
+    root.append(row);
+    root.scrollTop = 200;
+    rows.enqueue(row);
+    await waitFor(() => row.querySelector('.tcl-preview-more'), 'Offer a preview in the scroller');
+    const toggle = row.querySelector<HTMLButtonElement>('.tcl-preview-more');
+    const banner = row.querySelector('.tcl-preview-banner');
+    expect(toggle && banner, 'Show a preview menu toggle');
+    const frame = root.getBoundingClientRect();
+    const zoom = root.currentCSSZoom;
+    const initial = banner.getBoundingClientRect();
+    const available = frame.height - initial.height;
+    const top = (initial.top - frame.top) / zoom;
+    let offset = 2;
+    if (edge === 'bottom') {
+      offset = available - 2;
+    } else if (narrow) {
+      offset = available / 2;
+    }
+    root.scrollTop += top - offset / zoom;
+    const position = root.scrollTop;
+    toggle.focus({ preventScroll: true });
+    result.dataset.previewConsent = 'menu-' + edge;
+    const action = () => row.querySelector('[data-tcl-action="remember"]');
+    await waitFor(() => action() === document.activeElement, 'Enter focuses the permission action');
+    const remember = action();
+    const menu = row.querySelector('.tcl-preview-menu');
+    expect(menu && remember, 'Open the automatic preview menu');
+    const box = menu.getBoundingClientRect();
+    expect(
+      box.top >= frame.top && box.bottom <= frame.bottom,
+      'Fit the menu inside the chat at ' + edge,
+    );
+    const button = remember.getBoundingClientRect();
+    const visibleTop = Math.max(button.top, box.top);
+    const visibleBottom = Math.min(button.bottom, box.bottom);
+    expect(visibleBottom - visibleTop >= 24, 'Keep a usable part of the button visible');
+    const stack = document.elementsFromPoint(
+      button.x + button.width / 2,
+      (visibleTop + visibleBottom) / 2,
+    );
+    expect(stack[0] === remember, 'Reach the focused action with the pointer');
+    if (narrow) {
+      expect(menu.scrollHeight > menu.clientHeight, 'Scroll long site names within a small menu');
+    } else {
+      expect(
+        button.top >= frame.top && button.bottom <= frame.bottom,
+        'Show the full action at ' + edge,
+      );
+    }
+    if (edge === 'bottom') {
+      root.scrollTop += available - 4;
+      await waitFor(
+        () => menu.getBoundingClientRect().top >= banner.getBoundingClientRect().bottom,
+        'Reposition the open menu after scrolling to the top edge',
+      );
+      root.scrollTop = position;
+      await waitFor(
+        () => menu.getBoundingClientRect().bottom <= banner.getBoundingClientRect().top,
+        'Return the menu above the same row at the bottom edge',
+      );
+      expect(document.activeElement === remember, 'Keep focus on the same permission action');
+    }
+    result.dataset.previewConsent = 'close-' + edge;
+    await waitFor(
+      () => !menu.isConnected && document.activeElement === toggle,
+      'Escape restores focus',
+    );
+    expect(root.scrollTop === position, 'Keep the chat in place when opening and closing the menu');
+  });
+}
+
 async function checkPinnedLinks(): Promise<void> {
   const urls = ['https://example.test/channel', 'https://example.test/image.jpg'];
   function messageRow(className: string): HTMLElement {
@@ -2647,6 +2734,9 @@ async function exercisePreviews(): Promise<void> {
     checkUnsupportedImageLink(extension);
   }
   await checkPinnedLinks();
+  await checkMenuPosition('bottom');
+  await checkMenuPosition('top');
+  await checkMenuPosition('middle');
   await checkDirectJpeg(jpeg);
   await checkFailedImageRetry();
   await checkRetryWithCachedCopy();

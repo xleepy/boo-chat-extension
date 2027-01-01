@@ -675,9 +675,16 @@ testInBrowser(
   (launch) =>
     withChromeInput(launch, async (input) => {
       const space = { key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' };
+      const escape = { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 };
       await confirmFixtureActions(input, {
         dataKey: 'previewConsent',
         steps: [
+          'menu-bottom',
+          { name: 'close-bottom', input: escape },
+          'menu-top',
+          { name: 'close-top', input: escape },
+          'menu-middle',
+          { name: 'close-middle', input: escape },
           'direct-jpeg',
           'retry-image',
           'retry-with-copy',
