@@ -27,7 +27,7 @@ export interface ReadyPreview {
 
 export type CachedPreview = Pick<ReadyPreview, 'blob' | 'size'>;
 
-type PreviewResult = { kind: 'consent' } | ReadyPreview;
+export type PreviewResult = { kind: 'consent' } | ReadyPreview;
 
 interface PreviewOptions {
   urgent?: boolean;

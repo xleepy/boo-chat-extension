@@ -429,19 +429,8 @@ export class EmoteSuggestions {
   private handleEmoteKey(event: KeyboardEvent, token: string): void {
     const { key, shiftKey } = event;
     if (key === 'Enter' || key === 'Tab') {
-      const { shown } = this.store.getState();
-      // Accept the highlighted choice for the current token before refreshing the list.
-      if (!shiftKey && shown?.token === token) {
-        consume(event);
-        this.acceptedEnter = key === 'Enter';
-        this.accept(shown.items[shown.selected], event);
-        return;
-      }
-      // Leave plain Enter to Twitch's submit handler when there is no highlighted choice.
-      if ((shiftKey || key === 'Tab') && hasNativeCompletion(this.scope)) {
-        event.stopImmediatePropagation();
-      }
-      return;
+      // Confirm the highlighted choice for the current token before refreshing the list.
+      return this.handleConfirmationKey(event, token);
     }
     if (shiftKey) {
       return;
@@ -468,6 +457,24 @@ export class EmoteSuggestions {
     const selected = (shown.selected + step + shown.items.length) % shown.items.length;
     this.keyboardSelectedCode = shown.items[selected].code;
     this.commitSelection({ ...shown, selected });
+  }
+
+  private handleConfirmationKey(event: KeyboardEvent, token: string): void {
+    const { key, shiftKey } = event;
+    const { shown } = this.store.getState();
+    if (!shiftKey && shown?.token === token) {
+      consume(event);
+      this.acceptedEnter = key === 'Enter';
+      this.accept(shown.items[shown.selected], event);
+      return;
+    }
+    // Leave plain Enter to Twitch's submit handler when there is no highlighted choice.
+    if (key === 'Enter' && !shiftKey) {
+      return;
+    }
+    if (hasNativeCompletion(this.scope)) {
+      event.stopImmediatePropagation();
+    }
   }
 
   private completeWord(event: KeyboardEvent, query: CompletionQuery, settings: Settings): void {

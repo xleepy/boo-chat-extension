@@ -40,19 +40,17 @@ function readControl(control: Control): Settings[SettingKey] {
   if (!(control instanceof HTMLInputElement)) {
     return control.value;
   }
-  if (control.type === 'number') {
-    return control.valueAsNumber;
+  switch (control.type) {
+    case 'number':
+      return control.valueAsNumber;
+    case 'checkbox':
+      if (control.name === 'stripeColor') {
+        return control.checked ? '#352b44' : '';
+      }
+      return control.checked;
+    default:
+      return control.value;
   }
-  if (control.type !== 'checkbox') {
-    return control.value;
-  }
-  if (control.name !== 'stripeColor') {
-    return control.checked;
-  }
-  if (control.checked) {
-    return '#352b44';
-  }
-  return '';
 }
 
 function writeControl(control: Control, value: Settings[SettingKey]): void {
@@ -136,7 +134,7 @@ export function mountSettingsPanel(
     }
   }
 
-  async function onChange(event: Event): Promise<void> {
+  function prepareSettingChange(event: Event) {
     const { settings, unconfirmed } = store.getState();
     if (!event.isTrusted || signal?.aborted) {
       return;
@@ -173,6 +171,15 @@ export function mountSettingsPanel(
       writeControl(control, value);
     }
 
+    return { key, control, operation, patch, value, settings };
+  }
+
+  async function onChange(event: Event): Promise<void> {
+    const change = prepareSettingChange(event);
+    if (!change) {
+      return;
+    }
+    const { key, control, operation, patch, value, settings } = change;
     const write = { value, confirmed: false };
     pendingWrites.set(key, write);
     const result = await getSaveStatus(saveSettings(patch));
