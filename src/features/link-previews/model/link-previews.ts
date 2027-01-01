@@ -440,9 +440,11 @@ export class MessagePreviews {
     this.current.clear();
   }
 
-  sync(): void {
+  sync(changedSites?: ReadonlySet<string>): void {
     for (const preview of this.previous) {
-      preview.sync();
+      if (!changedSites || changedSites.has(preview.source.requestUrl.origin)) {
+        preview.sync();
+      }
     }
   }
 
