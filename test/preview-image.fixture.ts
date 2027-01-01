@@ -497,31 +497,38 @@ function previewPorts(name: string, sender: chrome.runtime.MessageSender) {
   const workerDisconnect = fixtureEvent<[]>();
   const contentDisconnect = fixtureEvent<[]>();
   let closed = false;
-  function disconnect() {
+  // A single channel has two endpoints. Only the peer observes a local close.
+  function disconnect(peer: typeof workerDisconnect) {
     if (closed) {
       return;
     }
     closed = true;
-    workerDisconnect.emit();
-    contentDisconnect.emit();
+    peer.emit();
+  }
+  function ensureConnected() {
+    if (closed) {
+      throw new Error('Attempting to use a disconnected port object');
+    }
   }
   const worker = {
     name,
     sender,
-    disconnect,
+    disconnect: () => disconnect(contentDisconnect),
     onDisconnect: workerDisconnect,
     onMessage: workerMessages,
     postMessage(message: unknown) {
+      ensureConnected();
       backgroundPortReplies.push(message);
       contentMessages.emit(structuredClone(overrideBackgroundPortReply ?? message));
     },
   };
   const content = {
     name,
-    disconnect,
+    disconnect: () => disconnect(workerDisconnect),
     onDisconnect: contentDisconnect,
     onMessage: contentMessages,
     postMessage(message: unknown) {
+      ensureConnected();
       if (message !== 'prioritize') {
         expect(
           isRecord(message) && typeof message.url === 'string',
@@ -533,6 +540,75 @@ function previewPorts(name: string, sender: chrome.runtime.MessageSender) {
     },
   };
   return { worker, content };
+}
+
+async function checkPortDisconnects(jpeg: Uint8Array<ArrayBuffer>): Promise<void> {
+  const { connect } = chrome.runtime;
+  const url = new URL('https://ports.example.test/image.jpg');
+  const reply = new Blob([jpeg], { type: 'image/jpeg' });
+  for (const initiator of ['worker', 'content'] as const) {
+    const pair = previewPorts('preview', {});
+    const independent = previewPorts('preview', {});
+    const peers = [pair.content, independent.content];
+    const notified: string[] = [];
+    pair.worker.onDisconnect.addListener(() => notified.push('worker'));
+    pair.content.onDisconnect.addListener(() => notified.push('content'));
+    const controller = new AbortController();
+    const { signal } = controller;
+    const removed: string[] = [];
+    Object.assign(signal, {
+      removeEventListener(type: string, listener: EventListener) {
+        removed.push(type);
+        EventTarget.prototype.removeEventListener.call(signal, type, listener);
+      },
+    });
+    Object.assign(chrome.runtime, { connect: () => peers.shift() });
+    try {
+      const first = rejectionOf(fetchBackgroundPreview(url, signal));
+      const second = fetchBackgroundPreview(url, new AbortController().signal);
+      if (initiator === 'content') {
+        controller.abort();
+      } else {
+        pair.worker.disconnect();
+      }
+      independent.worker.postMessage(reply);
+      const [failure, image] = await Promise.all([first, second]);
+      if (initiator === 'content') {
+        expect(failure?.reason === signal.reason, 'Keep the initiating cancellation reason');
+      } else {
+        expect(
+          failure?.reason instanceof PreviewImageError && failure.reason.reason === 'unavailable',
+          'Report a remote disconnect before a reply',
+        );
+      }
+      expect(image.size === jpeg.byteLength, 'Keep an independent port open until its reply');
+      expect(
+        removed.includes('abort') && removed.includes('prioritychange'),
+        'Remove local signal listeners',
+      );
+      pair.worker.disconnect();
+      pair.content.disconnect();
+      const receiver = initiator === 'worker' ? 'content' : 'worker';
+      expect(notified.join() === receiver, 'Notify only the remote port once');
+      for (const send of [
+        () => pair.worker.postMessage(reply),
+        () => pair.worker.postMessage('unavailable'),
+        () => pair.content.postMessage('prioritize'),
+      ]) {
+        let rejected = false;
+        try {
+          send();
+        } catch {
+          rejected = true;
+        }
+        expect(rejected, 'Reject sends after disconnect on either side');
+      }
+    } finally {
+      chrome.runtime.connect = connect;
+      controller.abort();
+      independent.worker.disconnect();
+    }
+  }
 }
 
 async function checkSiteUpdates(): Promise<void> {
@@ -2657,6 +2733,7 @@ async function exercisePreviews(): Promise<void> {
   await checkAccessRecovery();
   await checkLostSiteReply();
   await checkBackgroundAccess(jpeg);
+  await checkPortDisconnects(jpeg);
   await checkPreviewMenu();
   await checkInlineActions(webp);
   await checkRevokedUnobservedGrant(png);
