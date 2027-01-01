@@ -154,7 +154,11 @@ dialog main {
 }
 dialog header, dialog .boo-tabs { margin-inline: var(--dialog-gutter); flex-shrink: 0; }
 dialog header { align-items: center; }
-dialog output { margin-inline-start: auto; }
+dialog output {
+  margin-inline-start: auto;
+  max-height: min(4lh, 20vh);
+  overflow-y: auto;
+}
 dialog .boo-tabs { position: static; }
 dialog form {
   min-height: 0;

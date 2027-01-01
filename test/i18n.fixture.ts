@@ -46,7 +46,7 @@ async function exerciseLocale(): Promise<void> {
 
   const styles = document.createElement('style');
   const options = document.createElement('section');
-  const dialog = document.createElement('section');
+  const dialog = document.createElement('dialog');
   const anchor = document.createElement('a');
   document.body.append(options, dialog, anchor);
   const locale = createLocaleStore('en');
@@ -64,7 +64,7 @@ async function exerciseLocale(): Promise<void> {
       languageRoot: document.documentElement,
       signal: lifetime.signal,
     });
-    mountSettingsPanel(dialog, { locale, signal: lifetime.signal });
+    mountSettingsPanel(dialog, { locale, signal: lifetime.signal, dismiss: () => dialog.close() });
 
     const image = new URL('https://example.com/image.jpg');
     anchor.href = image.href;
@@ -176,6 +176,7 @@ async function exerciseLocale(): Promise<void> {
 
     styles.textContent = uiStyles + '\n' + panelStyles;
     document.head.append(styles);
+    dialog.show();
     for (const listener of listeners) {
       listener({ previewHeaderSites: { newValue: ['https://images.example.test'] } });
     }
@@ -235,6 +236,17 @@ async function exerciseLocale(): Promise<void> {
       mode && mode.getBoundingClientRect().top >= list.getBoundingClientRect().top,
       'Bring the expanded rule back into view on keyboard focus',
     );
+
+    dialog.style.cssText = 'width: 280px; max-height: 260px';
+    const status = dialog.querySelector('output');
+    const form = dialog.querySelector('form');
+    expect(status && form, 'Show the status and form in the dialog');
+    status.textContent = sites
+      .map((site) => belarusian.settingsSaveFailed.message + ' — ' + site)
+      .join(' · ');
+    expect(form.clientHeight >= 64, 'Keep the form usable below long localized warnings');
+    status.scrollTop = status.scrollHeight;
+    expect(status.scrollTop > 0, 'Reach all warnings independently of the form');
   } finally {
     styles.remove();
     previews.clear();
