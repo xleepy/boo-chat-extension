@@ -7,6 +7,8 @@ const extensionPaths = [
   'extension/',
   'scripts/build.mjs',
   'scripts/react-build.mjs',
+  'scripts/stage-release.mjs',
+  'LICENSE',
   'package.json',
   'package-lock.json',
   'tsconfig.json',
