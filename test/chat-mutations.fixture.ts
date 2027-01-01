@@ -1,6 +1,6 @@
 import { ROW } from '@/shared/lib/twitch';
 import chatStyles from '../extension/chat.css';
-import { expect, runFixture } from './browser-fixture';
+import { expect, rejectionOf, runFixture } from './browser-fixture';
 
 type StorageListener = (changes: Record<string, chrome.storage.StorageChange>) => void;
 const storageListeners = new Set<StorageListener>();
@@ -44,6 +44,25 @@ function appendRow(root: HTMLElement, message: string) {
 async function startChat(): Promise<void> {
   const { startTwitchChat } = await import('@/pages/twitch-chat');
   await startTwitchChat();
+}
+
+async function exerciseFailedStart(): Promise<void> {
+  const { get } = chrome.storage.local;
+  const error = new Error('Settings unavailable');
+  chrome.storage.local.get = async () => {
+    throw error;
+  };
+  try {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const failure = await rejectionOf(startChat());
+      expect(failure?.reason === error, 'Preserve the initial storage failure');
+    }
+    expect(!storageListeners.size, 'Release all subscriptions after failed starts');
+  } finally {
+    chrome.storage.local.get = get;
+  }
+  await startChat();
+  expect(storageListeners.size === 3, 'Subscribe once each to settings, preview sites and history');
 }
 
 async function exerciseReplyHighlights(root: HTMLElement): Promise<void> {
@@ -245,6 +264,29 @@ async function exerciseBonusDiscovery(root: HTMLElement): Promise<void> {
   expect(claimed, 'Observe the replacement toolbar after a move');
   toolbar.remove();
   row.remove();
+  await nextFrame();
+
+  const panel = root.appendChild(document.createElement('div'));
+  const claimCount = () => claims;
+  panel.append(bonusButton(countClaim));
+  await nextFrame();
+  panel.dataset.testSelector = 'community-points-summary';
+  await nextFrame();
+  expect(claimCount() === 2, 'Discover an existing panel when it acquires its role');
+  for (const attribute of ['class', 'data-test-selector']) {
+    const control = panel.appendChild(document.createElement('button'));
+    control.onclick = countClaim;
+    const icon = control.appendChild(document.createElement('span'));
+    await nextFrame();
+    const previous = claimCount();
+    icon.setAttribute(attribute, 'claimable-bonus__icon');
+    await nextFrame();
+    expect(claimCount() === previous + 1, 'Recognize a bonus icon by its new ' + attribute);
+    control.className = 'processing';
+    await nextFrame();
+    expect(claimCount() === previous + 1, 'Do not claim a pending bonus twice');
+  }
+  panel.remove();
 }
 
 async function exerciseControlSearches(root: HTMLElement): Promise<void> {
@@ -951,6 +993,8 @@ async function exerciseChatUpdates(root: HTMLElement): Promise<void> {
 
 function runScenario(root: HTMLElement): Promise<void> {
   switch (location.pathname) {
+    case '/failed-start':
+      return exerciseFailedStart();
     case '/reply-highlights':
       return exerciseReplyHighlights(root);
     case '/editor-switch':
@@ -1001,6 +1045,9 @@ async function exercise(): Promise<void> {
           onChanged: {
             addListener(listener: StorageListener) {
               storageListeners.add(listener);
+            },
+            removeListener(listener: StorageListener) {
+              storageListeners.delete(listener);
             },
           },
         },

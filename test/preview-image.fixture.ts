@@ -1497,6 +1497,29 @@ async function checkBlockedLink(): Promise<void> {
   });
 }
 
+async function checkInterruptedResponse(): Promise<void> {
+  const site = 'https://interrupted.example.test';
+  const { row } = chatLink(site + '/photo.jpg');
+  const fetch = async () => {
+    const body = new ReadableStream({
+      start(controller) {
+        controller.error(new TypeError('Stream interrupted'));
+      },
+    });
+    return new Response(body, { headers: { 'Content-Type': 'image/jpeg' } });
+  };
+  await withChat({ fetch }, async ({ root, rows }) => {
+    root.append(row);
+    rows.updatePreviewSites({ image: new Set([site]) });
+    rows.enqueue(row);
+    await waitFor(() => row.querySelector('[data-tcl-action="retry"]'), 'Retry a broken body');
+    expect(
+      !row.querySelector('[data-tcl-action="access"]'),
+      'An interrupted body needs no host access',
+    );
+  });
+}
+
 async function checkDisabledImageRetry(): Promise<void> {
   const site = 'https://blocked.example.test';
   const { row } = chatLink(site + '/photo.jpg');
@@ -3121,6 +3144,7 @@ async function exercisePreviews(): Promise<void> {
   await checkRetryWithCachedCopy();
   await checkFailureMessages();
   await checkBlockedLink();
+  await checkInterruptedResponse();
   await checkExtensionlessLinks(jpeg);
   await checkDisabledImageRetry();
   await checkAccessRecovery();

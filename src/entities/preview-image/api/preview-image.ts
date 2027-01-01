@@ -25,15 +25,30 @@ export function previewPayloadFailure(type: string, size: number): PreviewImageF
   }
 }
 
-function requestPreview(url: URL, method: 'GET' | 'HEAD', signal: AbortSignal): Promise<Response> {
-  return fetch(url.href, {
-    method,
-    mode: 'cors',
-    credentials: 'omit',
-    redirect: 'error',
-    referrerPolicy: 'no-referrer',
-    signal,
-  });
+// Fetch failed before a response arrived. The browser does not disclose whether CORS caused it.
+export class PreviewRequestError extends Error {}
+
+async function requestPreview(
+  url: URL,
+  method: 'GET' | 'HEAD',
+  signal: AbortSignal,
+): Promise<Response> {
+  try {
+    const response = await fetch(url.href, {
+      method,
+      mode: 'cors',
+      credentials: 'omit',
+      redirect: 'error',
+      referrerPolicy: 'no-referrer',
+      signal,
+    });
+    return response;
+  } catch (error) {
+    if (error instanceof TypeError && !signal.aborted) {
+      throw new PreviewRequestError('Preview request failed', { cause: error });
+    }
+    throw error;
+  }
 }
 
 function readPreviewHeaders(response: Response) {

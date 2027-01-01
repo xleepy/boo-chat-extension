@@ -584,6 +584,9 @@ async function checkRecentEmoteHistory({ send, evaluate }) {
       [{ provider: 'sevenTV', id: '100000000000000000000004', code: 'MegaWave' }],
     ],
     ['foreign-emote', 'MegaWave ', []],
+    ['stale-emote', 'MegaWave ', []],
+    ['changed-source', 'MegaWave ', []],
+    ['overlay-emote', 'FixtureWave ', [emote]],
     ['hidden-emote', 'ZrehplaR ', []],
   ]) {
     await evaluate('recentEmotesFixture.reset()');
@@ -817,6 +820,11 @@ async function checkSecondComposer(input) {
 testInBrowser(
   'preview consent is independent of host access and shared images honor cancellation and priority',
   'preview-lifecycle.fixture.ts',
+  (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
+);
+testInBrowser(
+  'a reused preview anchor waits for its own visibility report',
+  'preview-zone.fixture.ts',
   (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
 );
 testInBrowser(
@@ -1121,6 +1129,12 @@ testInBrowser(
   'chat-mutations.fixture.ts',
   (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
   { pathname: '/reply-highlights' },
+);
+testInBrowser(
+  'failed chat starts leave no storage subscriptions behind',
+  'chat-mutations.fixture.ts',
+  (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
+  { pathname: '/failed-start' },
 );
 testInBrowser(
   'chat updates preserve preview focus, refresh pinned rows and discover bonus controls',

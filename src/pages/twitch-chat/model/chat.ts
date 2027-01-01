@@ -9,6 +9,7 @@ import type { Settings } from '@/entities/settings';
 import { watchPreviewSites } from '@/entities/preview-site';
 import { createLocaleStore } from '@/shared/i18n';
 import {
+  CHAT_CONTROL_ATTRIBUTES,
   CHAT_ROOT,
   chatControlCandidates,
   chatRoute,
@@ -128,7 +129,7 @@ class Chat {
         characterData: true,
         attributes: true,
         attributeFilter: [
-          'data-a-target',
+          ...CHAT_CONTROL_ATTRIBUTES,
           'data-a-user',
           'class',
           'href',

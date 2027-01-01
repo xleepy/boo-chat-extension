@@ -4,14 +4,24 @@ type ZoneListener = (zone: PreviewZone) => void;
 // `scrollMargin` extends the band into Twitch's nested chat scroller, `rootMargin` into the page.
 const bufferMargin = '200px 0px';
 
-const listeners = new Map<Element, { readonly onChange: ZoneListener }>();
+const listeners = new Map<
+  Element,
+  { readonly onChange: ZoneListener; readonly generation: number }
+>();
+let generation = 0;
 let observers: readonly IntersectionObserver[] | undefined;
 
 function report(zone: PreviewZone, isIntersecting: boolean): IntersectionObserverCallback {
   return (entries) => {
+    // A listener can rebind a later anchor while Chrome is delivering the same batch.
+    const batch = generation;
     for (const entry of entries) {
-      if (entry.isIntersecting === isIntersecting) {
-        listeners.get(entry.target)?.onChange(zone);
+      if (entry.isIntersecting !== isIntersecting) {
+        continue;
+      }
+      const listener = listeners.get(entry.target);
+      if (listener && listener.generation <= batch) {
+        listener.onChange(zone);
       }
     }
   };
@@ -39,7 +49,8 @@ function createObservers(): readonly IntersectionObserver[] {
  */
 export function watchPreviewZone(target: Element, onChange: ZoneListener): () => void {
   observers ??= createObservers();
-  const listener = { onChange };
+  generation++;
+  const listener = { onChange, generation };
   listeners.set(target, listener);
   for (const observer of observers) {
     // A new registration reports the current state; `observe` alone skips a watched target.

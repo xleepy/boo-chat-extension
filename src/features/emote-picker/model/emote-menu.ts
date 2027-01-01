@@ -30,15 +30,19 @@ interface EmoteMenuOptions {
 export class EmoteMenu {
   private menu?: OpenMenu;
   private recentEmotes = emptyRecentEmotes;
+  private watchingHistory = false;
 
-  constructor(private readonly options: EmoteMenuOptions) {
-    watchRecentEmotes((history) => {
-      this.recentEmotes = history;
-      this.refresh();
-    });
-  }
+  constructor(private readonly options: EmoteMenuOptions) {}
 
   connect(root: HTMLElement, signal: AbortSignal): void {
+    // History belongs to the page. Subscribe once after startup, across chat replacements.
+    if (!this.watchingHistory) {
+      this.watchingHistory = true;
+      watchRecentEmotes((history) => {
+        this.recentEmotes = history;
+        this.refresh();
+      });
+    }
     root.addEventListener(
       'click',
       (event) => {

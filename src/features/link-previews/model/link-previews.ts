@@ -2,6 +2,7 @@ import type { LocaleStore } from '@/shared/i18n';
 import {
   failureReason,
   isEligibleBackgroundPreviewUrl,
+  PreviewRequestError,
   requestBackgroundPreviewAccess,
 } from '@/entities/preview-image';
 import { changePreviewSite, reconcilePreviewSite } from '@/entities/preview-site';
@@ -401,8 +402,8 @@ class LinkPreview {
     error: unknown,
     selectedOrReturning: boolean,
   ): InactivePreview {
-    const directBlocked = request === 'image' && error instanceof TypeError;
-    if (directBlocked && this.isBackgroundUrlEligible) {
+    const directRequestFailed = request === 'image' && error instanceof PreviewRequestError;
+    if (directRequestFailed && this.isBackgroundUrlEligible) {
       return { kind: 'offer', offer: failureOffer('blocked') };
     }
     // Automatic checks of unknown links can encounter ordinary web pages.
