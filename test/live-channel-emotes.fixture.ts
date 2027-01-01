@@ -361,6 +361,131 @@ function checkSevenTVSubscriptionChange(): void {
   }
 }
 
+async function checkRefreshRetries(
+  loader: EmoteCatalogLoader,
+  root: HTMLElement,
+  route: ReturnType<typeof chatRoute>,
+): Promise<void> {
+  loader.updateSettings({ ...defaults, ffz: false, betterTTV: false });
+  loader.mount(root, route);
+  const socket = latestSocket('events.7tv.io');
+  expect(socket, 'Resume the 7TV subscription with the cached set');
+  const realNow = Date.now;
+  const send = chrome.runtime.sendMessage;
+  const originalFetch = globalThis.fetch;
+  let elapsed = Math.ceil(performance.now());
+  let pending: Promise<unknown> | undefined;
+  let now = Date.now() + 1_000;
+  Date.now = () => now;
+  performance.now = () => elapsed;
+  // Recheck the mounted chat at each deadline without waiting 30 seconds for the retry.
+  async function advance(ms: number) {
+    elapsed += ms;
+    now += ms;
+    loader.mount(root, route);
+    // Wait for the worker and let the loader consume its reply before changing the clock.
+    await pending;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+
+  const notify = () => socket.receive({ op: 5, d: { command: 'SUBSCRIBE' } });
+  function notifyDuringRollback() {
+    now -= 60_000;
+    notify();
+    now += 60_000;
+  }
+
+  try {
+    for (const loss of [
+      'request',
+      'reply',
+      'rollback',
+      'restoredClock',
+      'newEvent',
+      'rollbackAfterLoss',
+      'rollbackWhilePending',
+      'rollbackAfterLostReply',
+    ]) {
+      const code = 'AfterLost' + loss;
+      let attempts = 0;
+      let reads = 0;
+      const lostReply = loss === 'reply' || loss === 'rollbackAfterLostReply';
+      let remoteCode = loss === 'rollbackAfterLostReply' ? 'BeforeSecondEvent' : code;
+      globalThis.fetch = async () => {
+        reads++;
+        return response(sevenTVSet(secondSet, remoteCode));
+      };
+      Object.assign(chrome.runtime, {
+        async sendMessage(request: unknown) {
+          attempts++;
+          if (attempts === 1 && !lostReply) {
+            if (loss === 'rollbackWhilePending') {
+              notifyDuringRollback();
+            }
+            throw new Error('Lost request');
+          }
+          pending = send(request);
+          const reply: unknown = await pending;
+          if (attempts === 1) {
+            throw new Error('Lost reply');
+          }
+          return reply;
+        },
+      });
+
+      notify();
+      if (loss === 'restoredClock') {
+        now -= 60_000;
+      }
+      await advance(501);
+      expect(attempts === 1, 'Send the initial refresh for ' + loss);
+      expect(!loader.current.catalog.byCode.has(code), 'Wait for a confirmed snapshot');
+      if (loss === 'rollback') {
+        now -= 60_000;
+      } else if (loss === 'restoredClock') {
+        now += 60_000;
+      }
+      if (loss === 'newEvent') {
+        notify();
+        await advance(501);
+      } else if (loss === 'rollbackAfterLoss' || loss === 'rollbackAfterLostReply') {
+        await advance(100);
+        remoteCode = code;
+        notifyDuringRollback();
+        await advance(501);
+      } else if (loss === 'rollbackWhilePending') {
+        await advance(501);
+      } else {
+        await advance(29_999);
+        expect(attempts === 1, 'Respect the retry interval after ' + loss);
+        await advance(2);
+      }
+      expect(loader.current.catalog.byCode.has(code), 'Recover fresh 7TV emotes after ' + loss);
+      const expectedReads = loss === 'rollbackAfterLostReply' ? 2 : 1;
+      expect(reads === expectedReads, 'Expect ' + expectedReads + ' network reads after ' + loss);
+      if (loss === 'rollback') {
+        // A successful retry must release the pre-rollback timestamp. A later
+        // notification can share a fresh read by another tab on the new clock.
+        remoteCode = 'SharedAfterRollback';
+        const changedAt = now;
+        notify();
+        await advance(1);
+        await refreshSevenTV(changedAt);
+        await advance(500);
+        expect(
+          reads === 2 && loader.current.catalog.byCode.has(remoteCode),
+          'Share the next refresh after a successful retry on a new clock',
+        );
+      }
+    }
+  } finally {
+    Reflect.deleteProperty(performance, 'now');
+    Date.now = realNow;
+    globalThis.fetch = originalFetch;
+    chrome.runtime.sendMessage = send;
+  }
+}
+
 async function exercise(): Promise<void> {
   await checkChannelResponses();
   let onMessage: WorkerMessageHandler | undefined;
@@ -639,6 +764,7 @@ async function exercise(): Promise<void> {
       newSubscription.closed && reenabled.closed,
       'Unmounting chat should close subscriptions',
     );
+    await checkRefreshRetries(loader, root, route);
   } finally {
     loader.mount(undefined, route);
     root.remove();
