@@ -700,6 +700,7 @@ testInBrowser(
           'load-other-background',
           { name: 'forget-background-autoshow', input: space },
           { name: 'revoke-background', input: space },
+          'retargeted-once',
           'banner-once',
           'banner-later',
           'banner-remember',

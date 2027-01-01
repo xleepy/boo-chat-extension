@@ -1867,6 +1867,70 @@ function watchWithMissedSnapshot(onChange: (patch: Partial<PreviewSites>) => voi
   }
 }
 
+async function checkRetargetedPreview(png: Uint8Array<ArrayBuffer>): Promise<void> {
+  const origin = 'https://old.example.test';
+  const next = 'https://new.example.test/next.png';
+  const requests: string[] = [];
+  const fetch: typeof window.fetch = async (url) => {
+    requests.push(String(url));
+    return new Response(png, { headers: { 'Content-Type': 'image/png' } });
+  };
+  await withChat({ fetch }, async ({ root, rows }) => {
+    const { row, link } = chatLink(origin + '/once.png');
+    root.append(row);
+    rows.enqueue(row);
+    const offer = () => row.querySelector<HTMLButtonElement>('[data-tcl-action="once"]');
+    await waitFor(offer, 'Show the original one-time action');
+    const button = offer();
+    expect(button, 'Focus the original action before Twitch edits its link');
+    button.focus();
+    link.href = next;
+    link.textContent = next;
+    // Leave the row pending until Chrome has delivered the trusted click.
+    let clicked = false;
+    button.addEventListener('click', (event) => {
+      clicked = event.isTrusted;
+    });
+    result.dataset.previewConsent = 'retargeted-once';
+    await waitFor(() => clicked, 'Activate the stale offer before processing the row');
+    expect(!requests.length, 'Do not download the previous address after an in-place link edit');
+    rows.enqueue(row);
+    await waitFor(() => !button.isConnected && offer(), 'Offer the edited URL independently');
+    expect(!requests.length, 'Do not transfer consent to the new address');
+  });
+
+  for (const outcome of ['success', 'failure']) {
+    const { row, link } = chatLink(origin + '/' + outcome + '.png');
+    const sibling = chatLink(link.href);
+    const gate = Promise.withResolvers<Response>();
+    let started = false;
+    const pending: typeof window.fetch = () => {
+      started = true;
+      return gate.promise;
+    };
+    await withChat(
+      { fetch: pending, settings: { ...defaults, mediaMode: 'preview' } },
+      async ({ root, rows }) => {
+        root.append(row, sibling.row);
+        rows.updatePreviewSites({ image: new Set([origin]) });
+        rows.invalidate();
+        await waitFor(() => started, 'Start a shared preview');
+        link.href = next;
+        link.textContent = next;
+        if (outcome === 'success') {
+          gate.resolve(new Response(png, { headers: { 'Content-Type': 'image/png' } }));
+        } else {
+          gate.resolve(new Response(null, { status: 404 }));
+        }
+        const selector = outcome === 'success' ? '.tcl-preview-picture' : '.tcl-preview-status';
+        await waitFor(() => sibling.row.querySelector(selector), 'Apply the shared ' + outcome);
+        expect(!link.matches('.tcl-source-hidden'), 'Keep the edited link visible');
+        expect(!row.querySelector('.tcl-preview'), 'Discard the stale ' + outcome);
+      },
+    );
+  }
+}
+
 async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> {
   const discordOrigin = 'https://media.discordapp.net';
   const onceUrl =
@@ -2652,6 +2716,7 @@ async function exercisePreviews(): Promise<void> {
   await checkLostSiteReply();
   await checkBackgroundAccess(jpeg);
   await checkPreviewMenu();
+  await checkRetargetedPreview(png);
   await checkInlineActions(webp);
   await checkRevokedUnobservedGrant(png);
   await checkReusedPreviewRow('sam', 'first');
