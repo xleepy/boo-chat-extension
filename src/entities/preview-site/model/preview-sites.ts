@@ -212,7 +212,10 @@ async function isSiteChangeSaved(change: PreviewSiteChange): Promise<boolean> {
   if (permissions.background === false) {
     // Twitch content scripts cannot inspect Chrome's optional host permissions.
     const reply: unknown = await chrome.runtime.sendMessage({ type: 'has-preview-grant', site });
-    if (!isRecord(reply) || reply.ok !== true || reply.value !== false) {
+    if (!isRecord(reply) || reply.ok !== true || typeof reply.value !== 'boolean') {
+      throw new Error('Preview grant check unavailable');
+    }
+    if (reply.value) {
       return false;
     }
   }

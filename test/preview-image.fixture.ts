@@ -30,7 +30,7 @@ import {
   MessageChanges,
   MessageRenderer,
 } from '../src/widgets/chat-messages/model/message-content';
-import { expect, rejectionOf, runFixture } from './browser-fixture';
+import { createWaitFor, expect, rejectionOf, runFixture } from './browser-fixture';
 
 // Two-frame, 4×4 APNG and GIF samples.
 const samples = {
@@ -199,13 +199,7 @@ function checkUnsupportedImageLink(extension: string): void {
   }
 }
 
-async function waitFor(check: () => unknown, message: string): Promise<void> {
-  const deadline = performance.now() + 1_000;
-  while (!check() && performance.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 16));
-  }
-  expect(check(), message);
-}
+const waitFor = createWaitFor(1_000);
 
 function makeAnchor(url: string): HTMLAnchorElement {
   const anchor = document.createElement('a');
@@ -244,6 +238,115 @@ async function withChat(
     root.remove();
     style.remove();
   }
+}
+
+async function checkMenuPosition(edge: 'bottom' | 'top' | 'middle'): Promise<void> {
+  const narrow = edge === 'middle';
+  const host = narrow
+    ? 'a-very-long-image-site-with-a-long-label.example.test'
+    : 'images.example.test';
+  const { row } = chatLink('https://' + host + '/photo.png');
+  const fetch = async () => {
+    throw new Error('Opening a preview menu must not load the image');
+  };
+  await withChat({ fetch }, async ({ root, rows }) => {
+    root.style.cssText = 'height: 150px; width: 340px; overflow: auto; overflow-anchor: none';
+    if (narrow) {
+      root.style.width = '185px';
+      root.style.zoom = '1.25';
+    }
+    row.style.cssText = 'padding-block: 200px; overflow-wrap: anywhere';
+    root.append(row);
+    root.scrollTop = 200;
+    rows.enqueue(row);
+    await waitFor(() => row.querySelector('.tcl-preview-more'), 'Offer a preview in the scroller');
+    const toggle = row.querySelector<HTMLButtonElement>('.tcl-preview-more');
+    const banner = row.querySelector('.tcl-preview-banner');
+    expect(toggle && banner, 'Show a preview menu toggle');
+    const frame = root.getBoundingClientRect();
+    const zoom = root.currentCSSZoom;
+    const initial = banner.getBoundingClientRect();
+    const available = frame.height - initial.height;
+    const top = (initial.top - frame.top) / zoom;
+    let offset = 2;
+    if (edge === 'bottom') {
+      offset = available - 2;
+    } else if (narrow) {
+      offset = available / 2;
+    }
+    root.scrollTop += top - offset / zoom;
+    const position = root.scrollTop;
+    toggle.focus({ preventScroll: true });
+    result.dataset.previewConsent = 'menu-' + edge;
+    const action = () => row.querySelector('[data-tcl-action="remember"]');
+    await waitFor(() => action() === document.activeElement, 'Enter focuses the permission action');
+    const remember = action();
+    const menu = row.querySelector('.tcl-preview-menu');
+    expect(menu && remember, 'Open the automatic preview menu');
+    const box = menu.getBoundingClientRect();
+    expect(
+      box.top >= frame.top && box.bottom <= frame.bottom,
+      'Fit the menu inside the chat at ' + edge,
+    );
+    const button = remember.getBoundingClientRect();
+    const visibleTop = Math.max(button.top, box.top);
+    const visibleBottom = Math.min(button.bottom, box.bottom);
+    expect(visibleBottom - visibleTop >= 24, 'Keep a usable part of the button visible');
+    const stack = document.elementsFromPoint(
+      button.x + button.width / 2,
+      (visibleTop + visibleBottom) / 2,
+    );
+    expect(stack[0] === remember, 'Reach the focused action with the pointer');
+    if (narrow) {
+      expect(menu.scrollHeight > menu.clientHeight, 'Scroll long site names within a small menu');
+    } else {
+      expect(
+        button.top >= frame.top && button.bottom <= frame.bottom,
+        'Show the full action at ' + edge,
+      );
+    }
+    if (edge === 'bottom') {
+      root.scrollTop += available - 4;
+      await waitFor(
+        () => menu.getBoundingClientRect().top >= banner.getBoundingClientRect().bottom,
+        'Reposition the open menu after scrolling to the top edge',
+      );
+      root.scrollTop = position;
+      await waitFor(
+        () => menu.getBoundingClientRect().bottom <= banner.getBoundingClientRect().top,
+        'Return the menu above the same row at the bottom edge',
+      );
+      expect(document.activeElement === remember, 'Keep focus on the same permission action');
+    }
+    if (edge === 'top') {
+      // A preview in an earlier message expands after the menu is already open.
+      const earlier = document.createElement('div');
+      root.prepend(earlier);
+      await nextFrames(3);
+      earlier.style.height = available - 4 + 'px';
+      await waitFor(
+        () => remember.getBoundingClientRect().bottom <= frame.bottom,
+        'Keep the focused action visible when an earlier message grows without scrolling',
+      );
+      await nextFrames(3);
+      expect(
+        remember.getBoundingClientRect().bottom <= frame.bottom && root.scrollTop === position,
+        'Keep the menu in place without moving the chat',
+      );
+      earlier.remove();
+      await waitFor(
+        () => remember.getBoundingClientRect().top >= frame.top,
+        'Keep the focused action visible when the earlier message disappears',
+      );
+      expect(document.activeElement === remember, 'Keep focus through layout shifts');
+    }
+    result.dataset.previewConsent = 'close-' + edge;
+    await waitFor(
+      () => !menu.isConnected && document.activeElement === toggle,
+      'Escape restores focus',
+    );
+    expect(root.scrollTop === position, 'Keep the chat in place when opening and closing the menu');
+  });
 }
 
 async function checkPinnedLinks(): Promise<void> {
@@ -498,31 +601,38 @@ function previewPorts(name: string, sender: chrome.runtime.MessageSender) {
   const workerDisconnect = fixtureEvent<[]>();
   const contentDisconnect = fixtureEvent<[]>();
   let closed = false;
-  function disconnect() {
+  // A single channel has two endpoints. Only the peer observes a local close.
+  function disconnect(peer: typeof workerDisconnect) {
     if (closed) {
       return;
     }
     closed = true;
-    workerDisconnect.emit();
-    contentDisconnect.emit();
+    peer.emit();
+  }
+  function ensureConnected() {
+    if (closed) {
+      throw new Error('Attempting to use a disconnected port object');
+    }
   }
   const worker = {
     name,
     sender,
-    disconnect,
+    disconnect: () => disconnect(contentDisconnect),
     onDisconnect: workerDisconnect,
     onMessage: workerMessages,
     postMessage(message: unknown) {
+      ensureConnected();
       backgroundPortReplies.push(message);
       contentMessages.emit(structuredClone(overrideBackgroundPortReply ?? message));
     },
   };
   const content = {
     name,
-    disconnect,
+    disconnect: () => disconnect(workerDisconnect),
     onDisconnect: contentDisconnect,
     onMessage: contentMessages,
     postMessage(message: unknown) {
+      ensureConnected();
       if (message !== 'prioritize') {
         expect(
           isRecord(message) && typeof message.url === 'string',
@@ -534,6 +644,75 @@ function previewPorts(name: string, sender: chrome.runtime.MessageSender) {
     },
   };
   return { worker, content };
+}
+
+async function checkPortDisconnects(jpeg: Uint8Array<ArrayBuffer>): Promise<void> {
+  const { connect } = chrome.runtime;
+  const url = new URL('https://ports.example.test/image.jpg');
+  const reply = new Blob([jpeg], { type: 'image/jpeg' });
+  for (const initiator of ['worker', 'content'] as const) {
+    const pair = previewPorts('preview', {});
+    const independent = previewPorts('preview', {});
+    const peers = [pair.content, independent.content];
+    const notified: string[] = [];
+    pair.worker.onDisconnect.addListener(() => notified.push('worker'));
+    pair.content.onDisconnect.addListener(() => notified.push('content'));
+    const controller = new AbortController();
+    const { signal } = controller;
+    const removed: string[] = [];
+    Object.assign(signal, {
+      removeEventListener(type: string, listener: EventListener) {
+        removed.push(type);
+        EventTarget.prototype.removeEventListener.call(signal, type, listener);
+      },
+    });
+    Object.assign(chrome.runtime, { connect: () => peers.shift() });
+    try {
+      const first = rejectionOf(fetchBackgroundPreview(url, signal));
+      const second = fetchBackgroundPreview(url, new AbortController().signal);
+      if (initiator === 'content') {
+        controller.abort();
+      } else {
+        pair.worker.disconnect();
+      }
+      independent.worker.postMessage(reply);
+      const [failure, image] = await Promise.all([first, second]);
+      if (initiator === 'content') {
+        expect(failure?.reason === signal.reason, 'Keep the initiating cancellation reason');
+      } else {
+        expect(
+          failure?.reason instanceof PreviewImageError && failure.reason.reason === 'unavailable',
+          'Report a remote disconnect before a reply',
+        );
+      }
+      expect(image.size === jpeg.byteLength, 'Keep an independent port open until its reply');
+      expect(
+        removed.includes('abort') && removed.includes('prioritychange'),
+        'Remove local signal listeners',
+      );
+      pair.worker.disconnect();
+      pair.content.disconnect();
+      const receiver = initiator === 'worker' ? 'content' : 'worker';
+      expect(notified.join() === receiver, 'Notify only the remote port once');
+      for (const send of [
+        () => pair.worker.postMessage(reply),
+        () => pair.worker.postMessage('unavailable'),
+        () => pair.content.postMessage('prioritize'),
+      ]) {
+        let rejected = false;
+        try {
+          send();
+        } catch {
+          rejected = true;
+        }
+        expect(rejected, 'Reject sends after disconnect on either side');
+      }
+    } finally {
+      chrome.runtime.connect = connect;
+      controller.abort();
+      independent.worker.disconnect();
+    }
+  }
 }
 
 async function checkSiteUpdates(): Promise<void> {
@@ -1342,6 +1521,56 @@ async function checkDisabledImageRetry(): Promise<void> {
   });
 }
 
+async function checkRevocationReadback(): Promise<void> {
+  const { sendMessage } = chrome.runtime;
+  const { get } = chrome.storage.local;
+  const site = 'https://readback.example.test';
+  const revoke = () => changePreviewSite({ action: 'forget', purpose: 'background', site });
+  let writes = 0;
+  let checks = 0;
+  let grant: unknown;
+  const lost = new Error('Permission lookup failed');
+  Object.assign(chrome.runtime, {
+    async sendMessage(message: { type: string }) {
+      if (message.type === 'change-preview-site') {
+        writes++;
+        return { ok: false, error: 'storage' };
+      }
+      expect(message.type === 'has-preview-grant', 'Check only the optional grant');
+      checks++;
+      if (grant === lost) {
+        throw lost;
+      }
+      return grant;
+    },
+  });
+  try {
+    const unknownGrants = [{ ok: false }, null, { ok: true, value: 'false' }, lost];
+    for (grant of unknownGrants) {
+      const result = await revoke();
+      expect(result === 'unconfirmed', 'A failed grant check leaves the outcome unknown');
+    }
+    grant = { ok: true, value: true };
+    const rejected = await rejectionOf(revoke());
+    expect(rejected?.reason instanceof Error, 'An existing grant confirms a failed removal');
+    grant = { ok: true, value: false };
+    const removed = await revoke();
+    expect(removed === 'saved', 'Both an absent grant and an empty list confirm revocation');
+    chrome.storage.local.get = async () => {
+      throw new Error('Cannot read preview sites');
+    };
+    const unavailable = await revoke();
+    expect(unavailable === 'unconfirmed', 'An absent grant alone cannot confirm list changes');
+    expect(
+      writes === unknownGrants.length + 3 && checks === writes,
+      'Never repeat a write or check',
+    );
+  } finally {
+    chrome.storage.local.get = get;
+    chrome.runtime.sendMessage = sendMessage;
+  }
+}
+
 async function checkLostSiteReply(): Promise<void> {
   const site = 'https://lost-reply.example.test';
   const pattern = site + '/*';
@@ -1938,6 +2167,70 @@ function watchWithMissedSnapshot(onChange: (patch: Partial<PreviewSites>) => voi
   }
 }
 
+async function checkRetargetedPreview(png: Uint8Array<ArrayBuffer>): Promise<void> {
+  const origin = 'https://old.example.test';
+  const next = 'https://new.example.test/next.png';
+  const requests: string[] = [];
+  const fetch: typeof window.fetch = async (url) => {
+    requests.push(String(url));
+    return new Response(png, { headers: { 'Content-Type': 'image/png' } });
+  };
+  await withChat({ fetch }, async ({ root, rows }) => {
+    const { row, link } = chatLink(origin + '/once.png');
+    root.append(row);
+    rows.enqueue(row);
+    const offer = () => row.querySelector<HTMLButtonElement>('[data-tcl-action="once"]');
+    await waitFor(offer, 'Show the original one-time action');
+    const button = offer();
+    expect(button, 'Focus the original action before Twitch edits its link');
+    button.focus();
+    link.href = next;
+    link.textContent = next;
+    // Leave the row pending until Chrome has delivered the trusted click.
+    let clicked = false;
+    button.addEventListener('click', (event) => {
+      clicked = event.isTrusted;
+    });
+    result.dataset.previewConsent = 'retargeted-once';
+    await waitFor(() => clicked, 'Activate the stale offer before processing the row');
+    expect(!requests.length, 'Do not download the previous address after an in-place link edit');
+    rows.enqueue(row);
+    await waitFor(() => !button.isConnected && offer(), 'Offer the edited URL independently');
+    expect(!requests.length, 'Do not transfer consent to the new address');
+  });
+
+  for (const outcome of ['success', 'failure']) {
+    const { row, link } = chatLink(origin + '/' + outcome + '.png');
+    const sibling = chatLink(link.href);
+    const gate = Promise.withResolvers<Response>();
+    let started = false;
+    const pending: typeof window.fetch = () => {
+      started = true;
+      return gate.promise;
+    };
+    await withChat(
+      { fetch: pending, settings: { ...defaults, mediaMode: 'preview' } },
+      async ({ root, rows }) => {
+        root.append(row, sibling.row);
+        rows.updatePreviewSites({ image: new Set([origin]) });
+        rows.invalidate();
+        await waitFor(() => started, 'Start a shared preview');
+        link.href = next;
+        link.textContent = next;
+        if (outcome === 'success') {
+          gate.resolve(new Response(png, { headers: { 'Content-Type': 'image/png' } }));
+        } else {
+          gate.resolve(new Response(null, { status: 404 }));
+        }
+        const selector = outcome === 'success' ? '.tcl-preview-picture' : '.tcl-preview-status';
+        await waitFor(() => sibling.row.querySelector(selector), 'Apply the shared ' + outcome);
+        expect(!link.matches('.tcl-source-hidden'), 'Keep the edited link visible');
+        expect(!row.querySelector('.tcl-preview'), 'Discard the stale ' + outcome);
+      },
+    );
+  }
+}
+
 async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> {
   const discordOrigin = 'https://media.discordapp.net';
   const onceUrl =
@@ -2175,6 +2468,95 @@ async function checkRevokedUnobservedGrant(png: Uint8Array<ArrayBuffer>): Promis
   });
 }
 
+async function checkMissedHeaderSite(outcome: 'restored' | 'revoked' | 'failed' | 'closed') {
+  const { mountSettingsPanel } = await import('@/widgets/settings-panel');
+  const host = 'existing.example.test';
+  const site = 'https://' + host;
+  await changePreviewSite({ action: 'allow', purpose: 'headers', site });
+  const panel = document.createElement('div');
+  const lifetime = new AbortController();
+  const release = Promise.withResolvers<void>();
+  const { local } = chrome.storage;
+  const { get, set } = local;
+  let snapshots = 0;
+  let captured = false;
+  let writes = 0;
+  Object.assign(local, {
+    async get(keys: string | string[]) {
+      if (
+        !Array.isArray(keys) ||
+        !keys.includes('previewHeaderSites') ||
+        !keys.includes('previewSites')
+      ) {
+        return get(keys);
+      }
+      snapshots++;
+      if (snapshots === 1) {
+        throw new Error('Lost initial preview site snapshot');
+      }
+      const snapshot = await get(keys);
+      captured = true;
+      await release.promise;
+      if (outcome === 'failed') {
+        throw new Error('Lost refreshed preview site snapshot');
+      }
+      return snapshot;
+    },
+    async set(patch: Record<string, unknown>) {
+      writes++;
+      await set(patch);
+    },
+  });
+  document.body.append(panel);
+  try {
+    mountSettingsPanel(panel, { locale: createLocaleStore('en'), signal: lifetime.signal });
+    panel.querySelector<HTMLButtonElement>('#tab-media')?.click();
+    panel.querySelector<HTMLElement>('#media summary')?.click();
+    const input = panel.querySelector<HTMLInputElement>('[name="previewHeaderSite"]');
+    const add = panel.querySelector<HTMLButtonElement>('.tcl-allow-preview-site button');
+    expect(input && add && !siteRow(panel, site), 'Start without the previously saved site');
+    input.value = host;
+    input.focus();
+    result.dataset.previewConsent = 'site-' + outcome;
+    await waitFor(() => captured, 'Refresh an existing site after missing its initial snapshot');
+    expect(writes === 0, 'An already saved site needs no storage write');
+
+    if (outcome === 'closed') {
+      lifetime.abort();
+      release.resolve();
+      await nextFrames(1);
+      expect(!panel.childElementCount && input.value === host, 'Leave the closed panel alone');
+      return;
+    }
+    if (outcome === 'revoked') {
+      await changePreviewSite({ action: 'forget', purpose: 'headers', site });
+    }
+    if (outcome === 'restored') {
+      input.value = 'new.example.test';
+    }
+    release.resolve();
+    await waitFor(() => add.ariaDisabled === 'false', 'Finish adding the site');
+    if (outcome === 'restored') {
+      expect(siteRow(panel, site), 'Show the saved permission so it can be revoked');
+      expect(input.value === 'new.example.test', 'Preserve a newer address');
+      input.value = host;
+      result.dataset.previewConsent = 'site-known';
+      await waitFor(() => input.value === '', 'A matching list confirms the entry immediately');
+    } else {
+      expect(!siteRow(panel, site), 'Never infer a grant after a revocation or a failed read');
+      expect(input.value === host, 'Keep the address when the permission is still missing');
+    }
+    expect(snapshots === 2, 'Read again only for a missing site');
+    expect(writes === (outcome === 'revoked' ? 1 : 0), 'Only the concurrent revocation writes');
+  } finally {
+    lifetime.abort();
+    release.resolve();
+    panel.remove();
+    Object.assign(local, { get, set });
+    await changePreviewSite({ action: 'forget', purpose: 'headers', site });
+  }
+}
+
 async function checkRemovedSitePrompt(png: Uint8Array<ArrayBuffer>): Promise<void> {
   const site = 'https://saved.example.test';
   const first = chatLink(site + '/first.png');
@@ -2342,6 +2724,18 @@ async function checkReusedPreviewRow(author: string, intermediateId: string): Pr
         expect(width() === 8, 'Fetch the current image when a new message reuses the same row');
       }
     }
+    props.message = { id: '' };
+    body.replaceChildren('Changed ', makeAnchor(link.href));
+    rows.enqueue(row);
+    await waitFor(() => width() === 12, 'Reload after an edit while the message ID is missing');
+    props.message = { id: 'third' };
+    body.replaceChildren('Changed ', makeAnchor(link.href));
+    rows.enqueue(row);
+    await waitFor(width, 'Restore the edited link when its ID becomes available');
+    expect(
+      width() === 12 && downloads === 3,
+      'Keep the current preview when a new message already replaced the previous text',
+    );
   });
 }
 
@@ -2713,6 +3107,9 @@ async function exercisePreviews(): Promise<void> {
   }
   await checkSiteRenderScope();
   await checkPinnedLinks();
+  await checkMenuPosition('bottom');
+  await checkMenuPosition('top');
+  await checkMenuPosition('middle');
   await checkDirectJpeg(jpeg);
   await checkFailedImageRetry();
   await checkRetryWithCachedCopy();
@@ -2722,8 +3119,11 @@ async function exercisePreviews(): Promise<void> {
   await checkDisabledImageRetry();
   await checkAccessRecovery();
   await checkLostSiteReply();
+  await checkRevocationReadback();
   await checkBackgroundAccess(jpeg);
+  await checkPortDisconnects(jpeg);
   await checkPreviewMenu();
+  await checkRetargetedPreview(png);
   await checkInlineActions(webp);
   await checkRevokedUnobservedGrant(png);
   await checkReusedPreviewRow('sam', 'first');
@@ -2732,6 +3132,9 @@ async function exercisePreviews(): Promise<void> {
   await checkFailedRestoreFocus('both');
   await checkFailedRestoreFocus('preview');
   await checkRemovedSitePrompt(png);
+  for (const outcome of ['restored', 'revoked', 'failed', 'closed'] as const) {
+    await checkMissedHeaderSite(outcome);
+  }
   await checkOffscreenPreviews('both');
   await checkOffscreenPreviews('preview');
   await checkOversizedDecodedPreview(png);

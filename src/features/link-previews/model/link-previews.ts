@@ -71,8 +71,23 @@ class LinkPreview {
     this.sync();
   }
 
+  // Twitch can retarget an existing anchor before the row queue processes its mutation.
+  // Compare the original link, since the download can use a separate CDN URL.
+  private checkTarget(): boolean {
+    const { placement } = this;
+    if (!placement) {
+      return false;
+    }
+    if (placement.anchor.href === this.source.target.href) {
+      return true;
+    }
+    this.stop();
+    this.view?.hide(placement);
+    return false;
+  }
+
   sync(): void {
-    if (!this.placement) {
+    if (!this.checkTarget()) {
       return;
     }
     this.syncBackgroundAccess();
@@ -147,7 +162,10 @@ class LinkPreview {
 
   private readonly changeZone = (zone: PreviewZone): void => {
     const { state, task } = this;
-    if (!this.placement?.anchor.isConnected || this.allowedTask() !== task) {
+    if (!this.placement?.anchor.isConnected || !this.checkTarget()) {
+      return;
+    }
+    if (this.allowedTask() !== task) {
       return;
     }
 
@@ -224,7 +242,10 @@ class LinkPreview {
   }
 
   private readonly choose: ChoosePreview = (action, event) => {
-    if (!event.isTrusted || !this.placement?.anchor.isConnected) {
+    if (!event.isTrusted) {
+      return;
+    }
+    if (!this.placement?.anchor.isConnected || !this.checkTarget()) {
       return;
     }
     const { state, task } = this;
@@ -278,7 +299,7 @@ class LinkPreview {
       await refreshPreviewSites();
     }
     // The site update starts the download or retires this offer.
-    if (this.state !== pending) {
+    if (this.state !== pending || !this.checkTarget()) {
       return;
     }
     if (!this.placement?.anchor.isConnected) {
@@ -307,7 +328,7 @@ class LinkPreview {
     if (saved && !this.isAllowed(purpose, site)) {
       await refreshPreviewSites();
     }
-    if (this.state === pending) {
+    if (this.state === pending && this.checkTarget()) {
       this.state = {
         kind: 'offer',
         offer: { ...downloadOffer, error: 'unconfirmed' },
@@ -337,7 +358,7 @@ class LinkPreview {
         retry: trigger === 'retry',
         cached,
       });
-      if (this.state !== pending) {
+      if (this.state !== pending || !this.checkTarget()) {
         return;
       }
       const stillAllowed = this.allowedTask() === request;
@@ -351,7 +372,7 @@ class LinkPreview {
         this.state = { kind: 'offer', offer: downloadOffer };
       }
     } catch (error) {
-      if (this.state !== pending) {
+      if (this.state !== pending || !this.checkTarget()) {
         return;
       }
       const directBlocked = request === 'image' && error instanceof TypeError;

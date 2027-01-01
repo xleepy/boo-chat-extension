@@ -23,7 +23,7 @@ interface ComposerOptions {
 
 interface InsertionOptions {
   editor: ChatEditor;
-  replaceLength?: number;
+  replaceToken?: string;
   recordHistory: boolean;
 }
 
@@ -127,9 +127,9 @@ export class EmoteComposer {
       root,
       editor: element,
       signal,
-      textBeforeCaret: editor.textBeforeCaret,
-      insert: (emote, replaceLength, event) =>
-        this.insert(emote, { editor, replaceLength, recordHistory: event.isTrusted }),
+      tokenBeforeCaret: editor.tokenBeforeCaret,
+      insert: (emote, replaceToken, event) =>
+        this.insert(emote, { editor, replaceToken, recordHistory: event.isTrusted }),
     });
 
     this.session = { editor, events, suggestions, draft };
@@ -265,10 +265,10 @@ export class EmoteComposer {
 
   private insert(
     emote: EmoteSelection,
-    { editor, replaceLength, recordHistory }: InsertionOptions,
+    { editor, replaceToken, recordHistory }: InsertionOptions,
   ): boolean {
     const session = this.session;
-    if (session?.editor !== editor || !editor.insert(emote.code, replaceLength)) {
+    if (session?.editor !== editor || !editor.insert(emote.code, replaceToken)) {
       return false;
     }
     session.suggestions.dismiss();

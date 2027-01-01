@@ -9,7 +9,7 @@ import {
   loadChannelAvatar,
   loadTwitchEmoteSets,
 } from '@/shared/lib/twitch';
-import { expect, rejectionOf, runFixture } from './browser-fixture';
+import { createWaitFor, expect, rejectionOf, runFixture } from './browser-fixture';
 
 interface SetRequest {
   provider: EmoteProvider;
@@ -19,13 +19,7 @@ interface SetRequest {
 
 const cdn = 'https://static-cdn.jtvnw.net/jtv_user_pictures/';
 
-async function waitFor(check: () => unknown, message: string): Promise<void> {
-  const deadline = performance.now() + 800;
-  while (!check() && performance.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 16));
-  }
-  expect(check(), message);
-}
+const waitFor = createWaitFor(800);
 
 function emote(code: string): Emote {
   const id = '100000000000000000000001';

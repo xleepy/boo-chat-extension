@@ -3,7 +3,8 @@ import type { PreviewSites } from '@/entities/preview-site';
 import { defaults } from '@/entities/settings';
 import type { SettingKey, Settings } from '@/entities/settings';
 import type { ChatPauseFieldValue } from './chat-pause';
-import type { SettingsNotice, SettingsTab } from './form';
+import { replacesSave } from './form';
+import type { SaveProblem, SaveTarget, SettingsNotice, SettingsTab } from './form';
 
 interface SettingsPanelState {
   settings?: Settings;
@@ -11,6 +12,8 @@ interface SettingsPanelState {
   unconfirmed: Partial<Settings>;
   tab: SettingsTab;
   notice?: SettingsNotice;
+  problems: readonly SaveProblem[];
+  reportSave: (operation: number, target: SaveTarget, notice?: SaveProblem['notice']) => void;
   previewSites: PreviewSites;
   applySavedSettings: (patch: Partial<Settings>) => void;
   loadSettings: (initial: Promise<Settings>) => Promise<Settings | undefined>;
@@ -21,6 +24,21 @@ export function createSettingsPanelStore(signal?: AbortSignal) {
     tab: 'emotes',
     chatPause: 'open-in-chat',
     unconfirmed: {},
+    problems: [],
+    reportSave(operation, target, notice) {
+      set((state) => {
+        // A whole-site removal may finish after a later edit to one of its controls.
+        const problems = state.problems.filter(
+          (issue) => issue.operation > operation || !replacesSave(target, issue.target),
+        );
+        if (notice) {
+          problems.push({ operation, target, notice });
+        } else if (problems.length === state.problems.length) {
+          return state;
+        }
+        return { problems };
+      });
+    },
     previewSites: { image: new Set(), link: new Set(), headers: new Set(), background: new Set() },
     applySavedSettings(patch) {
       set((state) => {
