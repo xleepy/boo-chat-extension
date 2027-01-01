@@ -13,6 +13,11 @@ interface PendingField {
   readonly observed?: 'confirmed' | 'replaced';
 }
 
+interface ExpectedEvents {
+  readonly writes: Map<number, Settings[SettingKey]>;
+  confirmed?: number;
+}
+
 interface FieldChange {
   readonly value: Settings[SettingKey] | undefined;
   readonly stored: boolean;
@@ -30,7 +35,10 @@ interface SettingsPanelState {
   problems: readonly SaveProblem[];
   reportSave: (operation: number, target: SaveTarget, notice?: SaveProblem['notice']) => void;
   previewSites: PreviewSites;
-  submitField: (key: SettingKey, write: PendingField) => Promise<WriteResult>;
+  submitField: (
+    key: SettingKey,
+    write: PendingField,
+  ) => Promise<'saved' | 'saveFailed' | undefined>;
   applySavedSettings: (patch: Partial<Settings>, storedKeys?: ReadonlySet<SettingKey>) => void;
   loadSettings: (initial: Promise<Settings>) => Promise<Settings | undefined>;
 }
@@ -60,25 +68,32 @@ export function displayedSettings({ settings, pending, unconfirmed }: SettingsPa
 }
 
 export function createSettingsPanelStore(signal?: AbortSignal) {
-  // Storage events can arrive after either reply. Keep earlier values until their
-  // events arrive or the latest edit is resolved. Chrome provides no operation ID.
-  const superseded = new Map<SettingKey, Map<number, Settings[SettingKey]>>();
-  function consumeEarlierEvent(key: SettingKey, change: FieldChange): boolean {
-    const earlier = superseded.get(key);
-    if (!earlier || (!change.stored && change.matchesLatest)) {
-      return false;
+  // The worker serializes writes, but their replies and storage events travel separately.
+  // Chrome provides no operation ID. Match repeated values to the first outstanding write.
+  const expectedEvents = new Map<SettingKey, ExpectedEvents>();
+  function consumeEvent(key: SettingKey, change: FieldChange) {
+    const expected = expectedEvents.get(key);
+    if (!expected || (!change.stored && change.matchesLatest)) {
+      return 'current';
     }
-    if (change.stored && !change.matchesLatest) {
-      for (const [operation, expected] of earlier) {
-        if (expected === change.value) {
-          earlier.delete(operation);
-          return true;
+    if (change.stored) {
+      for (const [operation, value] of expected.writes) {
+        // A later notification also retires writes that produced no event.
+        expected.writes.delete(operation);
+        if (value !== change.value) {
+          continue;
         }
+        if (expected.confirmed !== undefined && operation < expected.confirmed) {
+          return 'stale';
+        }
+        if (expected.writes.size) {
+          return 'earlier';
+        }
+        break;
       }
     }
-    // The latest value was confirmed or replaced by an independent edit.
-    superseded.delete(key);
-    return false;
+    expectedEvents.delete(key);
+    return 'current';
   }
   return createStore<SettingsPanelState>()((set, get) => ({
     tab: 'emotes',
@@ -101,34 +116,62 @@ export function createSettingsPanelStore(signal?: AbortSignal) {
       });
     },
     previewSites: { image: new Set(), link: new Set(), headers: new Set(), background: new Set() },
-    async submitField(key, write) {
-      const { pending } = get();
-      const previous = pending.get(key);
-      if (previous && !previous.observed) {
-        const earlier = superseded.getOrInsertComputed(key, () => new Map());
-        earlier.set(previous.operation, previous.patch[key]!);
-      }
-      set({ pending: new Map(pending).set(key, write) });
+    async submitField(key, { operation, patch }) {
+      const expected = expectedEvents.getOrInsertComputed(key, () => ({ writes: new Map() }));
+      expected.writes.set(operation, patch[key]!);
+      set({ pending: new Map(get().pending).set(key, { operation, patch }) });
+      let result: WriteResult | 'saveFailed';
       try {
-        return await saveSettings(write.patch);
-      } catch (error) {
-        const state = get();
-        if (
-          state.pending.get(key)?.operation === write.operation &&
-          !Object.hasOwn(state.unconfirmed, key)
-        ) {
-          superseded.delete(key);
-        } else {
-          superseded.get(key)?.delete(write.operation);
-        }
-        throw error;
+        result = await saveSettings(patch);
+      } catch {
+        expected.writes.delete(operation);
+        result = 'saveFailed';
       }
+      const state = get();
+      const write = state.pending.get(key);
+      if (signal?.aborted || write?.operation !== operation) {
+        return;
+      }
+      const pending = new Map(state.pending);
+      pending.delete(key);
+      if (result === 'saveFailed') {
+        set({ pending });
+        state.reportSave(operation, key, result);
+        return result;
+      }
+      state.reportSave(operation, key);
+      if (write.observed) {
+        set({ pending });
+        return write.observed === 'confirmed' ? 'saved' : undefined;
+      }
+      if (result === 'unconfirmed') {
+        set({ pending, unconfirmed: { ...state.unconfirmed, ...patch } });
+        return;
+      }
+
+      // Saving the stored value again can resolve an uncertain edit without an event.
+      // Overlapping writes can still emit changes after this acknowledgement.
+      const changed = state.settings?.[key] !== patch[key];
+      const retry = Object.hasOwn(state.unconfirmed, key);
+      if (!changed && (retry || expected.writes.size === 1)) {
+        expectedEvents.delete(key);
+      } else {
+        expected.confirmed = operation;
+      }
+      let unconfirmed = state.unconfirmed;
+      if (retry) {
+        unconfirmed = { ...unconfirmed };
+        delete unconfirmed[key];
+      }
+      const settings = changed ? { ...(state.settings ?? defaults), ...patch } : state.settings;
+      set({ pending, settings, unconfirmed });
+      return 'saved';
     },
     applySavedSettings(patch, storedKeys) {
       set((state) => {
         const { settings, pending, unconfirmed } = state;
         const keys = Object.keys(patch) as SettingKey[];
-        const settingsChanged = !settings || keys.some((key) => settings[key] !== patch[key]);
+        let saved: Settings | undefined;
         let remaining: Partial<Settings> | undefined;
         let updated: Map<SettingKey, PendingField> | undefined;
         for (const key of keys) {
@@ -139,7 +182,15 @@ export function createSettingsPanelStore(signal?: AbortSignal) {
             stored: !storedKeys || storedKeys.has(key),
             matchesLatest: patch[key] === latest,
           };
-          if (consumeEarlierEvent(key, change)) {
+          const event = consumeEvent(key, change);
+          if (event === 'stale') {
+            continue;
+          }
+          if (!settings || settings[key] !== patch[key]) {
+            saved ??= { ...(settings ?? defaults) };
+            Object.assign(saved, { [key]: patch[key] });
+          }
+          if (event === 'earlier') {
             continue;
           }
           if (write) {
@@ -157,11 +208,11 @@ export function createSettingsPanelStore(signal?: AbortSignal) {
             delete remaining[key];
           }
         }
-        if (!settingsChanged && !remaining && !updated) {
+        if (!saved && !remaining && !updated) {
           return state;
         }
         return {
-          settings: settingsChanged ? { ...(settings ?? defaults), ...patch } : settings,
+          settings: saved ?? settings,
           pending: updated ?? pending,
           unconfirmed: remaining ?? unconfirmed,
         };

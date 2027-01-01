@@ -568,6 +568,53 @@ async function checkOverlappingSaves(
       await waitFor(() => !uncertain(), 'Resolve the newer edit with its own storage event');
     }
 
+    const savedEnable = await submit('saved-before-next-click', seven);
+    savedEnable.resolve({ ok: true });
+    await waitFor(
+      () => status() === russian.settingsSaved.message,
+      'Finish the previous save before submitting a second edit',
+    );
+    const lostAfterSave = await submit('lost-after-acknowledgement', seven);
+    await local.set({ sevenTV: true });
+    lostAfterSave.reject(new Error('Lost reply after a delayed notification'));
+    await waitFor(
+      () => uncertain() && failed(sevenLabel),
+      'Keep the unconfirmed edit after a previously acknowledged save',
+    );
+    expect(!seven.checked, 'Keep the second edit after the first notification');
+    await local.set({ sevenTV: false });
+    await waitFor(() => !seven.checked && !uncertain(), 'Confirm the second edit');
+
+    for (const [firstStep, middleStep, lastStep, replyFirst] of [
+      ['first-enable', 'middle-disable', 'last-enable', false],
+      ['saved-first-enable', 'saved-middle-disable', 'pending-last-enable', true],
+    ] as const) {
+      const firstEnable = await submit(firstStep, seven);
+      if (replyFirst) {
+        firstEnable.resolve({ ok: true });
+        await waitFor(() => status() === russian.settingsSaved.message, 'Confirm the first edit');
+      }
+      const middleDisable = await submit(middleStep, seven);
+      if (replyFirst) {
+        middleDisable.resolve({ ok: true });
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
+      const lastEnable = await submit(lastStep, seven);
+      await local.set({ sevenTV: true });
+      await local.set({ sevenTV: false });
+      if (!replyFirst) {
+        firstEnable.resolve({ ok: true });
+        middleDisable.resolve({ ok: true });
+      }
+      lastEnable.reject(new Error('Lost reply to the repeated choice'));
+      await waitFor(() => uncertain() && failed(sevenLabel), 'Keep the warning for ' + lastStep);
+      expect(seven.checked, 'Show the latest choice for ' + lastStep);
+      await local.set({ sevenTV: true });
+      await waitFor(() => !uncertain(), 'Confirm the repeated choice with its own notification');
+      await local.set({ sevenTV: false });
+      await waitFor(() => !seven.checked, 'Accept a later edit from another tab');
+    }
+
     await local.set({ fontFamily: 'Arial' });
     container.querySelector<HTMLButtonElement>('#tab-chat')?.click();
     const font = container.querySelector<HTMLInputElement>('[name="fontFamily"]');

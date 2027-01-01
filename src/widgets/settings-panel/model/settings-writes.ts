@@ -65,45 +65,14 @@ export function createSettingsWrites(store: SettingsPanelStore, signal?: AbortSi
       field.show(value);
     }
 
-    const result = await getSaveStatus(store.getState().submitField(key, { operation, patch }));
-    finishField(key, operation, field, result);
-  }
-
-  function finishField(
-    key: SettingKey,
-    operation: number,
-    field: SettingField,
-    result: SaveStatus,
-  ): void {
-    const current = store.getState();
-    const write = current.pending.get(key);
-    if (signal?.aborted || write?.operation !== operation) {
-      return;
-    }
-    const pending = new Map(current.pending);
-    pending.delete(key);
-    if (result === 'saveFailed') {
-      store.setState({ pending });
-      const previous = current.unconfirmed[key] ?? current.settings?.[key];
-      if (previous !== undefined && field.stillShows(write.patch[key]!)) {
+    const result = await store.getState().submitField(key, { operation, patch });
+    if (result === 'saveFailed' && !signal?.aborted && field.stillShows(value)) {
+      const previous = displayedSettings(store.getState()).fields?.[key];
+      if (previous !== undefined) {
         field.show(previous);
       }
-      current.reportSave(operation, key, 'saveFailed');
-      showStatus(operation);
-      return;
     }
-    current.reportSave(operation, key);
-    if (result === 'unconfirmed' && !write.observed) {
-      store.setState({ pending, unconfirmed: { ...current.unconfirmed, ...write.patch } });
-      showStatus(operation);
-      return;
-    }
-    if (!write.observed) {
-      // Saving the previous value again can succeed without a storage event.
-      current.applySavedSettings(write.patch);
-    }
-    store.setState({ pending });
-    showStatus(operation, write.observed === 'replaced' ? undefined : 'saved');
+    showStatus(operation, result === 'saved' ? result : undefined);
   }
 
   async function saveSiteAndCheckMode(
