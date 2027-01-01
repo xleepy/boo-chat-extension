@@ -92,6 +92,9 @@ async function readFromChat(
   }
   const owner = chatInputScope(opener, root);
   const belongsToInput = (candidate: Element) => {
+    if (!root.contains(candidate)) {
+      return false;
+    }
     // Some Twitch dialogs are mounted directly in the chat, outside the input.
     const scope = chatInputScope(candidate, root);
     return !scope || scope === owner;
@@ -127,7 +130,7 @@ async function readFromChat(
           break;
         }
       } else if (picker) {
-        if (!root.contains(picker)) {
+        if (!belongsToInput(picker)) {
           break;
         }
         const sets = requestTwitchEmoteSets(picker);
@@ -140,8 +143,9 @@ async function readFromChat(
     signal.throwIfAborted();
     throw new Error('Twitch emote catalog unavailable');
   } finally {
-    // Twitch can reuse both the container and the open picker for another channel.
-    await finishPickerRead(root, opener, owner, sameChat() ? picker : undefined);
+    // Twitch can reuse the open picker in another input or channel between polls.
+    const canClose = picker && sameChat() && belongsToInput(picker);
+    await finishPickerRead(root, opener, owner, canClose ? picker : undefined);
   }
 }
 
@@ -152,7 +156,7 @@ async function finishPickerRead(
   picker?: Element,
 ): Promise<void> {
   try {
-    if (!picker || !root.contains(picker) || !isOpenPicker(picker)) {
+    if (!picker || !isOpenPicker(picker)) {
       return;
     }
 
