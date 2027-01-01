@@ -805,6 +805,17 @@ testInBrowser(
       assert.ok(focusRestored);
       const menuRemoved = await evaluate("document.querySelector('#tcl-emote-menu') === null");
       assert.equal(menuRemoved, true);
+
+      await clickRecentEmoteTarget({ send, evaluate }, "document.querySelector('#opener')");
+      const focus = 'document.activeElement.shadowRoot.activeElement';
+      const search = await evaluate(`${focus}.matches('input[type="search"]')`);
+      assert.ok(search, 'Opening with a pointer focuses the search field');
+      await press('Tab', 9);
+      const close = await evaluate(`${focus}.matches('button.close')`);
+      assert.ok(close, 'Tab moves from the search field to the close button');
+      await press('Enter', 13, '\r');
+      const returnTarget = await evaluate('document.activeElement.id');
+      assert.equal(returnTarget, 'opener', 'Activating the close button returns focus');
     }),
 );
 testInBrowser(
