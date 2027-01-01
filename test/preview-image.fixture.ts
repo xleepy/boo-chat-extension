@@ -30,7 +30,7 @@ import {
   MessageChanges,
   MessageRenderer,
 } from '../src/widgets/chat-messages/model/message-content';
-import { createWaitFor, expect, rejectionOf, runFixture } from './browser-fixture';
+import { createWaitFor, expect, fixtureActions, rejectionOf, runFixture } from './browser-fixture';
 
 // Two-frame, 4×4 APNG and GIF samples.
 const samples = {
@@ -277,7 +277,7 @@ async function checkMenuPosition(edge: 'bottom' | 'top' | 'middle'): Promise<voi
     root.scrollTop += top - offset / zoom;
     const position = root.scrollTop;
     toggle.focus({ preventScroll: true });
-    result.dataset.previewConsent = 'menu-' + edge;
+    requestInput(`menu-${edge}`);
     const action = () => row.querySelector('[data-tcl-action="remember"]');
     await waitFor(() => action() === document.activeElement, 'Enter focuses the permission action');
     const remember = action();
@@ -340,7 +340,7 @@ async function checkMenuPosition(edge: 'bottom' | 'top' | 'middle'): Promise<voi
       );
       expect(document.activeElement === remember, 'Keep focus through layout shifts');
     }
-    result.dataset.previewConsent = 'close-' + edge;
+    requestInput(`close-${edge}`);
     await waitFor(
       () => !menu.isConnected && document.activeElement === toggle,
       'Escape restores focus',
@@ -420,7 +420,7 @@ async function checkDirectJpeg(jpeg: Uint8Array<ArrayBuffer>): Promise<void> {
     await nextFrames(2);
     expect(offers().length === 2 && !requests.length, 'Legacy link grants cannot fetch a JPEG');
     offers()[0].focus();
-    result.dataset.previewConsent = 'direct-jpeg';
+    requestInput('direct-jpeg');
     await waitFor(() => photo.row.querySelector('img')?.naturalWidth === 4, 'Decode the JPEG');
     expect(requests.join() === 'GET ' + photo.link.href, 'Only download the selected JPEG');
   });
@@ -469,7 +469,7 @@ async function checkFailedImageRetry(): Promise<void> {
       await nextFrames(2);
       expect(downloads === 1, 'Ignore a scripted retry');
       button.focus();
-      result.dataset.previewConsent = 'retry-image';
+      requestInput('retry-image');
       await waitFor(
         () => row.querySelector('img')?.naturalWidth === 4,
         'Retry the image with a trusted action',
@@ -512,7 +512,7 @@ async function checkRetryWithCachedCopy(): Promise<void> {
     older.row.hidden = false;
     await waitFor(() => width(older.row) === 4, 'Restore the older cached copy');
     retry()?.focus();
-    result.dataset.previewConsent = 'retry-with-copy';
+    requestInput('retry-with-copy');
     await waitFor(() => width(newer.row), 'Show the retried image');
     expect(downloads === 3 && width(newer.row) === 8, 'Retry must fetch a fresh copy');
     expect(width(older.row) === 4, 'Keep the earlier image alive for its own row');
@@ -1220,7 +1220,7 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
     expect(headerInput, 'Offer a field for adding a site in the Links tab');
     headerInput.value = 'http://images.example.test';
     headerInput.focus({ preventScroll: true });
-    result.dataset.previewConsent = 'invalid-site';
+    requestInput('invalid-site');
     await waitFor(
       () =>
         settingsPanel.querySelector('#status')?.textContent ===
@@ -1229,7 +1229,7 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
     );
     expect(storedSettings.previewHeaderSites === undefined, 'Skip an invalid permission write');
     headerInput.value = new URL(origin).hostname;
-    result.dataset.previewConsent = 'allow-headers';
+    requestInput('allow-headers');
     await waitFor(
       () =>
         previewButton(manualImageLink, 'once') &&
@@ -1259,7 +1259,7 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
     );
 
     checkOnceButton.focus();
-    result.dataset.previewConsent = 'once';
+    requestInput('once');
     await waitFor(
       () => imagePreview(manualImageLink)?.naturalWidth === 4,
       'Check the selected link',
@@ -1278,7 +1278,7 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
       'Offer separate consent for automatic checks and disclose their origin',
     );
     rememberSiteButton.focus();
-    result.dataset.previewConsent = 'remember';
+    requestInput('remember');
     await waitFor(() => sites.link.has(origin), 'Save the automatic link check permission');
     changes.clear();
     renderLinks();
@@ -1342,11 +1342,11 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
     mode.dispatchEvent(new Event('change', { bubbles: true }));
     await nextFrames(2);
     expect(images.checked && mode.value === 'auto', 'Ignore untrusted site changes');
-    const chooseMode = (choice: string) => {
+    const chooseMode = (choice: 'ask' | 'off' | 'auto') => {
       // Start a new typeahead search for the first letter of each option.
       mode.blur();
       mode.focus({ preventScroll: true });
-      result.dataset.previewConsent = choice;
+      requestInput(choice);
     };
     chooseMode('ask');
     await waitFor(() => !sites.link.has(origin) && sites.headers.has(origin), 'Ask before loading');
@@ -1424,7 +1424,7 @@ async function checkForgetSite(panel: HTMLElement, getSites: () => PreviewSites)
     await nextFrames(2);
     expect(row?.isConnected && !updates.length, 'Ignore a synthetic forget click');
     forget.focus();
-    result.dataset.previewConsent = 'forget-all';
+    requestInput('forget-all');
     await waitFor(() => !siteRow(panel, origin), 'Forget the entire site');
     expect(updates.length === 1 && updates[0].length === 4, 'Revoke all choices in one update');
     const remaining = getSites();
@@ -1787,7 +1787,7 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       const directOffer = previewButton(direct);
       expect(directOffer, 'Offer a one-time preview for the directly available image');
       directOffer.focus();
-      result.dataset.previewConsent = 'load-direct-before-background';
+      requestInput('load-direct-before-background');
       await waitFor(
         () => previewImage(direct)?.naturalWidth === 4,
         'Render the direct image before granting Chrome access',
@@ -1801,7 +1801,7 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       expect(offer, 'Keep the one-time preview available');
       offer.focus();
       const portRequestStart = backgroundPortRequests.length;
-      result.dataset.previewConsent = 'try-background-once';
+      requestInput('try-background-once');
       await waitFor(() => accessButton(row), 'Offer Chrome access after a blocked one-time load');
       expect(
         requests.join() === url &&
@@ -1828,7 +1828,7 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       const directRetry = row.querySelector<HTMLButtonElement>('[data-tcl-action="retry"]');
       expect(directRetry, 'Offer a direct retry alongside optional site access');
       directRetry.focus();
-      result.dataset.previewConsent = 'retry-direct';
+      requestInput('retry-direct');
       await waitFor(
         () => requests.length === 2 && accessButton(row),
         'Retry without a Chrome permission request',
@@ -1841,7 +1841,7 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
         document.activeElement === row.querySelector('[data-tcl-action="retry"]'),
         'Keep focus on Retry after another blocked direct request',
       );
-      result.dataset.previewConsent = 'retry-direct-again';
+      requestInput('retry-direct-again');
       try {
         await waitFor(() => requests.length === 3, 'Retry twice with Enter');
         expect(
@@ -1856,7 +1856,7 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       expect(document.activeElement === directPreview, 'Respect focus changes during a retry');
       const firstDownloads = [url, url, url, url];
       accessButton(row)?.focus();
-      result.dataset.previewConsent = 'load-background';
+      requestInput('load-background');
       await waitFor(
         () => previewImage(row)?.naturalWidth === 4,
         'Render a JPEG returned by the worker without a Content-Type',
@@ -1881,7 +1881,7 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       const remember = other.querySelector<HTMLButtonElement>('[data-tcl-action="remember"]');
       expect(remember, 'Offer to remember a separate image host');
       remember.focus();
-      result.dataset.previewConsent = 'try-background-remember';
+      requestInput('try-background-remember');
       await waitFor(() => accessButton(other), 'Offer Chrome access after a blocked saved load');
       expect(
         rememberedSites.has(otherSite) &&
@@ -1892,7 +1892,7 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
 
       declinedPreviewGrant = otherSite + '/*';
       accessButton(other)?.focus();
-      result.dataset.previewConsent = 'deny-other-background';
+      requestInput('deny-other-background');
       await waitFor(
         () =>
           other.querySelector('.tcl-preview-status')?.textContent === 'Permission was not granted',
@@ -1911,7 +1911,7 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       const retryAfterDenial = other.querySelector<HTMLButtonElement>('[data-tcl-action="retry"]');
       expect(retryAfterDenial, 'Keep direct retry available after Chrome denies access');
       retryAfterDenial.focus();
-      result.dataset.previewConsent = 'retry-after-denial';
+      requestInput('retry-after-denial');
       const afterDenial = [...firstDownloads, otherUrl, otherUrl];
       await waitFor(
         () => requests.length === afterDenial.length && accessButton(other),
@@ -1925,7 +1925,7 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       accessButton(other)?.focus();
       const delayedChanges: (() => void)[] = [];
       delayedBackgroundSiteChanges = delayedChanges;
-      result.dataset.previewConsent = 'load-other-background';
+      requestInput('load-other-background');
       await waitFor(
         () => previewImage(other)?.naturalWidth === 4,
         'Load from the second domain before the storage notification arrives',
@@ -1950,7 +1950,7 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       const forgetRememberedSite = otherRow?.querySelector('input');
       expect(forgetRememberedSite, 'Offer to disable automatic previews for the second host');
       forgetRememberedSite.focus();
-      result.dataset.previewConsent = 'forget-background-autoshow';
+      requestInput('forget-background-autoshow');
       await waitFor(() => !rememberedSites.has(otherSite), 'Forget the saved image site');
       await waitFor(
         () => !previewImage(other) && previewButton(other),
@@ -1964,7 +1964,7 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       const revoke = firstRow?.querySelector<HTMLInputElement>('input:checked');
       expect(revoke, 'Keep the Chrome grant revocable');
       revoke.focus();
-      result.dataset.previewConsent = 'revoke-background';
+      requestInput('revoke-background');
       await waitFor(() => !siteRow(panel, firstSite), 'Remove the first site permission');
       await waitFor(() => !previewImage(row), 'Remove the preview after revocation');
       expect(
@@ -2197,7 +2197,7 @@ async function checkRetargetedPreview(png: Uint8Array<ArrayBuffer>): Promise<voi
     button.addEventListener('click', (event) => {
       clicked = event.isTrusted;
     });
-    result.dataset.previewConsent = 'retargeted-once';
+    requestInput('retargeted-once');
     await waitFor(() => clicked, 'Activate the stale offer before processing the row');
     expect(!requests.length, 'Do not download the previous address after an in-place link edit');
     rows.enqueue(row);
@@ -2311,7 +2311,7 @@ async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> 
           onceButton.getBoundingClientRect().top >= scroll.getBoundingClientRect().top,
         'Leave the offer visible with the original link clipped',
       );
-      result.dataset.previewConsent = 'banner-once';
+      requestInput('banner-once');
       await waitFor(() => image(once.row)?.naturalWidth === 4, 'Load once without scrolling back');
       expect(!savedSites.has(discordOrigin), 'A one-time action grants no site permission');
       expect(
@@ -2331,7 +2331,7 @@ async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> 
       const laterButton = primary(later.row);
       expect(laterButton, 'Keep the one-time action available for the new image');
       laterButton.focus({ preventScroll: true });
-      result.dataset.previewConsent = 'banner-later';
+      requestInput('banner-later');
       await waitFor(
         () => image(later.row)?.naturalWidth === 4,
         'Load the new Discord image on demand',
@@ -2367,7 +2367,7 @@ async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> 
           scriptedWrites === 0 && document.activeElement === remember,
           'Ignore a scripted save action',
         );
-        result.dataset.previewConsent = 'banner-remember';
+        requestInput('banner-remember');
         await waitFor(
           () => saveButton.getAttribute('aria-disabled') === 'true',
           'Suspend preview actions while saving site consent',
@@ -2404,7 +2404,7 @@ async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> 
       await waitFor(() => primary(giphyGif.row), 'Offer the direct GIF from its own GIPHY origin');
       expect(requests.length === requestCount, 'Wait for consent on the direct GIF origin');
       primary(giphyGif.row)?.focus();
-      result.dataset.previewConsent = 'banner-giphy-gif';
+      requestInput('banner-giphy-gif');
       await waitFor(() => image(giphyGif.row)?.naturalWidth === 4, 'Show the direct GIPHY GIF');
       expect(
         requests.join('\n') ===
@@ -2448,10 +2448,10 @@ async function checkRevokedUnobservedGrant(png: Uint8Array<ArrayBuffer>): Promis
       rows.enqueue(row);
       await waitFor(() => action('once'), 'Offer a one-time download after missing the site list');
       action('once')?.focus();
-      result.dataset.previewConsent = 'missed-grant-once';
+      requestInput('missed-grant-once');
       await waitFor(() => action('access'), 'Offer the existing Chrome grant');
       action('access')?.focus();
-      result.dataset.previewConsent = 'missed-grant-access';
+      requestInput('missed-grant-access');
       await waitFor(
         () => row.querySelector('img')?.naturalWidth,
         'Load before the grant is revoked',
@@ -2523,7 +2523,7 @@ async function checkMissedHeaderSite(outcome: 'restored' | 'revoked' | 'failed' 
     expect(input && add && !siteRow(panel, site), 'Start without the previously saved site');
     input.value = host;
     input.focus();
-    result.dataset.previewConsent = 'site-' + outcome;
+    requestInput(`site-${outcome}`);
     await waitFor(() => captured, 'Refresh an existing site after missing its initial snapshot');
     expect(writes === 0, 'An already saved site needs no storage write');
 
@@ -2546,7 +2546,7 @@ async function checkMissedHeaderSite(outcome: 'restored' | 'revoked' | 'failed' 
       expect(siteRow(panel, site), 'Show the saved permission so it can be revoked');
       expect(input.value === 'new.example.test', 'Preserve a newer address');
       input.value = host;
-      result.dataset.previewConsent = 'site-known';
+      requestInput('site-known');
       await waitFor(() => input.value === '', 'A matching list confirms the entry immediately');
     } else {
       expect(!siteRow(panel, site), 'Never infer a grant after a revocation or a failed read');
@@ -2586,7 +2586,7 @@ async function checkRemovedSitePrompt(png: Uint8Array<ArrayBuffer>): Promise<voi
         },
       });
       first.row.querySelector<HTMLButtonElement>('.tcl-preview-more')?.click();
-      result.dataset.previewConsent = 'remember-removed';
+      requestInput('remember-removed');
       await waitFor(() => !first.row.isConnected, 'Remove the message before confirming the save');
       root.append(later.row);
       rows.enqueue(later.row);
@@ -3148,4 +3148,5 @@ async function exercisePreviews(): Promise<void> {
 }
 
 const result = document.querySelector<HTMLOutputElement>('#result')!;
+const requestInput = fixtureActions(result, 'previewConsent');
 void runFixture(result, exercisePreviews);

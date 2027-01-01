@@ -9,7 +9,7 @@ import {
   readLegacySettings,
   saveSettings,
 } from '@/entities/settings';
-import { expect, rejectionOf, runFixture } from './browser-fixture';
+import { expect, fixtureActions, rejectionOf, runFixture } from './browser-fixture';
 
 const extensionId = 'fixture-extension';
 const optionsPage = 'chrome-extension://' + extensionId + '/options.html';
@@ -501,10 +501,10 @@ async function checkOverlappingSaves(
   const failed = (label: string) => status()?.includes(label);
   const sevenLabel = russian.settingsSevenTV.message;
   const betterLabel = russian.settingsBetterTTV.message;
-  async function submit(step: string, control: HTMLElement) {
+  async function submit(step: Parameters<typeof requestInput>[0], control: HTMLElement) {
     control.focus();
     expect(document.activeElement === control, 'Focus the intended control for ' + step);
-    result.dataset.confirmImport = step;
+    requestInput(step);
     return waitFor(() => replies.shift(), 'Submit ' + step);
   }
 
@@ -609,6 +609,7 @@ async function exerciseImport(): Promise<void> {
   await checkLostImportReply();
   await checkLostSettingsReply();
   let receive: Listener | undefined;
+  let nextReply: 'reject' | 'missing' | 'unchanged' | 'loseConfirmation' | undefined;
   const resetReply = Promise.withResolvers<void>();
   const onChanged = event<[Changes, string]>();
   const local = storage((changes) => onChanged.dispatch(changes, 'local'), {
@@ -650,14 +651,14 @@ async function exerciseImport(): Promise<void> {
           },
         },
         async sendMessage(message: { type: string; settings?: { stripeColor?: string } }) {
-          const action = result.dataset.confirmImport;
-          switch (action) {
-            case 'rejected':
+          const behavior = nextReply;
+          nextReply = undefined;
+          switch (behavior) {
+            case 'reject':
               return { ok: false };
-            case 'unknown':
-            case 'delayedStripe':
+            case 'missing':
               return undefined;
-            case 'retryStripe':
+            case 'unchanged':
               // Re-saving the stored value does not emit a storage change.
               return { ok: message.settings?.stripeColor === local.data.stripeColor };
           }
@@ -666,7 +667,7 @@ async function exerciseImport(): Promise<void> {
           if (message.settings?.stripeColor === '') {
             await resetReply.promise;
           }
-          const loseSettingsReply = action === 'saveSetting';
+          const loseSettingsReply = behavior === 'loseConfirmation';
           if (loseSettingsReply) {
             // The form already received onChanged before both acknowledgements were lost.
             failNextReadback();
@@ -704,12 +705,11 @@ async function exerciseImport(): Promise<void> {
     );
     expect(button, 'The open review should have a confirmation button');
     button.focus();
-    result.dataset.confirmImport = outcome;
+    requestInput(outcome);
     await waitFor(
       () => importStatus()?.textContent === importMessages[outcome],
       'Confirmation should display the expected import outcome',
     );
-    delete result.dataset.confirmImport;
   }
 
   function valueFor(label: string): string | null | undefined {
@@ -862,7 +862,7 @@ async function exerciseImport(): Promise<void> {
     );
     expect(custom?.checked, 'Offer a way to restore the Twitch theme');
     custom.focus();
-    result.dataset.confirmImport = 'resetStripe';
+    requestInput('resetStripe');
     await waitFor(
       () => local.data.stripeColor === '' && !container.querySelector(picker),
       'Reset the stripe color to the Twitch theme',
@@ -874,7 +874,7 @@ async function exerciseImport(): Promise<void> {
     site.value = 'bad site';
     site.focus();
     expect(document.activeElement === site, 'Focus the site input before pressing Enter');
-    result.dataset.confirmImport = 'invalidSite';
+    requestInput('invalidSite');
     const invalid = () =>
       container.querySelector('#status')?.textContent === russian.settingsInvalidValue.message;
     await waitFor(invalid, 'Reject the invalid site');
@@ -886,7 +886,7 @@ async function exerciseImport(): Promise<void> {
     const status = () => container.querySelector('#status')?.textContent;
     site.value = 'news.example.test';
     site.focus();
-    result.dataset.confirmImport = 'saveSite';
+    requestInput('saveSite');
     await waitFor(
       () => status() === russian.settingsSaved.message && site.value === '',
       'Clear the site input after confirming the change from storage',
@@ -903,7 +903,8 @@ async function exerciseImport(): Promise<void> {
     );
     expect(checkbox && !checkbox.checked, 'Start with the default stripe color');
     checkbox.focus();
-    result.dataset.confirmImport = 'rejected';
+    nextReply = 'reject';
+    requestInput('rejected');
     await waitFor(
       () =>
         status() ===
@@ -911,12 +912,14 @@ async function exerciseImport(): Promise<void> {
       'Identify the rejected stripe color',
     );
     expect(!checkbox.checked, 'Restore the control after an explicit rejection');
-    result.dataset.confirmImport = 'saveSetting';
+    nextReply = 'loseConfirmation';
+    requestInput('saveSetting');
     await waitFor(
       () => status() === russian.settingsSaved.message && local.data.stripeColor === '#352b44',
       'An earlier storage event can confirm a write even when the reply and readback fail',
     );
-    result.dataset.confirmImport = 'unknown';
+    nextReply = 'missing';
+    requestInput('unknown');
     const unconfirmed = () => status()?.includes(russian.settingsSaveUnconfirmed.message);
     await waitFor(unconfirmed, 'Distinguish a missing acknowledgement from rejection');
     expect(!checkbox.checked, 'Keep the input while the outcome is unknown');
@@ -926,7 +929,7 @@ async function exerciseImport(): Promise<void> {
     const other = container.querySelector<HTMLInputElement>('input[name="showNameColors"]');
     expect(other?.checked, 'Start with colored names');
     other.focus();
-    result.dataset.confirmImport = 'saveOther';
+    requestInput('saveOther');
     await waitFor(() => local.data.showNameColors === false, 'Save an unrelated setting');
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     expect(
@@ -936,12 +939,14 @@ async function exerciseImport(): Promise<void> {
     expect(!checkbox.checked && !container.querySelector(picker), 'Keep the edited fields in sync');
 
     checkbox.focus();
-    result.dataset.confirmImport = 'retryStripe';
+    nextReply = 'unchanged';
+    requestInput('retryStripe');
     await waitFor(
       () => status() === russian.settingsSaved.message && container.querySelector(picker),
       'Clear the warning when the same preference is confirmed',
     );
-    result.dataset.confirmImport = 'delayedStripe';
+    nextReply = 'missing';
+    requestInput('delayedStripe');
     await waitFor(unconfirmed, 'Keep the warning while a late storage event is pending');
     await local.set({ stripeColor: '' });
     await waitFor(() => !unconfirmed(), 'A late storage update resolves the pending field');
@@ -957,4 +962,5 @@ async function exerciseImport(): Promise<void> {
 }
 
 const result = document.querySelector<HTMLOutputElement>('#result')!;
+const requestInput = fixtureActions(result, 'confirmImport');
 void runFixture(result, exerciseImport);

@@ -13,6 +13,7 @@ import { runInNewContext } from 'node:vm';
 import { build } from 'esbuild';
 import { reactBuildOptions } from '../scripts/react-build.mjs';
 import { withChromeInput } from './chrome-input.mjs';
+import fixtureActions from './fixture-actions.json' with { type: 'json' };
 
 const runBrowser = promisify(execFile);
 const defaultBrowser =
@@ -276,7 +277,8 @@ async function checkTooltipKeyboard({ send, evaluate }) {
   assert.fail('Enter on the source link should open the emote page in another tab');
 }
 
-async function waitForFixtureAction(evaluate, dataKey, step) {
+async function waitForFixtureAction(evaluate, dataKey, step, previous) {
+  let actual;
   const deadline = Date.now() + 4_000;
   while (Date.now() < deadline) {
     const { status, message, action } = await evaluate(`(() => {
@@ -291,9 +293,13 @@ async function waitForFixtureAction(evaluate, dataKey, step) {
     if (action === step) {
       return;
     }
+    actual = action;
+    if (status === 'passed' || (previous !== undefined && action && action !== previous)) {
+      break;
+    }
     await delay(20);
   }
-  assert.fail('The browser did not reach ' + step);
+  assert.fail(`Expected ${dataKey} step "${step}", got "${actual ?? '(none)'}"`);
 }
 
 async function checkSettingsDialog({ send, evaluate }) {
@@ -367,16 +373,21 @@ async function checkSettingsDialog({ send, evaluate }) {
   await waitForFixtureAction(evaluate, 'backgroundClicks', '1');
 }
 
-function pressSpace(name) {
-  return { name, input: { key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' } };
-}
+const fixtureKeys = {
+  Enter: { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' },
+  Space: { key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' },
+  Escape: { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 },
+  KeyA: { key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, text: 'a' },
+  KeyD: { key: 'd', code: 'KeyD', windowsVirtualKeyCode: 68, text: 'd' },
+  KeyS: { key: 's', code: 'KeyS', windowsVirtualKeyCode: 83, text: 's' },
+};
 
-async function confirmFixtureActions({ send, evaluate }, { dataKey, steps }) {
-  const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' };
-  for (const step of steps) {
-    const { name, input } = typeof step === 'string' ? { name: step, input: enter } : step;
-    await waitForFixtureAction(evaluate, dataKey, name);
-    const { text, ...key } = input;
+async function confirmFixtureActions({ send, evaluate }, dataKey) {
+  let previous = '';
+  for (const [name, code] of Object.entries(fixtureActions[dataKey])) {
+    await waitForFixtureAction(evaluate, dataKey, name, previous);
+    previous = name;
+    const { text, ...key } = fixtureKeys[code];
     await send('Input.dispatchKeyEvent', { ...key, type: 'keyDown', text, unmodifiedText: text });
     await send('Input.dispatchKeyEvent', { ...key, type: 'keyUp' });
   }
@@ -771,54 +782,7 @@ testInBrowser(
   'preview-image.fixture.ts',
   (launch) =>
     withChromeInput(launch, async (input) => {
-      const space = { key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' };
-      const escape = { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 };
-      await confirmFixtureActions(input, {
-        dataKey: 'previewConsent',
-        steps: [
-          'menu-bottom',
-          { name: 'close-bottom', input: escape },
-          'menu-top',
-          { name: 'close-top', input: escape },
-          'menu-middle',
-          { name: 'close-middle', input: escape },
-          'direct-jpeg',
-          'retry-image',
-          'retry-with-copy',
-          'invalid-site',
-          'allow-headers',
-          'once',
-          'remember',
-          { name: 'ask', input: { key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, text: 'a' } },
-          { name: 'off', input: { key: 'd', code: 'KeyD', windowsVirtualKeyCode: 68, text: 'd' } },
-          { name: 'auto', input: { key: 's', code: 'KeyS', windowsVirtualKeyCode: 83, text: 's' } },
-          'forget-all',
-          'load-direct-before-background',
-          'try-background-once',
-          'retry-direct',
-          'retry-direct-again',
-          'load-background',
-          'try-background-remember',
-          'deny-other-background',
-          'retry-after-denial',
-          'load-other-background',
-          { name: 'forget-background-autoshow', input: space },
-          { name: 'revoke-background', input: space },
-          'retargeted-once',
-          'banner-once',
-          'banner-later',
-          'banner-remember',
-          'banner-giphy-gif',
-          'missed-grant-once',
-          'missed-grant-access',
-          'remember-removed',
-          'site-restored',
-          'site-known',
-          'site-revoked',
-          'site-failed',
-          'site-closed',
-        ],
-      });
+      await confirmFixtureActions(input, 'previewConsent');
       await checkAnimationPlayback(input);
     }),
 );
@@ -1006,10 +970,7 @@ testInBrowser(
 testInBrowser(
   'Boo settings follow the new chat opener when Twitch keeps its menu',
   'chat-settings.fixture.ts',
-  (launch) =>
-    withChromeInput(launch, (input) =>
-      confirmFixtureActions(input, { dataKey: 'settings', steps: ['open'] }),
-    ),
+  (launch) => withChromeInput(launch, (input) => confirmFixtureActions(input, 'settings')),
   { pathname: '/retained-settings-menu' },
 );
 testInBrowser(
@@ -1215,36 +1176,5 @@ testInBrowser(
 testInBrowser(
   'legacy preferences stay pending until the extension options page approves them',
   'legacy-import.fixture.ts',
-  (launch) =>
-    withChromeInput(launch, (input) =>
-      confirmFixtureActions(input, {
-        dataKey: 'confirmImport',
-        steps: [
-          'empty',
-          'imported',
-          pressSpace('resetStripe'),
-          'invalidSite',
-          'saveSite',
-          pressSpace('rejected'),
-          pressSpace('saveSetting'),
-          pressSpace('unknown'),
-          pressSpace('saveOther'),
-          pressSpace('retryStripe'),
-          pressSpace('delayedStripe'),
-          pressSpace('first-provider'),
-          pressSpace('second-provider'),
-          pressSpace('retry-provider'),
-          pressSpace('late-provider'),
-          pressSpace('saved-provider'),
-          pressSpace('failed-provider'),
-          'failed-removal',
-          'retry-removal',
-          pressSpace('failed-images'),
-          'retry-all',
-          pressSpace('obsolete-provider'),
-          pressSpace('replacement-provider'),
-          pressSpace('close-provider'),
-        ],
-      }),
-    ),
+  (launch) => withChromeInput(launch, (input) => confirmFixtureActions(input, 'confirmImport')),
 );

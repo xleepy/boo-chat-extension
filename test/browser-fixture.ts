@@ -1,3 +1,15 @@
+import type actions from './fixture-actions.json';
+
+// Keep the driver's ordered expectations separate from the page's assertions about effects.
+export function fixtureActions<Scenario extends keyof typeof actions>(
+  output: HTMLOutputElement,
+  scenario: Scenario,
+) {
+  return (step: keyof (typeof actions)[Scenario] & string) => {
+    output.dataset[scenario] = step;
+  };
+}
+
 export function expect(condition: unknown, message: string): asserts condition {
   if (!condition) {
     throw new Error(message);
