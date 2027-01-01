@@ -7,7 +7,7 @@ import { createSettingsPanelStore } from './settings-panel-store';
 import { createSettingsWrites } from './settings-writes';
 import { watchChatPause } from './chat-pause';
 import type { ChatPauseControl } from './chat-pause';
-import { previewSite, reconcilePreviewSite, watchPreviewSites } from '@/entities/preview-site';
+import { previewSite, watchPreviewSites } from '@/entities/preview-site';
 import type { PreviewSites } from '@/entities/preview-site';
 import { defaults, watchSettings } from '@/entities/settings';
 import type { SettingKey, Settings } from '@/entities/settings';
@@ -140,13 +140,7 @@ export function mountSettingsPanel(
       writes.reportInvalid();
       return false;
     }
-    const saved = await writes.saveSite({ action: 'allow', purpose: 'headers', site });
-    const isListed = () => store.getState().previewSites.headers.has(site);
-    const refresh = reconcilePreviewSite(saved && !signal?.aborted, isListed);
-    if (refresh) {
-      await refresh;
-    }
-    return saved && !signal?.aborted && isListed();
+    return writes.saveSite({ action: 'set-link-mode', mode: 'ask', site });
   }
 
   function updatePreviewSites(patch: Partial<PreviewSites>): void {
@@ -157,8 +151,8 @@ export function mountSettingsPanel(
     });
   }
 
-  const { loadSettings } = store.getState();
-  const { initial, stop } = watchSettings(writes.applyStorageChange);
+  const { loadSettings, applySavedSettings } = store.getState();
+  const { initial, stop } = watchSettings(applySavedSettings);
   const initialSettings = loadSettings(initial);
   const unwatchSites = watchPreviewSites(updatePreviewSites);
   container.addEventListener('change', onChange, { signal });

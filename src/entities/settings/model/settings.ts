@@ -157,7 +157,9 @@ export function normalizeSettings(value: unknown): Partial<Settings> {
   return Object.fromEntries(accepted);
 }
 
-export function watchSettings(onChange: (settings: Partial<Settings>) => void): {
+export function watchSettings(
+  onChange: (settings: Partial<Settings>, storedKeys: ReadonlySet<SettingKey>) => void,
+): {
   initial: Promise<Settings>;
   stop: () => void;
 } {
@@ -177,7 +179,11 @@ export function watchSettings(onChange: (settings: Partial<Settings>) => void): 
     if (initialChanges) {
       Object.assign(initialChanges, settings);
     } else {
-      onChange(settings);
+      // Removal restores the default in the UI, but cannot confirm an explicit save.
+      // As in saveSettings, only an exact stored value is evidence of a write.
+      const keys = Object.keys(settings) as SettingKey[];
+      const storedKeys = new Set(keys.filter((key) => changes[key].newValue === settings[key]));
+      onChange(settings, storedKeys);
     }
   };
   chrome.storage.local.onChanged.addListener(listener);

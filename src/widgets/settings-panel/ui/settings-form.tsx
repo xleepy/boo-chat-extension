@@ -59,6 +59,9 @@ export function SettingsForm({
   if (notice && (notice !== 'saved' || !warnings.length)) {
     warnings.unshift(message(settingsNotices[notice]));
   }
+  if (state.settings === null) {
+    warnings.unshift(message('settingsUnavailable'));
+  }
   const status = warnings.join(' · ');
   let legacyImportReview;
   if (showLegacyImport) {

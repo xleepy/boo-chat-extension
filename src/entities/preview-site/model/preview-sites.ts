@@ -121,26 +121,27 @@ export async function readPreviewSites(purpose: PreviewSitePurpose): Promise<Set
   return readSites(stored[key]);
 }
 
-const refreshers = new Set<() => Promise<void>>();
+const refreshers = new Set<() => Promise<boolean>>();
 
 // Saving an existing grant emits no event. Only reread after confirmation,
 // and keep the synchronous path when the observer already saw the change.
 export function reconcilePreviewSite(
   confirmed: boolean | undefined,
   isObserved: () => boolean,
-): Promise<void> | undefined {
+): Promise<boolean> | undefined {
   if (confirmed && !isObserved()) {
     return refreshPreviewSites();
   }
 }
 
-export async function refreshPreviewSites(): Promise<void> {
-  await Promise.all(Array.from(refreshers, (refresh) => refresh()));
+export async function refreshPreviewSites(): Promise<boolean> {
+  const results = await Promise.all(Array.from(refreshers, (refresh) => refresh()));
+  return results.every(Boolean);
 }
 
 export function watchPreviewSites(onChange: (patch: Partial<PreviewSites>) => void): () => void {
   let pending: Partial<SiteLists> | undefined;
-  let reading: Promise<void> | undefined;
+  let reading: Promise<boolean> | undefined;
   let initialized = false;
   let stopped = false;
   const listener = (changes: Record<string, chrome.storage.StorageChange>) => {
@@ -164,7 +165,7 @@ export function watchPreviewSites(onChange: (patch: Partial<PreviewSites>) => vo
     }
   };
 
-  async function publish(read: Promise<Record<string, unknown>>): Promise<void> {
+  async function publish(read: Promise<Record<string, unknown>>): Promise<boolean> {
     let stored: Record<string, unknown> | undefined;
     try {
       stored = await read;
@@ -173,21 +174,22 @@ export function watchPreviewSites(onChange: (patch: Partial<PreviewSites>) => vo
     }
     reading = undefined;
     if (!pending) {
-      return;
+      return true;
     }
     const snapshot = pending;
     pending = undefined;
     if (!stored && initialized) {
-      return;
+      return false;
     }
     for (const purpose of purposes) {
       snapshot[purpose] ??= readSites(stored?.[storageKeys[purpose]]);
     }
     initialized = true;
     onChange(snapshot);
+    return stored !== undefined;
   }
 
-  function refresh(): Promise<void> {
+  function refresh(): Promise<boolean> {
     if (reading) {
       return reading;
     }
