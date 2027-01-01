@@ -13,7 +13,7 @@
 [hidden] { display: none !important; }
 main { max-width: 480px; margin: 0 auto; padding: 14px 16px 16px; }
 header { min-height: 32px; display: flex; align-items: baseline; gap: 12px; justify-content: space-between; }
-output { color: var(--gray); font-size: 11px; text-align: end; }
+output { color: var(--gray); font-size: 11px; text-align: end; overflow-wrap: anywhere; }
 .settings-legacy-import { margin-block: 8px; }
 .settings-legacy-import dl {
   max-height: 180px;
@@ -154,7 +154,11 @@ dialog main {
 }
 dialog header, dialog .boo-tabs { margin-inline: var(--dialog-gutter); flex-shrink: 0; }
 dialog header { align-items: center; }
-dialog output { margin-inline-start: auto; }
+dialog output {
+  margin-inline-start: auto;
+  max-height: min(4lh, 20vh);
+  overflow-y: auto;
+}
 dialog .boo-tabs { position: static; }
 dialog form {
   min-height: 0;
