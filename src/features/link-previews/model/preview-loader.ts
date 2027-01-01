@@ -122,16 +122,11 @@ function getSharedImage(
 ): SharedImage {
   const key = request + ':' + url.href;
   const active = images.getOrInsertComputed(key, () => new Set<SharedImage>());
-  let pending: SharedImage | undefined;
+  // A download starts only in an empty set, so it precedes any restored copies.
   for (const image of active) {
-    if ('result' in image.source) {
-      pending = image;
-    } else if (!cached || image.source.blob === cached.blob) {
+    if (!cached || ('kind' in image.source && image.source.blob === cached.blob)) {
       return image;
     }
-  }
-  if (pending && !cached) {
-    return pending;
   }
 
   const controller = new AbortController();

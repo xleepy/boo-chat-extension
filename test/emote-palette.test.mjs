@@ -703,6 +703,7 @@ testInBrowser(
           'banner-later',
           'banner-remember',
           'banner-giphy-gif',
+          'remember-removed',
         ],
       });
       await checkAnimationPlayback(input);

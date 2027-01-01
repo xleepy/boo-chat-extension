@@ -281,6 +281,33 @@ async function checkSharedPriority(): Promise<void> {
   }
 }
 
+async function checkPendingDuplicate(): Promise<void> {
+  const originalFetch = window.fetch;
+  const controller = new AbortController();
+  const { signal } = controller;
+  const url = new URL('https://images.example.test/latest.gif');
+  const blob = await gifResponse().blob();
+  const cached = { blob, size: { width: 1, height: 1 } };
+  window.fetch = async () => gifResponse();
+  try {
+    // Subscribe all three rows before the first download can finish.
+    const [download, restored, fresh] = await Promise.all([
+      readPreview('image', url, signal),
+      readPreview('image', url, signal, { cached }),
+      readPreview('image', url, signal),
+    ]);
+    expect(restored?.kind === 'ready' && restored.blob === blob, 'Restore the returning row');
+    expect(download?.kind === 'ready' && download.blob !== blob, 'Finish the new download');
+    expect(
+      fresh?.kind === 'ready' && fresh.objectUrl === download.objectUrl,
+      'A new row joins the pending download while another row restores an older cached image',
+    );
+  } finally {
+    controller.abort();
+    window.fetch = originalFetch;
+  }
+}
+
 async function checkCachedDuplicate(): Promise<void> {
   const originalFetch = window.fetch;
   const pending = new AbortController();
@@ -328,6 +355,7 @@ async function exercisePreview(): Promise<void> {
   await checkSharedImage();
   await checkTaskPriority();
   await checkSharedPriority();
+  await checkPendingDuplicate();
   await checkCachedDuplicate();
 }
 

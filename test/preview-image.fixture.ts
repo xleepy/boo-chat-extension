@@ -1763,6 +1763,19 @@ async function checkPreviewMenu(): Promise<void> {
   });
 }
 
+function watchWithMissedSnapshot(onChange: (patch: Partial<PreviewSites>) => void) {
+  const { local } = chrome.storage;
+  const { get } = local;
+  local.get = async () => {
+    throw new Error('Lost initial preview site snapshot');
+  };
+  try {
+    return watchPreviewSites(onChange);
+  } finally {
+    local.get = get;
+  }
+}
+
 async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> {
   const discordOrigin = 'https://media.discordapp.net';
   const onceUrl =
@@ -1806,15 +1819,9 @@ async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> 
     window.scrollTo(0, 0);
     const savedSite = new URL(savedUrl).origin;
     await changePreviewSite({ action: 'allow', purpose: 'image', site: savedSite });
-    const { local } = chrome.storage;
-    const { get } = local;
     const { sendMessage } = chrome.runtime;
-    local.get = async () => {
-      local.get = get;
-      throw new Error('Lost initial preview site snapshot');
-    };
     let savedSites: ReadonlySet<string> = new Set();
-    const unwatch = watchPreviewSites((patch) => {
+    const unwatch = watchWithMissedSnapshot((patch) => {
       savedSites = patch.image ?? savedSites;
       rows.updatePreviewSites(patch);
     });
@@ -1953,7 +1960,44 @@ async function checkInlineActions(webp: Uint8Array<ArrayBuffer>): Promise<void> 
         'Leave only previews after authorization',
       );
     } finally {
-      local.get = get;
+      chrome.runtime.sendMessage = sendMessage;
+      unwatch();
+    }
+  });
+}
+
+async function checkRemovedSitePrompt(png: Uint8Array<ArrayBuffer>): Promise<void> {
+  const site = 'https://saved.example.test';
+  const first = chatLink(site + '/first.png');
+  const later = chatLink(site + '/later.png');
+  const fetch = async () => new Response(png, { headers: { 'Content-Type': 'image/png' } });
+  // Saving an existing rule won't produce another storage event.
+  await changePreviewSite({ action: 'allow', purpose: 'image', site });
+  await withChat({ fetch }, async ({ root, rows }) => {
+    const { sendMessage } = chrome.runtime;
+    const unwatch = watchWithMissedSnapshot((patch) => rows.updatePreviewSites(patch));
+    try {
+      root.append(first.row);
+      rows.enqueue(first.row);
+      await waitFor(() => first.row.querySelector('.tcl-preview-more'), 'Offer the missed site');
+      Object.assign(chrome.runtime, {
+        async sendMessage(message: unknown) {
+          const reply = await sendMessage(message);
+          first.row.remove();
+          rows.releaseRemoved(first.row);
+          return reply;
+        },
+      });
+      first.row.querySelector<HTMLButtonElement>('.tcl-preview-more')?.click();
+      result.dataset.previewConsent = 'remember-removed';
+      await waitFor(() => !first.row.isConnected, 'Remove the message before confirming the save');
+      root.append(later.row);
+      rows.enqueue(later.row);
+      await waitFor(
+        () => later.row.querySelector('img')?.naturalWidth === 4,
+        'Remember the saved site even after the original message was removed',
+      );
+    } finally {
       chrome.runtime.sendMessage = sendMessage;
       unwatch();
     }
@@ -2051,6 +2095,98 @@ async function checkHeaderQueue(): Promise<void> {
     }
     await waitFor(() => requests.length === 5, 'Resume waiting checks as slots open');
   });
+}
+
+async function checkReusedPreviewRow(): Promise<void> {
+  await import('@/app/entrypoints/twitch-channel');
+  const origin = 'https://reused.example.test';
+  const { row, body, link } = chatLink(origin + '/latest.png');
+  row.dataset.aUser = 'sam';
+  const props = { message: { id: 'first' } };
+  Object.assign(row, { __reactFiber$fixture: { memoizedProps: props } });
+  let downloads = 0;
+  const fetch = async () => {
+    downloads++;
+    return new Response(canvasImage('image/png', downloads * 4, 4), {
+      headers: { 'Content-Type': 'image/png' },
+    });
+  };
+  await withChat({ fetch }, async ({ root, rows }) => {
+    root.classList.add('chat-room');
+    root.append(row);
+    rows.updatePreviewSites({ image: new Set([origin]) });
+    rows.enqueue(row);
+    const width = () => row.querySelector('img')?.naturalWidth;
+    await waitFor(() => width() === 4, 'Show the first version of the image');
+    for (const id of ['first', 'second']) {
+      row.hidden = true;
+      await waitFor(() => row.querySelector('canvas'), 'Cache the hidden message');
+      props.message = { id };
+      body.replaceChildren(makeAnchor(link.href));
+      rows.enqueue(row);
+      await nextFrames(2);
+      row.hidden = false;
+      await waitFor(width, 'Show the replacement link');
+      if (id === 'first') {
+        expect(width() === 4, 'Keep the cache when only the anchor changes');
+      } else {
+        expect(width() === 8, 'Fetch the current image when a new message reuses the same row');
+      }
+    }
+  });
+}
+
+function evictOlderPreviews(count: number, blob: Blob): void {
+  const keys = Array.from({ length: count }, () =>
+    cachePreview({ blob, size: { width: 1, height: 1 } }),
+  );
+  for (const key of keys) {
+    expect(takeCachedPreview(key)?.blob === blob, 'Keep the newest ' + count + ' cached previews');
+  }
+}
+
+async function checkFailedRestoreFocus(mediaMode: 'both' | 'preview'): Promise<void> {
+  const origin = 'https://restore.example.test';
+  const settings = { ...defaults, mediaMode };
+  const png = canvasImage('image/png');
+  for (const moveFocus of [false, true]) {
+    const { row, link } = chatLink(origin + '/missing.png');
+    const next = document.createElement('button');
+    const restore = Promise.withResolvers<Response>();
+    let requests = 0;
+    const fetch = async () => {
+      requests++;
+      if (requests === 1) {
+        return new Response(png, { headers: { 'Content-Type': 'image/png' } });
+      }
+      return restore.promise;
+    };
+    await withChat({ settings, fetch }, async ({ root, rows }) => {
+      root.append(row, next);
+      rows.updatePreviewSites({ image: new Set([origin]) });
+      rows.enqueue(row);
+      await waitFor(() => row.querySelector('img'), 'Load the preview before eviction');
+      row.hidden = true;
+      await waitFor(() => row.querySelector('canvas'), 'Cache the hidden preview');
+      // Evict by entry count with images well below the byte limit.
+      evictOlderPreviews(64, new Blob([png]));
+      row.hidden = false;
+      await waitFor(() => requests === 2, 'Reload the evicted preview');
+      const placeholder = row.querySelector<HTMLAnchorElement>('.tcl-preview-link');
+      expect(placeholder, 'Keep the placeholder link during the download');
+      placeholder.focus();
+      expect(document.activeElement === placeholder, 'Focus the placeholder');
+      if (moveFocus) {
+        next.focus();
+      }
+      restore.resolve(new Response(null, { status: 404 }));
+      await waitFor(() => row.querySelector('[data-tcl-action="retry"]'), 'Offer a retry');
+      expect(
+        document.activeElement === (moveFocus ? next : link),
+        'Return focus to the original link only if still on the placeholder in ' + mediaMode,
+      );
+    });
+  }
 }
 
 async function checkOffscreenPreviews(mediaMode: 'both' | 'preview'): Promise<void> {
@@ -2201,16 +2337,7 @@ async function checkOffscreenPreviews(mediaMode: 'both' | 'preview'): Promise<vo
       scrollTo(preview, -preview.getBoundingClientRect().height - 260);
       await waitFor(() => placeholder(row), 'Release a restored preview' + label);
       // Fill the cache with 16 MiB of other rows so this row must fetch again.
-      const blob = new Blob([new Uint8Array(4 * 1024 * 1024)]);
-      const keys = Array.from({ length: 4 }, () =>
-        cachePreview({ blob, size: { width: 1, height: 1 } }),
-      );
-      for (const key of keys) {
-        expect(
-          takeCachedPreview(key)?.blob === blob,
-          'Keep the newest images within the byte limit',
-        );
-      }
+      evictOlderPreviews(4, new Blob([new Uint8Array(4 * 1024 * 1024)]));
       holdsRequests = true;
       scrollTo(row, 0);
       await waitFor(() => requestCount(url) === requested + 1, 'Start restoring the image' + label);
@@ -2387,6 +2514,10 @@ async function exercisePreviews(): Promise<void> {
   await checkBackgroundAccess(jpeg);
   await checkPreviewMenu();
   await checkInlineActions(webp);
+  await checkReusedPreviewRow();
+  await checkFailedRestoreFocus('both');
+  await checkFailedRestoreFocus('preview');
+  await checkRemovedSitePrompt(png);
   await checkOffscreenPreviews('both');
   await checkOffscreenPreviews('preview');
   await checkOversizedDecodedPreview(png);

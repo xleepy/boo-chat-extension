@@ -303,21 +303,20 @@ class LinkPreview {
   }
 
   private async remember(): Promise<void> {
+    const { purpose, requestUrl } = this.source;
+    const site = requestUrl.origin;
     const pending = { kind: 'saving' } as const;
     this.state = pending;
     this.refresh();
     let saved = false;
     try {
-      const result = await changePreviewSite({
-        action: 'allow',
-        purpose: this.source.purpose,
-        site: this.source.requestUrl.origin,
-      });
+      const result = await changePreviewSite({ action: 'allow', purpose, site });
       saved = result === 'saved';
     } catch {
       // Keep the offer available unless a storage event has already confirmed it.
     }
-    if (saved && this.state === pending) {
+    // Reconcile the shared list even if this message disappeared during the write.
+    if (saved && !this.isAllowed(purpose, site)) {
       await refreshPreviewSites();
     }
     if (this.state === pending) {

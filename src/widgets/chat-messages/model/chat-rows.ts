@@ -341,13 +341,16 @@ export class ChatRows {
     }));
     try {
       const source = readMessage(row, body);
+      const previousId = state.snapshot?.id;
       state.snapshot = this.readSnapshot(source, state.snapshot);
       const display = this.resolveMessage(source, state.snapshot?.message, context);
       const previous = state.visibleMessage;
       state.visibleMessage = display?.message;
       if (display) {
         const { text, user } = display.message;
-        if (previous?.text !== text || previous.user !== user) {
+        const id = state.snapshot?.id;
+        const idChanged = previousId !== undefined && id !== undefined && previousId !== id;
+        if (idChanged || previous?.text !== text || previous.user !== user) {
           state.previews.clear();
         }
         this.renderMessage(source, display, state, context);
