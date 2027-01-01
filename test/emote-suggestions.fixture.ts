@@ -75,7 +75,8 @@ async function exerciseSuggestions(): Promise<void> {
 
   const root = document.body.appendChild(document.createElement('div'));
   root.className = 'chat-input';
-  const editor = root.appendChild(document.createElement('textarea'));
+  const wrapper = root.appendChild(document.createElement('div'));
+  const editor = wrapper.appendChild(document.createElement('textarea'));
   editor.dataset.aTarget = 'chat-input';
   editor.setAttribute('aria-controls', 'native-suggestions');
 
@@ -108,7 +109,7 @@ async function exerciseSuggestions(): Promise<void> {
   native.className = 'autocomplete-match-list';
   native.id = 'native-suggestions';
   const twitch = twitchOption('FixtureTwitch');
-  root.prepend(tray);
+  wrapper.prepend(tray);
 
   let reachedTwitch = false;
   const sentMessages: string[] = [];
@@ -155,6 +156,33 @@ async function exerciseSuggestions(): Promise<void> {
     expect(panel, 'Find the current suggestions panel');
     panel.remove();
     composer.syncEditor([]);
+  }
+
+  async function checkInputScopeChanges(): Promise<void> {
+    const outerList = root.appendChild(document.createElement('div'));
+    outerList.className = 'autocomplete-match-list';
+    outerList.append(twitchOption('FixtureOuter', CDN + '1/default/dark/1.0'));
+    native.replaceChildren(twitch);
+    type(':fixture');
+    expect(codes().includes('FixtureOuter'), 'Start with both lists in the same input');
+
+    wrapper.classList.add('chat-input');
+    await nextSuggestionsFrame();
+    expect(
+      codes() === 'FixtureTwitch FixtureWave FixtureClap',
+      'Follow the new input scope without moving the editor',
+    );
+    expect(getComputedStyle(native).visibility === 'hidden', 'Hide the active native list');
+    expect(getComputedStyle(outerList).visibility === 'visible', 'Release the outer list');
+    press('Enter');
+    expect(String(editor.value) === 'FixtureTwitch ', 'Insert the active Twitch match');
+
+    type(':fixture');
+    wrapper.classList.remove('chat-input');
+    await nextSuggestionsFrame();
+    expect(codes().includes('FixtureOuter'), 'Rejoin the outer input after losing the class');
+    expect(getComputedStyle(outerList).visibility === 'hidden', 'Suppress the outer list again');
+    outerList.remove();
   }
 
   function checkNestedLists(): void {
@@ -605,6 +633,7 @@ async function exerciseSuggestions(): Promise<void> {
         );
       }
     }
+    await checkInputScopeChanges();
     checkNestedLists();
     await checkNativeListChanges();
     const hiddenMatch = { ...externalEmote('sevenTV', 'LimitHidden'), hidden: true };
