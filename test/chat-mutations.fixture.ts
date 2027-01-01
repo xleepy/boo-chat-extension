@@ -5,7 +5,7 @@ import { expect, runFixture } from './browser-fixture';
 type StorageListener = (changes: Record<string, chrome.storage.StorageChange>) => void;
 const storageListeners = new Set<StorageListener>();
 
-function changeSetting(key: string, value: boolean | string | number): void {
+function changeSetting(key: string, value: boolean | string | number | string[]): void {
   for (const listener of storageListeners) {
     listener({ [key]: { newValue: value } });
   }
@@ -105,6 +105,14 @@ async function exercisePreviewFocus(root: HTMLElement): Promise<void> {
   button.focus();
   expect(document.activeElement === button, 'Focus the preview button before updating srcset');
 
+  const fragment = text.parentElement;
+  const link = row.querySelector('.tcl-chat-link');
+  expect(fragment && link, 'Find both copies of the text link');
+  fragment.className = 'text-fragment refreshed';
+  await waitFor(() => !fragment.checkVisibility(), 'Keep the replaced source hidden');
+  expect(fragment.classList.contains('refreshed'), 'Preserve the new Twitch classes');
+  expect(link.isConnected && document.activeElement === button, 'Keep the link and preview focus');
+
   image.srcset = regularEmote + ' 1x';
   // Let both the chat MutationObserver and the row's scheduled render run.
   await nextFrame();
@@ -146,6 +154,74 @@ async function exercisePreviewFocus(root: HTMLElement): Promise<void> {
     const current = previewButton();
     return current && current !== next;
   }, 'Reset the preview when a different author posts the same link');
+}
+
+async function exerciseRepeatedLinks(root: HTMLElement): Promise<void> {
+  const url = 'https://example.test/x.png';
+  const message = url + '\u034f. ' + url + '!\u034f';
+  const { row, body, text } = appendRow(root, message);
+  const native = body.appendChild(document.createElement('a'));
+  native.className = 'link-fragment';
+  native.href = 'https://example.test/native.png';
+  native.textContent = url + '\u034f';
+  root.prepend(row);
+  row.scrollIntoView();
+  await waitFor(
+    () => row.querySelectorAll('.tcl-preview button[data-tcl-action="once"]').length === 3,
+    'Offer both repeated links and the native image',
+  );
+  const links = Array.from(row.querySelectorAll<HTMLAnchorElement>('a.tcl-chat-link'));
+  expect(
+    links.length === 2 && links.every((link) => link.href === url),
+    'Strip repeat markers and punctuation only from the address',
+  );
+  expect(native.href === 'https://example.test/native.png', 'Keep the original Twitch destination');
+
+  const originalFetch = window.fetch;
+  let downloads = 0;
+  window.fetch = () => {
+    downloads++;
+    return originalFetch(gif);
+  };
+  try {
+    changeSetting('previewSites', ['https://example.test']);
+    const pictures = await waitFor(() => {
+      const images = row.querySelectorAll<HTMLImageElement>('.tcl-preview-picture img');
+      if (images.length === 3 && images.values().every((image) => image.naturalWidth)) {
+        return images;
+      }
+    }, 'Load the repeated and native image previews');
+    const before = downloads;
+    const fragment = text.parentElement;
+    expect(fragment, 'Find the source of the loaded previews');
+    fragment.className = 'text-fragment updated';
+    await waitFor(() => !fragment.checkVisibility(), 'Repair the source of the loaded previews');
+    await nextFrame();
+    expect(
+      pictures.values().every((image) => image.isConnected) && downloads === before,
+      'Preserve the loaded previews without new downloads',
+    );
+  } finally {
+    window.fetch = originalFetch;
+    changeSetting('previewSites', []);
+  }
+  changeSetting('mediaMode', 'hide');
+  await waitFor(() => !native.checkVisibility(), 'Hide the native image link');
+  const hidden = row.querySelectorAll<HTMLAnchorElement>('a.tcl-chat-link');
+  expect(
+    hidden.length === 2 && hidden.values().every((link) => !link.checkVisibility()),
+    'Apply the media setting to repeated image links',
+  );
+  expect(hidden[0].parentElement?.textContent === message, 'Keep the original display text');
+  native.className = 'link-fragment refreshed';
+  await waitFor(
+    () => !native.checkVisibility(),
+    'Restore the hidden native link after a class rewrite',
+  );
+  expect(
+    hidden[0].isConnected && native.classList.contains('refreshed'),
+    'Repair only the missing class',
+  );
 }
 
 async function exerciseControlFocus(root: HTMLElement): Promise<void> {
@@ -947,6 +1023,7 @@ async function exerciseChatUpdates(root: HTMLElement): Promise<void> {
   await exerciseControlFocus(root);
   await exerciseBonusDiscovery(root);
   await exercisePinnedUpdates(root);
+  await exerciseRepeatedLinks(root);
 }
 
 function runScenario(root: HTMLElement): Promise<void> {

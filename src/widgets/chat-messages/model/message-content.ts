@@ -3,6 +3,7 @@ import { emoteImage, largeEmoteImage } from '@/entities/emote';
 import type { Settings } from '@/entities/settings';
 import type { MessagePreviews } from '@/features/link-previews';
 import { externalLink } from '../lib/external-link';
+import { normalizeMessageText, REPEAT_MARKER } from '../lib/message-source';
 import type { ChatTooltips } from './chat-tooltips';
 
 function webUrl(text: string): URL | undefined {
@@ -48,9 +49,11 @@ export class MessageChanges {
     }
   }
 
-  // Twitch can replace the entire class attribute of an image while it is collapsed.
-  lostHiddenClass(element: Element): boolean {
-    return this.hidden.has(element) && !element.classList.contains('tcl-source-hidden');
+  // Twitch can replace every class on a source while its replacement is still visible.
+  restoreHiddenClass(element: Element): void {
+    if (this.hidden.has(element) && !element.classList.contains('tcl-source-hidden')) {
+      element.classList.add('tcl-source-hidden');
+    }
   }
 
   overlay(host: Element, image: HTMLImageElement): void {
@@ -111,7 +114,7 @@ function countBracketBalance(text: string): BracketBalance {
 
 function splitPunctuation(token: string): Word {
   let start = 0;
-  while (leadingPunctuation.has(token[start])) {
+  while (token[start] === REPEAT_MARKER || leadingPunctuation.has(token[start])) {
     start++;
   }
   let end = token.length;
@@ -125,7 +128,7 @@ function splitPunctuation(token: string): Word {
         break;
       }
       balance[last]--;
-    } else if (!/[.,!*;:?"'>»”’]/u.test(last)) {
+    } else if (last !== REPEAT_MARKER && !/[.,!*;:?"'>»”’]/u.test(last)) {
       break;
     }
     end--;
@@ -138,26 +141,16 @@ function splitPunctuation(token: string): Word {
 }
 
 function parseChatWord(token: string, emotes: ReadonlyMap<string, Emote>): ChatWord | undefined {
-  // Twitch can append a combining grapheme joiner to a repeated message.
-  const code = token.replaceAll('\u034f', '');
+  const code = normalizeMessageText(token);
   const exact = emotes.get(code);
-  let word: Word;
-  if (exact) {
-    word = { prefix: '', content: token, suffix: '' };
-  } else {
-    word = splitPunctuation(token);
-  }
+  const word = exact ? { prefix: '', content: code, suffix: '' } : splitPunctuation(code);
   const url = webUrl(word.content);
   if (url) {
-    return { ...word, url };
+    // The address is normalized, but the label and surrounding punctuation belong to Twitch.
+    const label = token === code ? word : splitPunctuation(token);
+    return { ...label, url };
   }
-  if (exact) {
-    return { ...word, emote: exact };
-  }
-  if (code !== token) {
-    word = splitPunctuation(code);
-  }
-  const emote = emotes.get(word.content);
+  const emote = exact ?? emotes.get(word.content);
   if (emote) {
     return { ...word, emote };
   }

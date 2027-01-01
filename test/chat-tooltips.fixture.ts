@@ -386,6 +386,53 @@ async function checkTwitchReply(chat: ChatRows, root: HTMLElement): Promise<void
   chat.releaseRemoved(row);
 }
 
+async function checkMovedReply(chat: ChatRows, root: HTMLElement): Promise<void> {
+  const first = document.createElement('div');
+  const second = document.createElement('div');
+  first.className = 'chat-line__message';
+  second.className = 'chat-line__message';
+  const quote = first.appendChild(document.createElement('p'));
+  quote.className = 'reply-line';
+  quote.textContent = '@author: hello';
+  root.prepend(first, second);
+  chat.enqueue(second);
+  chat.enqueue(first);
+  await waitFor(() => quote.tabIndex === 0, 'Bind the original quote');
+  for (const [from, to] of [
+    [first, second],
+    [second, first],
+    [first, second],
+  ]) {
+    to.append(quote);
+    // Both orders occur when the destination already has an update queued.
+    chat.updateReplyTooltip(second);
+    chat.updateReplyTooltip(first);
+    chat.updateReplyTooltip(to);
+    expect(
+      quote.tabIndex === 0 && quote.hasAttribute('data-tcl-reply-hint'),
+      'Preserve keyboard access after moving a quote',
+    );
+    expect(!quote.title, 'Keep the native title suppressed while the quote is active');
+    hover(quote);
+    expect(tooltip()?.textContent?.endsWith('hello'), 'Show the moved quote on hover');
+    quote.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    quote.focus();
+    expect(tooltip()?.textContent?.endsWith('hello'), 'Show the moved quote on focus');
+    chat.updateReplyTooltip(from);
+    expect(tooltip(), 'Refreshing the old row cannot release the current quote');
+    chat.updateReplyTooltip(to, false);
+    expect(!quote.hasAttribute('tabindex') && !tooltip(), 'Release the transferred tab stop');
+    quote.title = 'hello';
+    chat.updateReplyTooltip(to);
+    expect(quote.getAttribute('title') === '', 'Suppress the original title');
+  }
+  for (const row of [first, second]) {
+    row.remove();
+    chat.releaseRemoved(row);
+  }
+  expect(quote.title === 'hello' && !quote.hasAttribute('tabindex'), 'Restore the moved quote');
+}
+
 async function exercise(): Promise<void> {
   document.head.appendChild(document.createElement('style')).textContent = chatStyles;
   const root = document.body.appendChild(document.createElement('main'));
@@ -429,6 +476,7 @@ async function exercise(): Promise<void> {
   });
   chat.mount(root);
   try {
+    await checkMovedReply(chat, root);
     await checkTwitchReply(chat, root);
     const cat = () => row.querySelector('img[alt="WeirdCat"]');
     const previous = cat();

@@ -1,4 +1,4 @@
-import { createEmoteCatalog } from '@/entities/emote';
+import { createEmoteCatalog, emoteImage, largeEmoteImage } from '@/entities/emote';
 import type { Emote } from '@/entities/emote';
 import { defaults } from '@/entities/settings';
 import { createLocaleStore } from '@/shared/i18n';
@@ -95,18 +95,26 @@ opener.textContent = 'Emotes';
 
 const row = root.appendChild(document.createElement('div'));
 row.dataset.aTarget = 'chat-line-message';
-function chatImage(id: string, item: Emote, src = item.image): HTMLImageElement {
-  const image = row.appendChild(new Image(item.width, item.height));
+function chatImage(id: string, image: HTMLImageElement): HTMLImageElement {
   image.id = id;
-  image.className = 'tcl-emote-image';
-  image.dataset.tclCode = item.code;
-  image.src = src;
-  return image;
+  return row.appendChild(image);
 }
-const image = chatImage('chat-emote', emote);
-chatImage('giant-emote', giant, 'https://cdn.7tv.app/emote/100000000000000000000004/4x.webp');
-chatImage('foreign-emote', giant, 'https://cdn.7tv.app/emote/100000000000000000000005/4x.webp');
-chatImage('hidden-emote', hidden);
+const image = chatImage('chat-emote', emoteImage(emote, true));
+chatImage(
+  'giant-emote',
+  largeEmoteImage(giant, true, () => {}),
+);
+const foreign = chatImage('foreign-emote', new Image(28, 28));
+foreign.className = 'tcl-emote-image';
+foreign.dataset.tclCode = giant.code;
+foreign.src = 'https://cdn.7tv.app/emote/100000000000000000000005/4x.webp';
+chatImage('hidden-emote', emoteImage(hidden, true));
+chatImage('stale-emote', emoteImage({ ...giant, id: '100000000000000000000005' }, true));
+const changed = chatImage('changed-source', emoteImage(giant, true));
+changed.src = foreign.src;
+const overlay = { ...emote, overlay: true };
+const layer = chatImage('overlay-emote', emoteImage(overlay, true));
+layer.classList.add('tcl-emote-layer');
 
 const composer = new EmoteComposer({
   settings: () => settings,

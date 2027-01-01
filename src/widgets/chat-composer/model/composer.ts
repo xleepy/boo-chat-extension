@@ -11,7 +11,7 @@ import {
 import { EmoteMenu } from '@/features/emote-picker';
 import type { EmoteCatalogSource, EmoteSelection } from '@/entities/emote';
 import { EmoteSuggestions } from '@/features/emote-autocomplete';
-import { emoteSource, matchesEmoteImage, recordRecentEmote } from '@/entities/emote';
+import { emoteImageSelection, emoteSource, recordRecentEmote } from '@/entities/emote';
 import type { Settings } from '@/entities/settings';
 import type { LocaleStore } from '@/shared/i18n';
 import { ChatEditor } from './chat-editor';
@@ -295,27 +295,23 @@ export class EmoteComposer {
     if (!this.options.settings().insertOnRightClick) {
       return;
     }
-    if (!(event.target instanceof Element) || !event.target.closest(ROW)) {
+    const image = event.target;
+    if (!(image instanceof HTMLImageElement) || !image.closest(ROW)) {
       return;
     }
-    const external = event.target.closest<HTMLImageElement>('img.tcl-emote-image[data-tcl-code]');
-    const code =
-      external?.dataset.tclCode ?? event.target.closest<HTMLImageElement>(NATIVE_EMOTE)?.alt;
-    if (!code) {
+    const selection = emoteImageSelection(image);
+    if (!selection && !image.matches(NATIVE_EMOTE)) {
+      return;
+    }
+    const emote = selection ?? { code: image.alt };
+    if (!emote.code) {
       return;
     }
     const editor = this.editorForInsertion();
     if (!editor) {
       return;
     }
-    let selection: EmoteSelection = { code };
-    if (external) {
-      const emote = this.options.emotes.current.catalog.byCode.get(code);
-      if (emote && matchesEmoteImage(emote, external.src)) {
-        selection = emote;
-      }
-    }
-    if (this.insert(selection, { editor, recordHistory: event.isTrusted })) {
+    if (this.insert(emote, { editor, recordHistory: event.isTrusted })) {
       event.preventDefault();
     }
   }
