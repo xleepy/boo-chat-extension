@@ -39,7 +39,7 @@ export class ChatEditor {
     }
   }
 
-  readonly textBeforeCaret = (): string => textBeforeCaret(this.element);
+  readonly tokenBeforeCaret = (): string => tokenBeforeCaret(this.element);
 
   static canInsert(editor: HTMLElement): boolean {
     return (
@@ -50,7 +50,7 @@ export class ChatEditor {
     );
   }
 
-  insert(code: string, replaceLength = 0): boolean {
+  insert(code: string, replaceToken = ''): boolean {
     const editor = this.element;
     if (!ChatEditor.canInsert(editor)) {
       return false;
@@ -60,9 +60,9 @@ export class ChatEditor {
       return false;
     }
     if (editor instanceof HTMLTextAreaElement) {
-      return insertIntoTextarea(editor, code, replaceLength);
+      return insertIntoTextarea(editor, code, replaceToken);
     }
-    return insertIntoContentEditable(editor, code, replaceLength);
+    return insertIntoContentEditable(editor, code, replaceToken);
   }
 }
 
@@ -203,25 +203,88 @@ function canEdit(editor: HTMLElement): boolean {
   return editor.isContentEditable;
 }
 
-function textBeforeCaret(editor: HTMLElement): string {
+function tokenStart(text: string, end: number): number {
+  let start = end;
+  while (start && !/\s/u.test(text[start - 1])) {
+    start--;
+  }
+  return start;
+}
+
+function isInlineText(node: Node): node is HTMLElement {
+  return (
+    node instanceof HTMLElement &&
+    node.isContentEditable &&
+    node.matches('span, a, b, strong, i, em, u, s, code, mark, small') &&
+    !node.matches(SLATE_EMOTE)
+  );
+}
+
+// Walk only adjacent inline leaves. Never join across blocks, breaks or emotes.
+function previousText(editor: HTMLElement, current: Text): Text | undefined {
+  let node: Node = current;
+  while (node !== editor) {
+    if (!node.previousSibling) {
+      const parent = node.parentNode;
+      if (!parent || !isInlineText(parent)) {
+        return;
+      }
+      node = parent;
+      continue;
+    }
+    node = node.previousSibling;
+    while (isInlineText(node) && node.lastChild) {
+      node = node.lastChild;
+    }
+    if (node instanceof Text) {
+      if (node.length) {
+        return node;
+      }
+      continue;
+    }
+    if (!isInlineText(node) && !(node instanceof Comment)) {
+      return;
+    }
+  }
+}
+
+function editableToken(editor: HTMLElement, range: Range) {
+  const end = range.startContainer;
+  if (!range.collapsed) {
+    return;
+  }
+  if (!(end instanceof Text) || !end.parentElement?.isContentEditable) {
+    return;
+  }
+  let node = end;
+  let start = tokenStart(node.data, range.startOffset);
+  let token = node.data.slice(start, range.startOffset);
+  while (start === 0) {
+    const previous = previousText(editor, node);
+    if (!previous || /\s$/u.test(previous.data)) {
+      break;
+    }
+    node = previous;
+    start = tokenStart(node.data, node.length);
+    token = node.data.slice(start) + token;
+  }
+  return { token, node, start };
+}
+
+function tokenBeforeCaret(editor: HTMLElement): string {
   if (editor instanceof HTMLTextAreaElement) {
     if (editor.selectionStart !== editor.selectionEnd) {
       return '';
     }
-    return editor.value.slice(0, editor.selectionStart);
+    const end = editor.selectionStart;
+    return editor.value.slice(tokenStart(editor.value, end), end);
   }
   const selection = getSelection();
-  if (!selection?.isCollapsed) {
+  const range = selection && contentCaret(editor, selection);
+  if (!range) {
     return '';
   }
-  const { focusNode } = selection;
-  if (!focusNode || !editor.contains(focusNode)) {
-    return '';
-  }
-  if (focusNode.nodeType !== Node.TEXT_NODE) {
-    return '';
-  }
-  return focusNode.textContent?.slice(0, selection.focusOffset) ?? '';
+  return editableToken(editor, range)?.token ?? '';
 }
 
 function needsCaretAtEnd(editor: HTMLElement, range: Range | undefined, slate: boolean): boolean {
@@ -311,12 +374,12 @@ function needsEmoteSeparator(editor: HTMLElement, range: Range, slate: boolean):
 function insertIntoTextarea(
   editor: HTMLTextAreaElement,
   code: string,
-  replaceLength: number,
+  replaceToken: string,
 ): boolean {
-  const start = editor.selectionStart - replaceLength;
-  if (start < 0) {
+  if (replaceToken && tokenBeforeCaret(editor) !== replaceToken) {
     return false;
   }
+  const start = editor.selectionStart - replaceToken.length;
   const text = emoteText(code, /\S$/u.test(editor.value.slice(0, start)));
   editor.setSelectionRange(start, editor.selectionEnd);
   if (document.execCommand('insertText', false, text)) {
@@ -332,7 +395,7 @@ function insertIntoTextarea(
 function insertIntoContentEditable(
   editor: HTMLElement,
   code: string,
-  replaceLength: number,
+  replaceToken: string,
 ): boolean {
   const selection = getSelection();
   if (!selection) {
@@ -340,16 +403,12 @@ function insertIntoContentEditable(
   }
   const slate = editor.hasAttribute('data-slate-editor');
   const current = contentCaret(editor, selection);
-  if (replaceLength) {
-    const node = selection.focusNode;
-    const offset = selection.focusOffset;
-    if (!current?.collapsed || !(node instanceof Text)) {
+  if (replaceToken) {
+    const match = current && editableToken(editor, current);
+    if (!current || match?.token !== replaceToken) {
       return false;
     }
-    if (offset < replaceLength) {
-      return false;
-    }
-    selection.setBaseAndExtent(node, offset - replaceLength, node, offset);
+    selection.setBaseAndExtent(match.node, match.start, current.endContainer, current.endOffset);
   } else if (needsCaretAtEnd(editor, current, slate)) {
     if (!placeCaretAtEnd(editor, selection, slate)) {
       return false;
