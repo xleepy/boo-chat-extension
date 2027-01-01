@@ -643,6 +643,80 @@ async function checkEmoteReplacement(input) {
     assert.deepEqual(insertion, expected, 'Restore the selection only in the same draft');
   }
 
+  for (const [draft, value, expected] of [
+    [{ prefix: 'old draft', selectFrom: 4 }, 'new words', { selected: '', start: 9, end: 9 }],
+    [{ prefix: 'old draft', selectFrom: 4 }, 'longer text', { selected: '', start: 11, end: 11 }],
+    [{ prefix: 'old draft', selectFrom: 4 }, 'old draft', { selected: 'draft', start: 4, end: 9 }],
+    [
+      { previousLeaf: 'old ', prefix: 'draft', selectFrom: 0, backward: true },
+      'draft',
+      { selected: 'draft', start: 0, end: 5 },
+    ],
+  ]) {
+    await evaluate(`recentEmotesFixture.focusSlate(${JSON.stringify(draft)})`);
+    await clickRecentEmoteTarget(input, opener);
+    await evaluate(`recentEmotesFixture.updateSlateLeaf(${JSON.stringify(value)})`);
+    await clickRecentEmoteTarget(input, tile);
+    const insertion = await evaluate('recentEmotesFixture.takeSlateInsertion()');
+    const text = expected.selected ? 'ChannelAlias ' : ' ChannelAlias ';
+    assert.deepEqual(
+      insertion,
+      { text, ...expected },
+      'Recover offsets after an in-place Slate edit',
+    );
+  }
+
+  for (const kind of ['br', 'div', 'p', 'marker', 'explicit']) {
+    const previousLeaf = kind === 'explicit' ? 'old\n' : 'old ';
+    const draft = { previousLeaf, prefix: 'draft', selectFrom: 0 };
+    await evaluate(`recentEmotesFixture.focusSlate(${JSON.stringify(draft)})`);
+    await clickRecentEmoteTarget(input, opener);
+    await evaluate(`recentEmotesFixture.splitSlateLines('${kind}')`);
+    await clickRecentEmoteTarget(input, tile);
+    const insertion = await evaluate('recentEmotesFixture.takeSlateInsertion()');
+    const sameDraft = kind === 'marker' || kind === 'explicit';
+    const expected = sameDraft
+      ? { text: 'ChannelAlias ', selected: 'draft', start: 0, end: 5 }
+      : { text: ' ChannelAlias ', selected: '', start: 5, end: 5 };
+    assert.deepEqual(insertion, expected, `Respect logical Slate line breaks for ${kind}`);
+  }
+
+  await evaluate('recentEmotesFixture.focusEditable()');
+  await clickRecentEmoteTarget(input, opener);
+  await evaluate(
+    "document.querySelector('[contenteditable]').prepend(document.createElement('br'))",
+  );
+  await clickRecentEmoteTarget(input, tile);
+  const updated = await evaluate("document.querySelector('[contenteditable]').textContent");
+  assert.equal(
+    updated,
+    'old draft ChannelAlias ',
+    'Keep the selected text after adding a line break in a plain editor',
+  );
+  await evaluate('recentEmotesFixture.finishEditable()');
+
+  for (const [setup, field, content] of [
+    ["recentEmotesFixture.reset('old draft', 4)", 'textarea', 'value'],
+    ['recentEmotesFixture.focusEditable()', '[contenteditable]', 'textContent'],
+  ]) {
+    for (const value of ['new words', 'longer text']) {
+      await evaluate(setup);
+      await clickRecentEmoteTarget(input, opener);
+      const target = `document.querySelector('${field}')`;
+      const property = field === 'textarea' ? 'value' : 'firstChild.data';
+      await evaluate(`${target}.${property} = ${JSON.stringify(value)}`);
+      await clickRecentEmoteTarget(input, tile);
+      const draft = await evaluate(`${target}.${content}`);
+      assert.equal(draft, `${value} ChannelAlias `, `Keep the new draft in ${field}`);
+      await evaluate("document.execCommand('undo')");
+      const undone = await evaluate(`${target}.${content}`);
+      assert.equal(undone, value, 'Undo only the emote insertion');
+      if (field !== 'textarea') {
+        await evaluate('recentEmotesFixture.finishEditable()');
+      }
+    }
+  }
+
   await evaluate("recentEmotesFixture.reset('old draft', 4)");
   await clickRecentEmoteTarget(input, opener);
   await evaluate(`(() => {
@@ -675,9 +749,16 @@ testInBrowser(
   (launch) =>
     withChromeInput(launch, async (input) => {
       const space = { key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' };
+      const escape = { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 };
       await confirmFixtureActions(input, {
         dataKey: 'previewConsent',
         steps: [
+          'menu-bottom',
+          { name: 'close-bottom', input: escape },
+          'menu-top',
+          { name: 'close-top', input: escape },
+          'menu-middle',
+          { name: 'close-middle', input: escape },
           'direct-jpeg',
           'retry-image',
           'retry-with-copy',
@@ -700,6 +781,7 @@ testInBrowser(
           'load-other-background',
           { name: 'forget-background-autoshow', input: space },
           { name: 'revoke-background', input: space },
+          'retargeted-once',
           'banner-once',
           'banner-later',
           'banner-remember',
@@ -707,6 +789,11 @@ testInBrowser(
           'missed-grant-once',
           'missed-grant-access',
           'remember-removed',
+          'site-restored',
+          'site-known',
+          'site-revoked',
+          'site-failed',
+          'site-closed',
         ],
       });
       await checkAnimationPlayback(input);
@@ -754,7 +841,25 @@ testInBrowser(
         "document.activeElement.shadowRoot.activeElement.matches('input')",
       );
       assert.ok(inputFocused);
+      const shadow = "document.querySelector('#tcl-emote-menu').shadowRoot";
+      await evaluate(`${shadow}.querySelector('button.emote').focus()`);
+      await evaluate('menuFixture.clearCatalog()');
+      await waitForLayout();
+      const restored = await evaluate(`${shadow}.activeElement?.matches('input')`);
+      assert.ok(restored, 'Focus search after removing the last group');
+      for (const language of ['ru', 'be', 'uk', 'en']) {
+        await evaluate(`menuFixture.setLanguage('${language}')`);
+        await waitForLayout();
+        const label = await evaluate('menuFixture.catalogLabel()');
+        const { nodes } = await send('Accessibility.getFullAXTree');
+        const catalogs = nodes.filter(
+          ({ role, name }) => role?.value === 'group' && name?.value === label,
+        );
+        assert.equal(catalogs.length, 1, `Expose one named catalog group in ${language}`);
+      }
       await press('Escape', 27);
+      const activeId = await evaluate('document.activeElement.id');
+      assert.equal(activeId, 'opener', 'Escape returns focus to the opener after a live update');
       await evaluate(`(() => {
         document.documentElement.dir = 'rtl';
         document.querySelector('#opener').style.right = '450px';
@@ -1000,6 +1105,15 @@ testInBrowser(
   (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
 );
 testInBrowser(
+  'chat tooltip resizing accounts for the visible height of a clipped chat',
+  'chat-tooltips.fixture.ts',
+  (launch) =>
+    withChromeInput(
+      { ...launch, args: [...launch.args, '--window-size=800,460'] },
+      checkRenderedFixtureOutput,
+    ),
+);
+testInBrowser(
   'moving across overlapping reply tooltips switches immediately and preserves wheel scrolling',
   'chat-tooltip-pointer.fixture.ts',
   (launch) => withChromeInput(launch, checkOverlappingReplies),
@@ -1008,6 +1122,10 @@ testInBrowser(
   'keyboard readers can scroll long replies and open emote sources without losing their place in chat',
   'chat-tooltip-keyboard.fixture.ts',
   (launch) => withChromeInput(launch, checkTooltipKeyboard),
+);
+testInBrowser(
+  'browser fixture waits respect deadlines and keep the first successful result',
+  'browser-wait.fixture.ts',
 );
 testInBrowser(
   'FFZ:GE redemptions enlarge only the last 7TV emote in the matching chat message',
@@ -1034,6 +1152,19 @@ testInBrowser(
           pressSpace('saveOther'),
           pressSpace('retryStripe'),
           pressSpace('delayedStripe'),
+          pressSpace('first-provider'),
+          pressSpace('second-provider'),
+          pressSpace('retry-provider'),
+          pressSpace('late-provider'),
+          pressSpace('saved-provider'),
+          pressSpace('failed-provider'),
+          'failed-removal',
+          'retry-removal',
+          pressSpace('failed-images'),
+          'retry-all',
+          pressSpace('obsolete-provider'),
+          pressSpace('replacement-provider'),
+          pressSpace('close-provider'),
         ],
       }),
     ),

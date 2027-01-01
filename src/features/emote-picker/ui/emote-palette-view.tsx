@@ -1,3 +1,4 @@
+import { useLayoutEffect } from 'react';
 import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
 import { useStore } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
@@ -26,6 +27,7 @@ interface EmotePaletteViewProps {
   store: PickerStore;
   onKey: (event: KeyboardEvent<HTMLDivElement>) => void;
   onSearch: (query: string) => void;
+  onProvidersChanged: () => void;
   onSelectProvider: (provider: PickerProvider) => void;
   onSelectScope: (scope: EmoteScope) => void;
   onAvatarError: (url: string) => void;
@@ -37,6 +39,7 @@ export function EmotePaletteView({
   store,
   onKey,
   onSearch,
+  onProvidersChanged,
   onSelectProvider,
   onSelectScope,
   onAvatarError,
@@ -45,6 +48,7 @@ export function EmotePaletteView({
 }: EmotePaletteViewProps) {
   const { provider, query, avatar, scope } = useStore(store, useShallow(selectControls));
   const enabledProviders = useStore(store, useShallow(selectEnabledProviders));
+  useLayoutEffect(() => onProvidersChanged(), [enabledProviders, onProvidersChanged]);
   const { message } = useI18n();
   const twitch = provider === 'twitch';
   const searching = query.trim() !== '';
@@ -118,7 +122,12 @@ export function EmotePaletteView({
             ))}
           </div>
         )}
-        <div className="catalog" id="tcl-menu-catalog" aria-label={message('emoteSets')}>
+        <div
+          className="catalog"
+          id="tcl-menu-catalog"
+          role="group"
+          aria-label={message('emoteSets')}
+        >
           {children}
         </div>
       </div>

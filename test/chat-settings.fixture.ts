@@ -2,17 +2,9 @@ import chatStyles from '../extension/chat.css';
 import { createLocaleStore } from '@/shared/i18n';
 import { installTwitchChatPause } from '@/shared/lib/twitch';
 import { chatPauseControl } from '../src/widgets/settings-panel/model/chat-pause';
-import { expect, runFixture } from './browser-fixture';
+import { createWaitFor, expect, runFixture } from './browser-fixture';
 
-async function waitFor(check: () => boolean, message: string, timeout = 600): Promise<void> {
-  const deadline = performance.now() + timeout;
-  while (!check()) {
-    if (performance.now() >= deadline) {
-      throw new Error(message);
-    }
-    await new Promise((resolve) => setTimeout(resolve, 16));
-  }
-}
+const waitFor = createWaitFor(600);
 
 async function openDialogAndGetShadow(openDialog: () => void | Promise<void>): Promise<ShadowRoot> {
   const attachShadow = Element.prototype.attachShadow;

@@ -3,19 +3,15 @@ import type { ChatChannel, ChatRoute } from '@/shared/lib/twitch';
 import { installTwitchDraftEmotes, installTwitchEmoteReader } from '@/shared/lib/twitch';
 import { installTwitchChatPause, installTwitchRewardReader } from '@/shared/lib/twitch';
 import { installTwitchMessageReader, reactProps } from '@/shared/lib/twitch';
+import { isTwitchChannelId } from '@/shared/lib/validation';
 
 interface VideoProps {
   data?: { video?: { id?: unknown; owner?: { id?: unknown; login?: unknown } } };
 }
 
 function numericId(value: unknown): string | undefined {
-  if (typeof value !== 'number' && typeof value !== 'string') {
-    return;
-  }
-  const id = String(value);
-  if (/^\d{1,20}$/.test(id)) {
-    return id;
-  }
+  const id = typeof value === 'number' ? String(value) : value;
+  return isTwitchChannelId(id) ? id : undefined;
 }
 
 // Expose only the broadcaster's public ID and login from the mounted chat.
