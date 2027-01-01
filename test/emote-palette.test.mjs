@@ -294,13 +294,23 @@ async function waitForFixtureAction(evaluate, dataKey, step, previous) {
       return;
     }
     actual = action;
-    if (status === 'passed' || (previous !== undefined && action && action !== previous)) {
+    // Only ordered input sequences finish with the page. A backdrop click can arrive later.
+    if (previous !== undefined && (status === 'passed' || (action && action !== previous))) {
       break;
     }
     await delay(20);
   }
   assert.fail(`Expected ${dataKey} step "${step}", got "${actual ?? '(none)'}"`);
 }
+
+test('a late touch click is observable after the settings fixture completes', async () => {
+  const clicks = ['0', '1'];
+  await waitForFixtureAction(
+    async () => ({ status: 'passed', action: clicks.shift() }),
+    'backgroundClicks',
+    '1',
+  );
+});
 
 async function checkSettingsDialog({ send, evaluate }) {
   await send('Emulation.setDeviceMetricsOverride', {
