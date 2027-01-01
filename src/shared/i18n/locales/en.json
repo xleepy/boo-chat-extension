@@ -350,6 +350,9 @@
   "settingsForgetFailed": {
     "message": "Could not confirm site removal"
   },
+  "settingsLinkModeChanged": {
+    "message": "Link checking mode changed"
+  },
   "settingsUnavailable": {
     "message": "Settings unavailable"
   },

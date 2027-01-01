@@ -1,4 +1,4 @@
-import { changePreviewSite } from '@/entities/preview-site';
+import { changePreviewSite, linkPreviewMode, reconcilePreviewSite } from '@/entities/preview-site';
 import type { PreviewSiteChange } from '@/entities/preview-site';
 import { normalizeSettings, saveSettings } from '@/entities/settings';
 import type { SettingKey, Settings } from '@/entities/settings';
@@ -17,15 +17,6 @@ interface SettingField {
   stillShows(value: FieldValue): boolean;
 }
 
-interface PendingWrite {
-  readonly key: SettingKey;
-  readonly operation: number;
-  readonly patch: Partial<Settings>;
-  readonly value: FieldValue;
-  readonly previous: FieldValue;
-  confirmed: boolean;
-}
-
 async function getSaveStatus(write: Promise<WriteResult>): Promise<SaveStatus> {
   try {
     return await write;
@@ -37,7 +28,6 @@ async function getSaveStatus(write: Promise<WriteResult>): Promise<SaveStatus> {
 export function createSettingsWrites(store: SettingsPanelStore, signal?: AbortSignal) {
   let noticeTimeout = 0;
   let writeId = 0;
-  const pendingWrites = new Map<SettingKey, PendingWrite>();
   const pendingSiteWrites = new Set<PreviewSiteChange>();
 
   function showStatus(operation: number, next?: SettingsNotice): void {
@@ -58,17 +48,6 @@ export function createSettingsWrites(store: SettingsPanelStore, signal?: AbortSi
     showStatus(operation, 'invalid');
   }
 
-  function applyStorageChange(patch: Partial<Settings>): void {
-    // Storage can confirm a save before the worker replies. Update the same entry
-    // checked by identity on completion so a newer edit still supersedes this one.
-    for (const [key, write] of pendingWrites) {
-      if (Object.hasOwn(patch, key)) {
-        write.confirmed = patch[key] === write.value;
-      }
-    }
-    store.getState().applySavedSettings(patch);
-  }
-
   async function saveField(key: SettingKey, field: SettingField): Promise<void> {
     const { fields } = displayedSettings(store.getState());
     if (!fields) {
@@ -78,7 +57,6 @@ export function createSettingsWrites(store: SettingsPanelStore, signal?: AbortSi
     const patch = normalizeSettings({ [key]: field.input });
     const value = patch[key];
     if (value === undefined) {
-      pendingWrites.delete(key);
       field.show(fields[key]);
       showStatus(operation, 'invalid');
       return;
@@ -87,42 +65,68 @@ export function createSettingsWrites(store: SettingsPanelStore, signal?: AbortSi
       field.show(value);
     }
 
-    const write = { key, operation, patch, value, previous: fields[key], confirmed: false };
-    pendingWrites.set(key, write);
+    store.setState(({ pending }) => ({
+      pending: new Map(pending).set(key, { operation, patch }),
+    }));
     const result = await getSaveStatus(saveSettings(patch));
-    finishField(write, field, result);
+    finishField(key, operation, field, result);
   }
 
-  function finishField(write: PendingWrite, field: SettingField, result: SaveStatus): void {
-    const { key, operation, patch, value } = write;
-    if (signal?.aborted || pendingWrites.get(key) !== write) {
+  function finishField(
+    key: SettingKey,
+    operation: number,
+    field: SettingField,
+    result: SaveStatus,
+  ): void {
+    const current = store.getState();
+    const write = current.pending.get(key);
+    if (signal?.aborted || write?.operation !== operation) {
       return;
     }
-    pendingWrites.delete(key);
-    const current = store.getState();
+    const pending = new Map(current.pending);
+    pending.delete(key);
     if (result === 'saveFailed') {
-      if (field.stillShows(value)) {
-        field.show(displayedSettings(current).fields?.[key] ?? write.previous);
+      store.setState({ pending });
+      const previous = current.unconfirmed[key] ?? current.settings?.[key];
+      if (previous !== undefined && field.stillShows(write.patch[key]!)) {
+        field.show(previous);
       }
       current.reportSave(operation, key, 'saveFailed');
       showStatus(operation);
       return;
     }
     current.reportSave(operation, key);
-    if (write.confirmed) {
-      showStatus(operation, 'saved');
-      return;
-    }
-    if (result === 'unconfirmed' && field.stillShows(value)) {
-      store.setState({ unconfirmed: { ...current.unconfirmed, ...patch } });
+    if (result === 'unconfirmed' && !write.observed) {
+      store.setState({ pending, unconfirmed: { ...current.unconfirmed, ...write.patch } });
       showStatus(operation);
       return;
     }
-    // Saving the previous value again can succeed without a storage event.
-    if (result === 'saved' && Object.hasOwn(current.unconfirmed, key)) {
-      current.applySavedSettings(patch);
+    if (!write.observed) {
+      // Saving the previous value again can succeed without a storage event.
+      current.applySavedSettings(write.patch);
     }
-    showStatus(operation, result);
+    store.setState({ pending });
+    showStatus(operation, write.observed === 'replaced' ? undefined : 'saved');
+  }
+
+  async function saveSiteAndCheckMode(
+    change: PreviewSiteChange,
+  ): Promise<SaveStatus | 'linkModeChanged'> {
+    const result = await getSaveStatus(changePreviewSite(change));
+    if (change.action !== 'set-link-mode' || signal?.aborted || !pendingSiteWrites.has(change)) {
+      return result;
+    }
+    const matches = () =>
+      linkPreviewMode(store.getState().previewSites, change.site) === change.mode;
+    const refresh = reconcilePreviewSite(result === 'saved', matches);
+    if (!refresh) {
+      return result;
+    }
+    const refreshed = await refresh;
+    if (matches()) {
+      return 'saved';
+    }
+    return refreshed ? 'linkModeChanged' : 'unconfirmed';
   }
 
   async function saveSite(change: PreviewSiteChange): Promise<boolean> {
@@ -133,7 +137,8 @@ export function createSettingsWrites(store: SettingsPanelStore, signal?: AbortSi
       }
     }
     pendingSiteWrites.add(change);
-    const result = await getSaveStatus(changePreviewSite(change));
+    showStatus(operation);
+    const result = await saveSiteAndCheckMode(change);
     if (!pendingSiteWrites.delete(change) || signal?.aborted) {
       return false;
     }
@@ -149,5 +154,5 @@ export function createSettingsWrites(store: SettingsPanelStore, signal?: AbortSi
   }
 
   signal?.addEventListener('abort', () => window.clearTimeout(noticeTimeout), { once: true });
-  return { applyStorageChange, saveField, saveSite, reportInvalid };
+  return { saveField, saveSite, reportInvalid };
 }

@@ -1375,6 +1375,38 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
       () => imagePreview(imageLink)?.naturalWidth === 4,
       'Automatically download the image',
     );
+    const status = () => settingsPanel.querySelector('#status')?.textContent;
+    const { sendMessage } = chrome.runtime;
+    try {
+      Object.assign(chrome.runtime, { sendMessage: async () => ({ ok: false }) });
+      mode.blur();
+      mode.focus({ preventScroll: true });
+      requestInput('failed-ask');
+      await waitFor(() => status()?.includes('Could not save'), 'Reject the first switch to Ask');
+    } finally {
+      chrome.runtime.sendMessage = sendMessage;
+    }
+    const beforeRepeat = requests.length;
+    headerInput.value = new URL(origin).hostname;
+    headerInput.focus({ preventScroll: true });
+    requestInput('repeat-headers');
+    await waitFor(
+      () => headerInput.value === '' && status() === 'Saved',
+      'Confirm adding the site',
+    );
+    expect(
+      row.querySelector('select')?.value === 'ask' &&
+        sites.headers.has(origin) &&
+        !sites.link.has(origin),
+      'Adding an automatic site must replace its link mode with Ask',
+    );
+    imageLink.scrollIntoView({ block: 'center' });
+    await waitFor(() => previewButton(imageLink, 'once'), 'Ask for consent again');
+    const checks = requests.slice(beforeRepeat).filter(({ url }) => url === imageUrl);
+    expect(
+      checks.length && checks.every(({ options }) => options?.method === 'HEAD'),
+      'Only check headers after adding the site again',
+    );
     await checkForgetSite(settingsPanel, () => sites);
   } finally {
     settingsLifetime.abort();
@@ -2489,6 +2521,9 @@ async function checkMissedHeaderSite(outcome: 'restored' | 'revoked' | 'failed' 
   let writes = 0;
   Object.assign(local, {
     async get(keys: string | string[]) {
+      if (outcome === 'restored' && Array.isArray(keys) && keys.includes('language')) {
+        throw new Error('Settings unavailable during the independent site update');
+      }
       if (
         !Array.isArray(keys) ||
         !keys.includes('previewHeaderSites') ||
@@ -2521,11 +2556,21 @@ async function checkMissedHeaderSite(outcome: 'restored' | 'revoked' | 'failed' 
     const input = panel.querySelector<HTMLInputElement>('[name="previewHeaderSite"]');
     const add = panel.querySelector<HTMLButtonElement>('.tcl-allow-preview-site button');
     expect(input && add && !siteRow(panel, site), 'Start without the previously saved site');
+    const status = () => panel.querySelector('#status')?.textContent;
+    if (outcome === 'restored') {
+      await waitFor(() => status() === 'Settings unavailable', 'Explain disabled fields');
+      input.value = 'bad site';
+      input.focus();
+      requestInput('invalid-when-unavailable');
+      await waitFor(() => status()?.includes('Check the value'), 'Reject an invalid address');
+      expect(status()?.includes('Settings unavailable'), 'Keep the settings load error visible');
+    }
     input.value = host;
     input.focus();
     requestInput(`site-${outcome}`);
     await waitFor(() => captured, 'Refresh an existing site after missing its initial snapshot');
     expect(writes === 0, 'An already saved site needs no storage write');
+    expect(!status()?.includes('Saved'), 'Do not announce success before checking the site');
 
     if (outcome === 'closed') {
       lifetime.abort();
@@ -2544,13 +2589,24 @@ async function checkMissedHeaderSite(outcome: 'restored' | 'revoked' | 'failed' 
     await waitFor(() => add.ariaDisabled === 'false', 'Finish adding the site');
     if (outcome === 'restored') {
       expect(siteRow(panel, site), 'Show the saved permission so it can be revoked');
+      expect(status()?.includes('Saved'), 'Report the confirmed mode after refresh');
       expect(input.value === 'new.example.test', 'Preserve a newer address');
       input.value = host;
       requestInput('site-known');
       await waitFor(() => input.value === '', 'A matching list confirms the entry immediately');
+      await waitFor(
+        () => status() === 'Settings unavailable',
+        'The temporary success message must not erase the load error',
+        2500,
+      );
     } else {
       expect(!siteRow(panel, site), 'Never infer a grant after a revocation or a failed read');
       expect(input.value === host, 'Keep the address when the permission is still missing');
+      const expected =
+        outcome === 'failed'
+          ? 'Could not confirm the changes were saved'
+          : 'Link checking mode changed';
+      expect(status()?.includes(expected) && !status()?.includes('Saved'), 'Explain ' + outcome);
     }
     expect(snapshots === 2, 'Read again only for a missing site');
     expect(writes === (outcome === 'revoked' ? 1 : 0), 'Only the concurrent revocation writes');

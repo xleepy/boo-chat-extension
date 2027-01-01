@@ -347,6 +347,9 @@
   "settingsForgetFailed": {
     "message": "Не ўдалося пацвердзіць выдаленне сайта"
   },
+  "settingsLinkModeChanged": {
+    "message": "Рэжым праверкі спасылак змяніўся"
+  },
   "settingsUnavailable": {
     "message": "Налады недаступныя"
   },
