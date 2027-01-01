@@ -1,3 +1,5 @@
+import { PreviewImageError } from './preview-error';
+import type { PreviewImageFailure } from './preview-error';
 import { maxPreviewBytes } from './raster-budget';
 
 const previewImageTypes = new Set([
@@ -9,9 +11,18 @@ const previewImageTypes = new Set([
   'image/webp',
 ]);
 
-export function isAllowedPreviewContentType(type: string): boolean {
+// Apply the same checks to HTTP metadata and the worker's structured-cloned Blob.
+export function previewPayloadFailure(type: string, size: number): PreviewImageFailure | undefined {
   const hasGenericType = type === '' || type === 'application/octet-stream';
-  return hasGenericType || previewImageTypes.has(type);
+  if (!hasGenericType && !previewImageTypes.has(type)) {
+    return 'unsupported';
+  }
+  if (size === 0) {
+    return 'unavailable';
+  }
+  if (size > maxPreviewBytes) {
+    return 'tooLarge';
+  }
 }
 
 function requestPreview(url: URL, method: 'GET' | 'HEAD', signal: AbortSignal): Promise<Response> {
@@ -25,20 +36,20 @@ function requestPreview(url: URL, method: 'GET' | 'HEAD', signal: AbortSignal): 
   });
 }
 
-function readPreviewType(response: Response): string | undefined {
+function readPreviewHeaders(response: Response) {
+  const type = response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase() ?? '';
   const declaredSize = Number(response.headers.get('content-length') ?? Number.NaN);
-  const hasNoContent = response.status === 204 || response.status === 205;
-  const isInvalidSize = declaredSize === 0 || declaredSize > maxPreviewBytes;
-  if (!response.ok || hasNoContent || isInvalidSize) {
-    return;
-  }
-  return response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase() ?? '';
+  const hasContent = response.ok && response.status !== 204 && response.status !== 205;
+  const failure: PreviewImageFailure | undefined = hasContent
+    ? previewPayloadFailure(type, declaredSize)
+    : 'unavailable';
+  return { type, failure };
 }
 
 export async function hasPreviewHeaders(url: URL, signal: AbortSignal): Promise<boolean> {
   const response = await requestPreview(url, 'HEAD', signal);
-  const type = readPreviewType(response);
-  return type !== undefined && previewImageTypes.has(type);
+  const { type, failure } = readPreviewHeaders(response);
+  return !failure && previewImageTypes.has(type);
 }
 
 async function cancelDownload(body: ReadableStream): Promise<void> {
@@ -52,13 +63,12 @@ async function cancelDownload(body: ReadableStream): Promise<void> {
 export async function fetchPreviewImage(url: URL, signal: AbortSignal): Promise<Blob> {
   const response = await requestPreview(url, 'GET', signal);
   const { body } = response;
-  const type = readPreviewType(response);
-  const isAllowedType = type !== undefined && isAllowedPreviewContentType(type);
-  if (!body || !isAllowedType) {
+  const { type, failure } = readPreviewHeaders(response);
+  if (!body || failure) {
     if (body) {
       void cancelDownload(body);
     }
-    throw new Error('Preview image unavailable');
+    throw new PreviewImageError(failure ?? 'unavailable');
   }
 
   const chunks: BlobPart[] = [];
@@ -66,12 +76,12 @@ export async function fetchPreviewImage(url: URL, signal: AbortSignal): Promise<
   for await (const chunk of body) {
     size += chunk.byteLength;
     if (size > maxPreviewBytes) {
-      throw new Error('Preview image too large');
+      throw new PreviewImageError('tooLarge');
     }
     chunks.push(chunk);
   }
   if (size === 0) {
-    throw new Error('Preview image unavailable');
+    throw new PreviewImageError('unavailable');
   }
   return new Blob(chunks, { type });
 }

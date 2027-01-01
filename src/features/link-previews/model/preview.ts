@@ -1,4 +1,5 @@
 import type { Settings } from '@/entities/settings';
+import type { PreviewImageFailure } from '@/entities/preview-image';
 import type { PreviewSize } from './preview-loader';
 
 export interface PreviewPlacement {
@@ -10,12 +11,12 @@ export interface PreviewPlacement {
   };
 }
 
-export type PreviewAction = 'once' | 'remember' | 'access';
+export type PreviewAction = 'once' | 'remember' | 'access' | 'retry';
 export type ChoosePreview = (action: PreviewAction, event: MouseEvent) => void;
 
 export interface PreviewPrompt {
-  phase: 'waiting' | 'saving' | 'loading' | 'access' | 'requesting';
-  error?: 'unconfirmed' | 'unavailable';
+  phase: 'waiting' | 'saving' | 'loading' | 'access' | 'blocked' | 'requesting' | 'failed';
+  error?: 'unconfirmed' | 'denied' | PreviewImageFailure;
 }
 
 // A released image keeps its dimensions until it returns to view.

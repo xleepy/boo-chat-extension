@@ -390,6 +390,37 @@
       }
     }
   },
+  "previewRetry": {
+    "message": "Повторити"
+  },
+  "previewUnavailable": {
+    "message": "Зображення недоступне."
+  },
+  "previewUnsupported": {
+    "message": "Формат зображення не підтримується."
+  },
+  "previewInvalid": {
+    "message": "Не вдалося прочитати зображення."
+  },
+  "previewTimeout": {
+    "message": "Час завантаження попереднього перегляду минув."
+  },
+  "previewTooLarge": {
+    "message": "Файл перевищує $LIMIT$ МіБ.",
+    "placeholders": {
+      "limit": {
+        "content": "$1"
+      }
+    }
+  },
+  "previewTooManyPixels": {
+    "message": "Роздільна здатність перевищує $LIMIT$ мегапікселів.",
+    "placeholders": {
+      "limit": {
+        "content": "$1"
+      }
+    }
+  },
   "previewLoading": {
     "message": "Завантаження попереднього перегляду…"
   },

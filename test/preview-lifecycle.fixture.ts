@@ -1,4 +1,4 @@
-import { queuePreviewTask, runPreviewTask } from '@/entities/preview-image';
+import { PreviewImageError, queuePreviewTask, runPreviewTask } from '@/entities/preview-image';
 import { readPreview } from '@/features/link-previews/model/preview-loader';
 import { allowedPreviewTask } from '@/features/link-previews/model/preview-policy';
 import { expect, rejectionOf, runFixture } from './browser-fixture';
@@ -30,7 +30,7 @@ function checkPolicy(): void {
     allowedPreviewTask({ ...chosen, access: 'idle' }) === 'image',
     'Try a direct download first',
   );
-  for (const access of ['needed', 'requesting', 'unavailable'] as const) {
+  for (const access of ['blocked', 'needed', 'requesting', 'unavailable'] as const) {
     expect(allowedPreviewTask({ ...chosen, access }) === 'offer-access', 'Wait for host access');
     expect(allowedPreviewTask({ ...link, access }) === undefined, 'Off cancels the link retry');
     expect(
@@ -125,8 +125,13 @@ async function checkPixelBudget(): Promise<void> {
       },
     });
     const url = new URL('https://images.example.test/large.gif');
-    const result = await readPreview('image', url, controller.signal);
-    expect(!result && !decoded, 'Reject an oversized image before requesting a full decode');
+    const failure = await rejectionOf(readPreview('image', url, controller.signal));
+    expect(
+      failure?.reason instanceof PreviewImageError &&
+        failure.reason.reason === 'tooManyPixels' &&
+        !decoded,
+      'Reject an oversized image before requesting a full decode',
+    );
   } finally {
     controller.abort();
     window.Image = OriginalImage;
@@ -237,7 +242,7 @@ async function checkSharedPriority(): Promise<void> {
     const downloads = [
       readPreview('image', first, signal),
       readPreview('image', chosen, signal),
-      readPreview('image', chosen, signal, true),
+      readPreview('image', chosen, signal, { urgent: true }),
     ];
     await Promise.all([firstSlot, ...downloads]);
     expect(requests[0] === chosen.href, 'Prioritize a chosen image already waiting in the queue');
@@ -250,6 +255,40 @@ async function checkSharedPriority(): Promise<void> {
   }
 }
 
+async function checkCachedDuplicate(): Promise<void> {
+  const originalFetch = window.fetch;
+  const pending = new AbortController();
+  const returning = new AbortController();
+  const hold = Promise.withResolvers<void>();
+  const url = new URL('https://images.example.test/copy.gif');
+  const blob = await gifResponse().blob();
+  const cached = { blob, size: { width: 1, height: 1 } };
+  window.fetch = async () => {
+    await hold.promise;
+    return new Response(null, { status: 404 });
+  };
+  const otherRow = rejectionOf(readPreview('image', url, pending.signal));
+  try {
+    const restored = readPreview('image', url, returning.signal, { cached });
+    hold.resolve();
+    const result = await restored;
+    expect(
+      result?.kind === 'ready' && result.blob === blob,
+      'Restore a cached row even if a duplicate request fails',
+    );
+    const failure = await otherRow;
+    expect(
+      failure?.reason instanceof PreviewImageError && failure.reason.reason === 'unavailable',
+      'Keep the failure of the independent request',
+    );
+  } finally {
+    hold.resolve();
+    pending.abort();
+    returning.abort();
+    window.fetch = originalFetch;
+  }
+}
+
 const result = document.querySelector<HTMLOutputElement>('#result')!;
 async function exercisePreview(): Promise<void> {
   checkPolicy();
@@ -258,6 +297,7 @@ async function exercisePreview(): Promise<void> {
   await checkSharedImage();
   await checkTaskPriority();
   await checkSharedPriority();
+  await checkCachedDuplicate();
 }
 
 void runFixture(result, exercisePreview);

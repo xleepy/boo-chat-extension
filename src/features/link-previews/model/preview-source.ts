@@ -56,7 +56,7 @@ function giphyPreviewUrl(url: URL): URL | undefined {
 }
 
 function kappaPreviewUrl(url: URL): URL | undefined {
-  if (!isHostOrSubdomain(url, 'kappa.lol')) {
+  if (!isHostOrSubdomain(url, 'kappa.lol') && !isHostOrSubdomain(url, 'kappalol.com')) {
     return;
   }
   return /^\/[a-z0-9_-]+\/?$/i.test(url.pathname) ? url : undefined;

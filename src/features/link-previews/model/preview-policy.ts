@@ -2,7 +2,7 @@ export type ImagePreviewRequest = 'image' | 'background-image';
 export type PreviewRequest = 'headers' | ImagePreviewRequest;
 export type PreviewTask = PreviewRequest | 'offer' | 'offer-access';
 export type BackgroundAccess =
-  'idle' | 'needed' | 'requesting' | 'unavailable' | 'confirmed' | 'observed';
+  'idle' | 'blocked' | 'needed' | 'requesting' | 'unavailable' | 'confirmed' | 'observed';
 
 interface PreviewPermissions {
   purpose: 'image' | 'link';
@@ -28,7 +28,12 @@ export function allowedPreviewTask({
     }
     return;
   }
-  if (access === 'needed' || access === 'requesting' || access === 'unavailable') {
+  if (
+    access === 'blocked' ||
+    access === 'needed' ||
+    access === 'requesting' ||
+    access === 'unavailable'
+  ) {
     return 'offer-access';
   }
   const useBackground = access === 'confirmed' || access === 'observed';

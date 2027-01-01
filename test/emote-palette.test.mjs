@@ -679,6 +679,7 @@ testInBrowser(
         dataKey: 'previewConsent',
         steps: [
           'direct-jpeg',
+          'retry-image',
           'invalid-site',
           'allow-headers',
           'once',
@@ -689,6 +690,7 @@ testInBrowser(
           'forget-all',
           'load-direct-before-background',
           'try-background-once',
+          'retry-direct',
           'load-background',
           'try-background-remember',
           'deny-other-background',

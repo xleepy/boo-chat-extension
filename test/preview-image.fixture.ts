@@ -3,6 +3,7 @@ import {
   fetchBackgroundPreview,
   fetchPreviewImage,
   hasPreviewHeaders,
+  PreviewImageError,
   requestBackgroundPreviewAccess,
   runPreviewTask,
 } from '@/entities/preview-image';
@@ -16,6 +17,7 @@ import type { PreviewSites } from '@/entities/preview-site';
 import { defaults } from '@/entities/settings';
 import type { Settings } from '@/entities/settings';
 import { MessagePreviews } from '@/features/link-previews';
+import { cachePreview, takeCachedPreview } from '@/features/link-previews/model/preview-cache';
 import { resolvePreviewSource } from '@/features/link-previews/model/preview-source';
 import { createLocaleStore } from '@/shared/i18n';
 import { ChatRows } from '@/widgets/chat-messages';
@@ -122,6 +124,7 @@ async function checkPreviewDownloads(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
 function checkProviderLinks(): void {
   const id = '01H215QB2G0000RZ6N0QXF6Z2H';
   const kappa = 'https://i.kappa.lol/a_B-2?size=4';
+  const kappaCom = 'https://kappalol.com/fxolu5';
   const images = [
     ['https://www.7tv.app/emotes/' + id + '/', 'https://cdn.7tv.app/emote/' + id + '/2x.webp'],
     ['https://imgur.com/Ab123/?source=chat', 'https://i.imgur.com/Ab123.jpg'],
@@ -129,6 +132,7 @@ function checkProviderLinks(): void {
     ['https://giphy.com/gifs/boo-Boo123/', 'https://i.giphy.com/Boo123.webp'],
     ['https://media.giphy.com/media/v1.fixture/Boo123/', 'https://i.giphy.com/Boo123.webp'],
     [kappa, kappa],
+    [kappaCom, kappaCom],
   ];
   for (const [link, image] of images) {
     const source = resolvePreviewSource(new URL(link), 'preview');
@@ -137,6 +141,9 @@ function checkProviderLinks(): void {
     expect(source.requestUrl.href === image, 'Use the image URL for consent and download');
   }
   const ordinaryLinks = [
+    'https://notkappalol.com/fxolu5',
+    'https://kappalol.com/gallery/multiple',
+    'https://kappalol.com/',
     'https://notgiphy.com/embed/Boo123',
     'https://other.imgur.com/Ab123',
     'https://giphy.com/gifs/',
@@ -310,6 +317,112 @@ async function checkDirectJpeg(jpeg: Uint8Array<ArrayBuffer>): Promise<void> {
     result.dataset.previewConsent = 'direct-jpeg';
     await waitFor(() => photo.row.querySelector('img')?.naturalWidth === 4, 'Decode the JPEG');
     expect(requests.join() === 'GET ' + photo.link.href, 'Only download the selected JPEG');
+  });
+}
+
+async function checkFailedImageRetry(): Promise<void> {
+  const site = 'https://kappalol.com';
+  const { row, link } = chatLink(site + '/fxolu5');
+  let downloads = 0;
+  const fetchImage: typeof fetch = async (input, options) => {
+    expect(
+      String(input) === link.href && options?.method === 'GET',
+      'Fetch the Kappa image directly',
+    );
+    downloads++;
+    if (downloads === 1) {
+      return new Response('large', {
+        headers: { 'Content-Length': String(maxPreviewBytes + 1), 'Content-Type': 'image/webp' },
+      });
+    }
+    return new Response(readBytes(samples['image/gif']), {
+      headers: { 'Content-Type': 'image/gif' },
+    });
+  };
+  await withChat(
+    { settings: { ...defaults, mediaMode: 'preview' }, fetch: fetchImage },
+    async ({ root, rows }) => {
+      root.append(row);
+      rows.updatePreviewSites({ image: new Set([site]) });
+      rows.invalidate();
+      const retry = () => row.querySelector<HTMLButtonElement>('[data-tcl-action="retry"]');
+      await waitFor(retry, 'Offer a retry for an oversized recognized image');
+      const button = retry();
+      const status = row.querySelector('.tcl-preview-status');
+      expect(
+        button &&
+          status?.textContent === 'File exceeds 5 MiB.' &&
+          button.getAttribute('aria-describedby') === status.id,
+        'Show the byte limit next to Retry',
+      );
+      expect(
+        !link.matches('.tcl-source-hidden'),
+        'Keep the original link available after a failure',
+      );
+      button.click();
+      await nextFrames(2);
+      expect(downloads === 1, 'Ignore a scripted retry');
+      button.focus();
+      result.dataset.previewConsent = 'retry-image';
+      await waitFor(
+        () => row.querySelector('img')?.naturalWidth === 4,
+        'Retry the image with a trusted action',
+      );
+      expect(
+        !retry() && link.matches('.tcl-source-hidden'),
+        'Replace the failure with the decoded image',
+      );
+    },
+  );
+}
+
+async function checkFailureMessages(): Promise<void> {
+  const site = 'https://errors.example.test';
+  const cases = [
+    {
+      file: 'missing.gif',
+      message: 'Image unavailable.',
+      response: () => new Response(null, { status: 404 }),
+    },
+    {
+      file: 'page.gif',
+      message: 'Unsupported image format.',
+      response: () => new Response('private response'),
+    },
+    {
+      file: 'invalid.gif',
+      message: 'Could not decode the image.',
+      response: () => new Response('invalid data', { headers: { 'Content-Type': 'image/gif' } }),
+    },
+    {
+      file: 'timeout.gif',
+      message: 'Preview timed out.',
+      response: () => {
+        throw new DOMException('private error', 'TimeoutError');
+      },
+    },
+  ];
+  const links = cases.map((test) => ({ ...test, ...chatLink(site + '/' + test.file) }));
+  const respond: typeof fetch = async (input) => {
+    const example = links.find(({ link }) => link.href === String(input));
+    expect(example, 'Only load a known error fixture');
+    return example.response();
+  };
+  await withChat({ fetch: respond }, async ({ root, rows }) => {
+    root.style.cssText = 'position: fixed; inset: 0';
+    root.append(...links.map(({ row }) => row));
+    rows.updatePreviewSites({ image: new Set([site]) });
+    rows.invalidate();
+    for (const { row, message } of links) {
+      await waitFor(
+        () => row.querySelector('.tcl-preview-status')?.textContent === message,
+        message,
+      );
+      expect(
+        row.querySelector('[data-tcl-action="retry"]'),
+        'Offer retry without exposing raw errors',
+      );
+    }
   });
 }
 
@@ -1201,6 +1314,7 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
   const directUrl = firstSite + '/direct.jpg';
   const otherUrl = otherSite + '/sample.jpg';
   const pendingUrl = otherSite + '/pending.jpg';
+  const largeUrl = otherSite + '/large.gif';
   let pendingSignal: AbortSignal | undefined;
   const { row } = chatLink(url);
   const { row: direct } = chatLink(directUrl);
@@ -1222,6 +1336,9 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
     requests.push(url.href);
     if (!chromePreviewGrants.has(url.origin + '/*')) {
       throw new TypeError('Cross-origin image fetch blocked');
+    }
+    if (url.href === largeUrl) {
+      return new Response(null, { headers: { 'Content-Length': String(maxPreviewBytes + 1) } });
     }
     if (url.href === pendingUrl) {
       const signal = options?.signal;
@@ -1320,13 +1437,27 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       );
       firstAccess?.click();
       expect(chromePreviewRequests.length === requestStart, 'Ignore a synthetic grant click');
+      const directRetry = row.querySelector<HTMLButtonElement>('[data-tcl-action="retry"]');
+      expect(directRetry, 'Offer a direct retry alongside optional site access');
+      directRetry.focus();
+      result.dataset.previewConsent = 'retry-direct';
+      await waitFor(
+        () => requests.length === 2 && accessButton(row),
+        'Retry without a Chrome permission request',
+      );
+      expect(
+        requests[1] === url && chromePreviewRequests.length === requestStart,
+        'A direct retry only contacts the original site',
+      );
+      const firstDownloads = [url, url, url];
+      accessButton(row)?.focus();
       result.dataset.previewConsent = 'load-background';
       await waitFor(
         () => previewImage(row)?.naturalWidth === 4,
         'Render a JPEG returned by the worker without a Content-Type',
       );
       expect(
-        requests.join() === [url, url].join() &&
+        requests.join() === firstDownloads.join() &&
           backgroundPortRequests.at(-1) === url &&
           chromePreviewRequests.at(-1) === firstSite + '/*',
         'Fetch the selected image through the worker',
@@ -1349,7 +1480,7 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       await waitFor(() => accessButton(other), 'Offer Chrome access after a blocked saved load');
       expect(
         rememberedSites.has(otherSite) &&
-          requests.join() === [url, url, otherUrl].join() &&
+          requests.join() === [...firstDownloads, otherUrl].join() &&
           chromePreviewRequests.length === requestStart + 1,
         'Remember saves the site and tries the preview without asking Chrome',
       );
@@ -1368,7 +1499,7 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
         'Associate the retry button with the denial',
       );
       expect(
-        requests.join() === [url, url, otherUrl].join(),
+        requests.join() === [...firstDownloads, otherUrl].join(),
         'A refused grant does not load an image',
       );
 
@@ -1381,7 +1512,7 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
         'Load from the second domain before the storage notification arrives',
       );
       expect(
-        requests.join() === [url, url, otherUrl, otherUrl].join() &&
+        requests.join() === [...firstDownloads, otherUrl, otherUrl].join() &&
           chromePreviewRequests.slice(requestStart).join() ===
             [firstSite, otherSite, otherSite].map((site) => site + '/*').join(),
         'Each access request targets only the image domain and loads through the worker after approval',
@@ -1427,7 +1558,7 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
         'Retain the direct preview without a second GET or a worker request',
       );
       expect(
-        requests.join() === [url, url, otherUrl, otherUrl].join(),
+        requests.join() === [...firstDownloads, otherUrl, otherUrl].join(),
         'Revocation does not retry the download',
       );
       expect(siteRow(panel, otherSite), 'Revoking a host keeps the other grant');
@@ -1444,6 +1575,13 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
   });
 
   async function checkBackgroundPort(signal: AbortSignal): Promise<void> {
+    const rejected = await rejectionOf(fetchBackgroundPreview(new URL(largeUrl), signal));
+    expect(
+      rejected?.reason instanceof PreviewImageError &&
+        rejected.reason.reason === 'tooLarge' &&
+        backgroundPortReplies.at(-1) === 'tooLarge',
+      'Preserve the size error through the worker without exposing the response',
+    );
     const oversized = new Blob([new Uint8Array(maxPreviewBytes + 1)], { type: 'image/jpeg' });
     const invalidReplies = [
       {
@@ -1959,6 +2097,35 @@ async function checkOffscreenPreviews(mediaMode: 'both' | 'preview'): Promise<vo
         'Keep a released preview idle while the chat renders again' + label,
       );
 
+      const gate = Promise.withResolvers<void>();
+      const signal = new AbortController().signal;
+      const blockers = Array.from({ length: 3 }, () => runPreviewTask(signal, () => gate.promise));
+      try {
+        scrollTo(row, 0);
+        await waitFor(
+          () => image(row)?.naturalWidth === naturalWidth,
+          'Restore cached image with a full queue' + label,
+        );
+      } finally {
+        gate.resolve();
+        await Promise.all(blockers);
+      }
+      expect(requestCount(url) === requested, 'Reuse a downloaded image after scrolling' + label);
+      expect(image(row)?.src !== shown.src, 'Create a fresh object URL after release');
+
+      scrollTo(preview, -preview.getBoundingClientRect().height - 260);
+      await waitFor(() => placeholder(row), 'Release a restored preview' + label);
+      // Fill the cache with 16 MiB of other rows so this row must fetch again.
+      const blob = new Blob([new Uint8Array(4 * 1024 * 1024)]);
+      const keys = Array.from({ length: 4 }, () =>
+        cachePreview({ blob, size: { width: 1, height: 1 } }),
+      );
+      for (const key of keys) {
+        expect(
+          takeCachedPreview(key)?.blob === blob,
+          'Keep the newest images within the byte limit',
+        );
+      }
       holdsRequests = true;
       scrollTo(row, 0);
       await waitFor(() => requestCount(url) === requested + 1, 'Start restoring the image' + label);
@@ -1973,8 +2140,21 @@ async function checkOffscreenPreviews(mediaMode: 'both' | 'preview'): Promise<vo
 
       holdsRequests = false;
       const beforeRestore = requestCount(url);
-      scrollTo(row, 0);
+      const release = Promise.withResolvers<void>();
+      const busy = Array.from({ length: 3 }, () => runPreviewTask(signal, () => release.promise));
+      const ordinary = runPreviewTask(signal, async () => requests.push('ordinary'));
+      try {
+        scrollTo(row, 0);
+        await nextFrames(3);
+      } finally {
+        release.resolve();
+        await Promise.all([...busy, ordinary]);
+      }
       await waitFor(() => image(row), 'Restore a preview that returns' + label);
+      expect(
+        requests.slice(-2).join() === [url, 'ordinary'].join(),
+        'Restore an evicted image before new requests',
+      );
       expect(requestCount(url) === beforeRestore + 1, 'Download a returning preview once' + label);
     }
 
@@ -2003,6 +2183,25 @@ async function checkOffscreenPreviews(mediaMode: 'both' | 'preview'): Promise<vo
     await waitFor(
       () => image(late.row)?.naturalWidth === 4,
       'Request a cancelled preview again when it returns' + label,
+    );
+    const downloads = requestCount(late.link.href);
+    scrollTo(wide.row, 0);
+    await waitFor(() => placeholder(late.row), 'Cache the offscreen preview before revocation');
+    rows.updatePreviewSites({ image: new Set() });
+    scroll.scrollTop = 0;
+    await waitFor(
+      () => late.row.querySelector('[data-tcl-action="once"]'),
+      'Ask again after revocation',
+    );
+    expect(
+      !image(late.row) && requestCount(late.link.href) === downloads,
+      'Revocation prevents restoration',
+    );
+    rows.updatePreviewSites({ image: new Set([origin]) });
+    await waitFor(() => image(late.row), 'Load again after reauthorization');
+    expect(
+      requestCount(late.link.href) === downloads + 1,
+      'Drop the cached bytes when the site is revoked',
     );
   }
 }
@@ -2042,6 +2241,12 @@ async function checkOversizedDecodedPreview(png: Uint8Array<ArrayBuffer>): Promi
         expect(
           !row.querySelector('.tcl-preview-picture') && !link.matches('.tcl-source-hidden'),
           'Leave the link visible when the decoded image exceeds the pixel limit',
+        );
+        await waitFor(
+          () =>
+            row.querySelector('.tcl-preview-status')?.textContent ===
+            'Image exceeds 16 megapixels.',
+          'Explain oversized dimensions separately from the transfer limit',
         );
       },
     );
@@ -2087,6 +2292,8 @@ async function exercisePreviews(): Promise<void> {
   }
   await checkPinnedLinks();
   await checkDirectJpeg(jpeg);
+  await checkFailedImageRetry();
+  await checkFailureMessages();
   await checkBlockedLink();
   await checkExtensionlessLinks(jpeg);
   await checkAccessRecovery();

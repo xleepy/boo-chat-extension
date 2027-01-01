@@ -1,11 +1,13 @@
 import { useId, useRef, useState } from 'react';
 import type { FocusEvent, KeyboardEvent, MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
+import { maxPreviewBytes, maxPreviewPixels } from '@/entities/preview-image';
 import type { MessageKey } from '@/shared/i18n';
 import { useI18n } from '@/shared/ui/i18n';
 import type { ChoosePreview, PreviewAction, PreviewDisplay, PreviewPrompt } from '../model/preview';
 import type { PreviewSource } from '../model/preview-source';
 
+const requestAccess = { label: 'previewRequestSiteAccess', action: 'access' } as const;
 const primaryControls: Record<
   PreviewPrompt['phase'],
   { label: MessageKey; action?: PreviewAction }
@@ -13,13 +15,25 @@ const primaryControls: Record<
   waiting: { label: 'previewShowOnce', action: 'once' },
   saving: { label: 'previewSaving' },
   loading: { label: 'previewLoading' },
-  access: { label: 'previewRequestSiteAccess', action: 'access' },
+  access: requestAccess,
+  blocked: requestAccess,
   requesting: { label: 'previewAuthorizing' },
+  failed: { label: 'previewRetry', action: 'retry' },
 };
 const errorLabels = {
-  unavailable: 'previewAccessUnavailable',
+  denied: 'previewAccessUnavailable',
   unconfirmed: 'previewSaveUnconfirmed',
+  unavailable: 'previewUnavailable',
+  unsupported: 'previewUnsupported',
+  invalid: 'previewInvalid',
+  timeout: 'previewTimeout',
+  tooLarge: 'previewTooLarge',
+  tooManyPixels: 'previewTooManyPixels',
 } as const;
+const sizeLimits: Partial<Record<MessageKey, string>> = {
+  previewTooLarge: String(maxPreviewBytes / (1024 * 1024)),
+  previewTooManyPixels: String(maxPreviewPixels / 1_000_000),
+};
 const rememberLabels = {
   image: 'previewRememberSite',
   link: 'previewRememberLinkSite',
@@ -64,6 +78,13 @@ function PreviewControls({
     onChoose('remember', event.nativeEvent);
   }
 
+  function retryDirect(event: MouseEvent<HTMLButtonElement>): void {
+    if (event.isTrusted) {
+      primary.current?.focus({ preventScroll: true });
+      onChoose('retry', event.nativeEvent);
+    }
+  }
+
   function toggleMenu(): void {
     if (menuOpen) {
       setMenuOpen(false);
@@ -103,6 +124,17 @@ function PreviewControls({
       >
         {message(label, [requestHost])}
       </button>
+      {phase === 'blocked' && (
+        <button
+          type="button"
+          className="tcl-preview-action"
+          data-tcl-action="retry"
+          aria-describedby={describedBy}
+          onClick={retryDirect}
+        >
+          {message('previewRetry')}
+        </button>
+      )}
       {showRemember && (
         <>
           <button
@@ -186,7 +218,7 @@ export function LinkPreviewView({
     );
   }
   const { phase, error } = display;
-  const hasStatus = phase === 'access' || error !== undefined;
+  const hasStatus = phase === 'access' || phase === 'blocked' || error !== undefined;
   const statusKey = error ? errorLabels[error] : 'previewAccessHint';
   return (
     <>
@@ -199,7 +231,7 @@ export function LinkPreviewView({
       />
       {hasStatus && (
         <span id={statusId} className="tcl-preview-status" role={error ? 'status' : undefined}>
-          {message(statusKey)}
+          {message(statusKey, sizeLimits[statusKey])}
         </span>
       )}
     </>

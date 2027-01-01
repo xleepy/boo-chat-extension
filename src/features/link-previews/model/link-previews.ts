@@ -1,14 +1,17 @@
 import type { LocaleStore } from '@/shared/i18n';
 import {
   isEligibleBackgroundPreviewUrl,
+  PreviewImageError,
   requestBackgroundPreviewAccess,
 } from '@/entities/preview-image';
+import type { PreviewImageFailure } from '@/entities/preview-image';
 import { changePreviewSite, refreshPreviewSites } from '@/entities/preview-site';
 import type { PreviewSitePurpose } from '@/entities/preview-site';
 import { PreviewRoot } from '../ui/preview-root';
 import type { ChoosePreview, PreviewDisplay, PreviewPlacement } from './preview';
 import { resolvePreviewSource } from './preview-source';
 import type { PreviewSource } from './preview-source';
+import { cachePreview, takeCachedPreview } from './preview-cache';
 import { readPreview } from './preview-loader';
 import type { PreviewSize, ReadyPreview } from './preview-loader';
 import { allowedPreviewTask, shouldDownloadImage } from './preview-policy';
@@ -19,7 +22,20 @@ import type { PreviewZone } from './preview-zone';
 type LoadTrigger = 'visibility' | 'selection';
 
 // Offscreen images retain their layout while idle and during the next download.
-type InactivePreview = { kind: 'idle'; size?: PreviewSize } | { kind: 'consent' | 'failed' };
+type InactivePreview =
+  | { kind: 'idle'; size?: PreviewSize; cacheKey?: symbol }
+  | { kind: 'consent' }
+  | { kind: 'failed'; error?: PreviewImageFailure };
+
+function failureReason(error: unknown): PreviewImageFailure {
+  if (error instanceof PreviewImageError) {
+    return error.reason;
+  }
+  if (error instanceof DOMException && error.name === 'TimeoutError') {
+    return 'timeout';
+  }
+  return 'unavailable';
+}
 
 interface LoadingPreview {
   readonly kind: 'loading';
@@ -144,7 +160,9 @@ class LinkPreview {
 
     if (zone === 'away') {
       if (state.kind === 'ready' || state.kind === 'loading') {
-        this.stop({ kind: 'idle', size: state.size });
+        const cacheKey =
+          state.kind === 'ready' && state.request === task ? cachePreview(state) : undefined;
+        this.stop({ kind: 'idle', size: state.size, cacheKey });
         this.refresh();
       }
       return;
@@ -195,6 +213,9 @@ class LinkPreview {
     if (state.kind === 'loading' && state.trigger === 'selection') {
       return { phase: 'loading' };
     }
+    if (state.kind === 'failed' && state.error) {
+      return { phase: 'failed', error: state.error };
+    }
     if (state.kind !== 'consent') {
       return;
     }
@@ -203,8 +224,11 @@ class LinkPreview {
       return { phase: pending };
     }
     const phase = this.task === 'offer-access' ? 'access' : 'waiting';
+    if (phase === 'access' && this.backgroundAccess === 'blocked') {
+      return { phase: 'blocked' };
+    }
     if (phase === 'access' && this.backgroundAccess === 'unavailable') {
-      return { phase, error: 'unavailable' };
+      return { phase, error: 'denied' };
     }
     const error = this.saving === 'unconfirmed' ? 'unconfirmed' : undefined;
     return { phase, error };
@@ -230,15 +254,28 @@ class LinkPreview {
     if (!event.isTrusted || !this.placement?.anchor.isConnected) {
       return;
     }
-    if (this.state.kind !== 'consent' || this.pendingConsent) {
+    if (this.pendingConsent) {
       return;
     }
     const task = this.allowedTask();
     if (task !== this.task) {
       return;
     }
+    if (this.state.kind === 'failed' && action === 'retry' && shouldDownloadImage(task)) {
+      void this.load(task, 'selection');
+      this.refresh();
+      return;
+    }
+    if (this.state.kind !== 'consent') {
+      return;
+    }
     if (task === 'offer-access' && action === 'access') {
       void this.requestAccess();
+      return;
+    }
+    if (task === 'offer-access' && action === 'retry' && this.backgroundAccess === 'blocked') {
+      this.backgroundAccess = 'idle';
+      this.sync('selection');
       return;
     }
     // Both an image offer and a successful header check still need download consent.
@@ -322,6 +359,8 @@ class LinkPreview {
     trigger: LoadTrigger,
     size?: PreviewSize,
   ): Promise<void> {
+    const cacheKey = this.state.kind === 'idle' ? this.state.cacheKey : undefined;
+    const cached = cacheKey && takeCachedPreview(cacheKey);
     const pending: LoadingPreview = {
       kind: 'loading',
       controller: new AbortController(),
@@ -329,21 +368,16 @@ class LinkPreview {
       size,
     };
     this.state = pending;
-    const fail = () => {
-      if (this.state !== pending) {
-        return;
-      }
-      this.stop({ kind: 'failed' });
+    const fail = (error?: PreviewImageFailure) => {
+      this.stop({ kind: 'failed', error });
       this.refresh();
     };
     try {
-      const isUrgent = trigger === 'selection';
-      const result = await readPreview(
-        request,
-        this.source.requestUrl,
-        pending.controller.signal,
-        isUrgent,
-      );
+      const urgent = trigger === 'selection' || size !== undefined;
+      const result = await readPreview(request, this.source.requestUrl, pending.controller.signal, {
+        urgent,
+        cached,
+      });
       if (this.state !== pending) {
         return;
       }
@@ -364,15 +398,23 @@ class LinkPreview {
       }
       this.refresh();
     } catch (error) {
-      const isCurrentRequest = this.state === pending;
-      const isDirectRequestTypeError = request === 'image' && error instanceof TypeError;
-      const canOfferBackgroundAccess = isDirectRequestTypeError && this.isBackgroundUrlEligible;
-      if (!isCurrentRequest || !canOfferBackgroundAccess) {
-        fail();
+      if (this.state !== pending) {
         return;
       }
-      this.backgroundAccess = 'needed';
-      this.sync();
+      const isDirectRequestTypeError = request === 'image' && error instanceof TypeError;
+      if (isDirectRequestTypeError && this.isBackgroundUrlEligible) {
+        this.backgroundAccess = 'blocked';
+        this.sync();
+        return;
+      }
+      // Automatic checks can encounter ordinary web pages. Only report failures for
+      // known pictures, explicit downloads and images previously shown in this row.
+      const expectedImage =
+        this.source.purpose === 'image' ||
+        this.once ||
+        trigger === 'selection' ||
+        size !== undefined;
+      fail(expectedImage ? failureReason(error) : undefined);
     }
   }
 
@@ -381,6 +423,9 @@ class LinkPreview {
     this.watch();
     const state = this.state;
     this.state = next;
+    if (state.kind === 'idle' && state.cacheKey) {
+      takeCachedPreview(state.cacheKey);
+    }
     if (state.kind === 'loading' || state.kind === 'ready') {
       state.controller.abort();
     }

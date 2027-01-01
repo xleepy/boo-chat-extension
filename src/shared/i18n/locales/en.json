@@ -390,6 +390,37 @@
       }
     }
   },
+  "previewRetry": {
+    "message": "Retry"
+  },
+  "previewUnavailable": {
+    "message": "Image unavailable."
+  },
+  "previewUnsupported": {
+    "message": "Unsupported image format."
+  },
+  "previewInvalid": {
+    "message": "Could not decode the image."
+  },
+  "previewTimeout": {
+    "message": "Preview timed out."
+  },
+  "previewTooLarge": {
+    "message": "File exceeds $LIMIT$ MiB.",
+    "placeholders": {
+      "limit": {
+        "content": "$1"
+      }
+    }
+  },
+  "previewTooManyPixels": {
+    "message": "Image exceeds $LIMIT$ megapixels.",
+    "placeholders": {
+      "limit": {
+        "content": "$1"
+      }
+    }
+  },
   "previewLoading": {
     "message": "Loading preview…"
   },

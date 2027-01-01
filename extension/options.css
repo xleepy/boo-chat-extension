@@ -62,7 +62,16 @@ section > p { margin: 0.6rem 0; color: var(--gray); }
 .tcl-allow-preview-site .boo-field { flex: 1 1 180px; min-width: 0; padding: 0; }
 .tcl-allow-preview-site input { min-width: 0; }
 .tcl-allow-preview-site button[aria-disabled="true"] { color: var(--gray); }
-.tcl-preview-sites { list-style: none; padding: 0; margin: 4px 0 0; }
+.tcl-preview-sites {
+  list-style: none;
+  max-height: min(210px, 40vh);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  /* Keep focus outlines inside the scrollport without shifting the rows. */
+  margin: 4px -4px 0;
+  padding: 0 4px;
+  scroll-padding-block: 4px;
+}
 .tcl-preview-sites li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
