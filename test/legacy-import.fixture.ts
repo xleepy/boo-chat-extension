@@ -624,6 +624,13 @@ async function exerciseImport(): Promise<void> {
       }
     });
   }
+  function failNextReadback(): void {
+    const { get } = local;
+    local.get = async () => {
+      local.get = get;
+      throw new Error('Storage unavailable during readback');
+    };
+  }
   Object.assign(globalThis, {
     chrome: {
       i18n: { getMessage: () => 'en' },
@@ -644,30 +651,27 @@ async function exerciseImport(): Promise<void> {
         },
         async sendMessage(message: { type: string; settings?: { stripeColor?: string } }) {
           const action = result.dataset.confirmImport;
-          if (action === 'rejected') {
-            return { ok: false };
+          switch (action) {
+            case 'rejected':
+              return { ok: false };
+            case 'unknown':
+            case 'delayedStripe':
+              return undefined;
+            case 'retryStripe':
+              // Re-saving the stored value does not emit a storage change.
+              return { ok: message.settings?.stripeColor === local.data.stripeColor };
           }
-          if (action === 'unknown' || action === 'delayedStripe') {
-            return undefined;
-          }
-          if (action === 'retryStripe') {
-            // Re-saving the stored value does not emit a storage change.
-            return { ok: message.settings?.stripeColor === local.data.stripeColor };
-          }
+
           const reply = await send(message, options);
           if (message.settings?.stripeColor === '') {
             await resetReply.promise;
           }
-          if (action === 'saveSetting') {
+          const loseSettingsReply = action === 'saveSetting';
+          if (loseSettingsReply) {
             // The form already received onChanged before both acknowledgements were lost.
-            const { get } = local;
-            local.get = async () => {
-              local.get = get;
-              throw new Error('Storage unavailable during readback');
-            };
-            throw new Error('Lost reply after commit');
+            failNextReadback();
           }
-          if (message.type === 'change-preview-site') {
+          if (loseSettingsReply || message.type === 'change-preview-site') {
             throw new Error('Lost reply after commit');
           }
           return reply;

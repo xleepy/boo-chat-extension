@@ -278,6 +278,12 @@ async function exerciseSuggestions(): Promise<void> {
       'Wrap keyboard selection',
     );
     press('ArrowUp');
+    const shiftTab = press('Tab', { shiftKey: true });
+    expect(
+      !shiftTab.defaultPrevented && !reachedTwitch,
+      'Keep backward focus navigation without accepting a native suggestion',
+    );
+    expect(String(editor.value) === 'before :fi', 'Keep the query unchanged on Shift+Tab');
     const shiftEnter = press('Enter', { shiftKey: true });
     expect(!shiftEnter.defaultPrevented && !reachedTwitch, 'Keep the browser newline action');
     const enter = press('Enter');

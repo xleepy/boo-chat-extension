@@ -373,6 +373,10 @@ async function checkRefreshRetries(
   const realNow = Date.now;
   const send = chrome.runtime.sendMessage;
   const originalFetch = globalThis.fetch;
+  const clockChangeAfterLoss = new Map([
+    ['rollback', -60_000],
+    ['restoredClock', 60_000],
+  ]);
   let elapsed = Math.ceil(performance.now());
   let pending: Promise<unknown> | undefined;
   let now = Date.now() + 1_000;
@@ -440,25 +444,26 @@ async function checkRefreshRetries(
       await advance(501);
       expect(attempts === 1, 'Send the initial refresh for ' + loss);
       expect(!loader.current.catalog.byCode.has(code), 'Wait for a confirmed snapshot');
-      if (loss === 'rollback') {
-        now -= 60_000;
-      } else if (loss === 'restoredClock') {
-        now += 60_000;
-      }
-      if (loss === 'newEvent') {
-        notify();
-        await advance(501);
-      } else if (loss === 'rollbackAfterLoss' || loss === 'rollbackAfterLostReply') {
-        await advance(100);
-        remoteCode = code;
-        notifyDuringRollback();
-        await advance(501);
-      } else if (loss === 'rollbackWhilePending') {
-        await advance(501);
-      } else {
-        await advance(29_999);
-        expect(attempts === 1, 'Respect the retry interval after ' + loss);
-        await advance(2);
+      now += clockChangeAfterLoss.get(loss) ?? 0;
+      switch (loss) {
+        case 'newEvent':
+          notify();
+          await advance(501);
+          break;
+        case 'rollbackAfterLoss':
+        case 'rollbackAfterLostReply':
+          await advance(100);
+          remoteCode = code;
+          notifyDuringRollback();
+          await advance(501);
+          break;
+        case 'rollbackWhilePending':
+          await advance(501);
+          break;
+        default:
+          await advance(29_999);
+          expect(attempts === 1, 'Respect the retry interval after ' + loss);
+          await advance(2);
       }
       expect(loader.current.catalog.byCode.has(code), 'Recover fresh 7TV emotes after ' + loss);
       const expectedReads = loss === 'rollbackAfterLostReply' ? 2 : 1;

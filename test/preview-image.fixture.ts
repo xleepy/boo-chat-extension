@@ -1074,7 +1074,6 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
   const manualImageUrl = origin + '/manual';
   const imageUrl = origin + '/images?q=thumbnail&s=10';
   const savedLinkUrl = savedLinkOrigin + '/image';
-  const jpegUrls = [knownImageUrl, manualImageUrl, imageUrl, savedLinkUrl];
   const articleUrl = origin + '/blog/recent';
   const pageUrl = origin + '/news';
   const unsupportedUrl = origin + '/vector';
@@ -1162,41 +1161,39 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
     );
   }
   let articleBodyCancelled = false;
+  function typedResponse(type: string, body: BodyInit | null) {
+    return new Response(body, { headers: { 'Content-Type': type } });
+  }
+  function articleResponse() {
+    const body = new ReadableStream({
+      cancel() {
+        articleBodyCancelled = true;
+      },
+    });
+    return typedResponse('text/html', body);
+  }
+  const image = { headType: 'image/jpeg', get: () => typedResponse('image/jpeg', jpeg) };
+  const page = {
+    headType: 'text/html',
+    get: () => typedResponse('text/html', '<p>An ordinary web page</p>'),
+  };
+  const responses = new Map([
+    [knownImageUrl, { ...image, get: () => new Response(jpeg) }],
+    [manualImageUrl, { ...image, get: () => typedResponse('application/octet-stream', jpeg) }],
+    [imageUrl, image],
+    [savedLinkUrl, image],
+    [malformedUrl, { ...image, get: () => typedResponse('image/jpeg', 'Not a JPEG') }],
+    [articleUrl, { ...page, get: articleResponse }],
+    [unsupportedUrl, { ...page, headType: 'image/svg+xml' }],
+  ]);
   window.fetch = async (input, options) => {
     const url = String(input);
     requests.push({ url, options });
+    const response = responses.get(url) ?? page;
     if (options?.method === 'HEAD') {
-      let type = 'text/html';
-      if (jpegUrls.includes(url) || url === malformedUrl) {
-        type = 'image/jpeg';
-      } else if (url === unsupportedUrl) {
-        type = 'image/svg+xml';
-      }
-      return new Response(null, { headers: { 'Content-Type': type } });
+      return typedResponse(response.headType, null);
     }
-    if (url === knownImageUrl) {
-      return new Response(jpeg);
-    }
-    if (url === manualImageUrl) {
-      return new Response(jpeg, { headers: { 'Content-Type': 'application/octet-stream' } });
-    }
-    if (jpegUrls.includes(url)) {
-      return new Response(jpeg, { headers: { 'Content-Type': 'image/jpeg' } });
-    }
-    if (url === malformedUrl) {
-      return new Response('Not a JPEG', { headers: { 'Content-Type': 'image/jpeg' } });
-    }
-    if (url === articleUrl) {
-      const body = new ReadableStream({
-        cancel() {
-          articleBodyCancelled = true;
-        },
-      });
-      return new Response(body, { headers: { 'Content-Type': 'text/html' } });
-    }
-    return new Response('<p>An ordinary web page</p>', {
-      headers: { 'Content-Type': 'text/html' },
-    });
+    return response.get();
   };
 
   try {
@@ -1703,6 +1700,13 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
   const requests: string[] = [];
   let directRequests = 0;
   const secondRetry = Promise.withResolvers<void>();
+  function waitForAbort(signal: RequestInit['signal']): Promise<Response> {
+    expect(signal, 'Pass the port abort signal to the background fetch');
+    pendingSignal = signal;
+    return new Promise<Response>((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    });
+  }
   const fetchImage: typeof fetch = async (input, options) => {
     const url = new URL(String(input));
     expect(
@@ -1721,21 +1725,16 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
     if (!chromePreviewGrants.has(url.origin + '/*')) {
       throw new TypeError('Cross-origin image fetch blocked');
     }
-    if (url.href === largeUrl) {
-      return new Response(null, { headers: { 'Content-Length': String(maxPreviewBytes + 1) } });
+    switch (url.href) {
+      case largeUrl:
+        return new Response(null, { headers: { 'Content-Length': String(maxPreviewBytes + 1) } });
+      case timeoutUrl:
+        throw new DOMException('Private timeout details', 'TimeoutError');
+      case pendingUrl:
+        return waitForAbort(options?.signal);
+      default:
+        return new Response(jpeg);
     }
-    if (url.href === timeoutUrl) {
-      throw new DOMException('Private timeout details', 'TimeoutError');
-    }
-    if (url.href === pendingUrl) {
-      const signal = options?.signal;
-      expect(signal, 'Pass the port abort signal to the background fetch');
-      pendingSignal = signal;
-      return new Promise<Response>((_resolve, reject) => {
-        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-      });
-    }
-    return new Response(jpeg);
   };
 
   await withChat({ fetch: fetchImage }, async ({ root, rows }) => {

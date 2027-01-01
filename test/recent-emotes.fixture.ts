@@ -149,6 +149,15 @@ function addSlateText(input: HTMLElement, value: string): Text {
   return node;
 }
 
+function wrapSlateLines(input: HTMLElement, kind: 'div' | 'p'): void {
+  for (const child of Array.from(input.children)) {
+    const line = document.createElement(kind);
+    line.dataset.slateNode = 'element';
+    child.before(line);
+    line.append(child);
+  }
+}
+
 Object.assign(globalThis, {
   recentEmotesFixture: {
     identity,
@@ -246,22 +255,19 @@ Object.assign(globalThis, {
     splitSlateLines(kind: 'br' | 'div' | 'p' | 'marker' | 'explicit') {
       const input = root.querySelector<HTMLElement>('[data-slate-editor]')!;
       const last = input.lastElementChild!;
-      if (kind === 'marker') {
-        addSlateText(input, '');
-        last.before(input.lastElementChild!);
-      } else if (kind === 'div' || kind === 'p') {
-        for (const child of Array.from(input.children)) {
-          const line = document.createElement(kind);
-          line.dataset.slateNode = 'element';
-          child.before(line);
-          line.append(child);
-        }
-      } else {
-        if (kind === 'explicit') {
+      switch (kind) {
+        case 'marker':
+          addSlateText(input, '');
+          last.before(input.lastElementChild!);
+          return;
+        case 'div':
+        case 'p':
+          return wrapSlateLines(input, kind);
+        case 'explicit':
           input.querySelector('[data-slate-string]')!.textContent = 'old';
-        }
-        last.before(document.createElement('br'));
+          break;
       }
+      last.before(document.createElement('br'));
     },
     replaceSlateText(value: string) {
       const input = root.querySelector<HTMLElement>('[data-slate-editor]')!;
