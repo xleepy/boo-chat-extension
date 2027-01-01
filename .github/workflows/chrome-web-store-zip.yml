@@ -73,12 +73,7 @@ jobs:
           stage=$(mktemp -d "$RUNNER_TEMP/boo-chat-extension.XXXXXXXX")
           trap 'rm -rf -- "$stage"' EXIT
 
-          cp -R extension/. "$stage/"
-          cp LICENSE "$stage/"
-          mkdir "$stage/licenses"
-          for package in react react-dom scheduler zustand; do
-            cp "node_modules/$package/LICENSE" "$stage/licenses/$package.txt"
-          done
+          node scripts/stage-release.mjs "$stage"
 
           (
             cd "$stage"

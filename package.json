@@ -4,7 +4,7 @@
   "private": true,
   "license": "MIT",
   "scripts": {
-    "test": "node test/emote-palette.test.mjs",
+    "test": "node test/release.test.mjs && node test/emote-palette.test.mjs",
     "format": "prettier --write src scripts test eslint.config.mjs",
     "format:check": "prettier --check src scripts test eslint.config.mjs",
     "lint": "eslint src scripts test eslint.config.mjs --max-warnings=0",
