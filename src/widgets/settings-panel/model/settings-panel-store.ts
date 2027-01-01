@@ -13,7 +13,7 @@ interface SettingsPanelState {
   tab: SettingsTab;
   notice?: SettingsNotice;
   problems: readonly SaveProblem[];
-  reportSave: (target: SaveTarget, notice?: SaveProblem['notice']) => void;
+  reportSave: (operation: number, target: SaveTarget, notice?: SaveProblem['notice']) => void;
   previewSites: PreviewSites;
   applySavedSettings: (patch: Partial<Settings>) => void;
   loadSettings: (initial: Promise<Settings>) => Promise<Settings | undefined>;
@@ -25,11 +25,14 @@ export function createSettingsPanelStore(signal?: AbortSignal) {
     chatPause: 'open-in-chat',
     unconfirmed: {},
     problems: [],
-    reportSave(target, notice) {
+    reportSave(operation, target, notice) {
       set((state) => {
-        const problems = state.problems.filter((issue) => !replacesSave(target, issue.target));
+        // A whole-site removal may finish after a later edit to one of its controls.
+        const problems = state.problems.filter(
+          (issue) => issue.operation > operation || !replacesSave(target, issue.target),
+        );
         if (notice) {
-          problems.push({ target, notice });
+          problems.push({ operation, target, notice });
         } else if (problems.length === state.problems.length) {
           return state;
         }

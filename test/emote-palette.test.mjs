@@ -1031,6 +1031,8 @@ testInBrowser(
           pressSpace('failed-provider'),
           'failed-removal',
           'retry-removal',
+          pressSpace('failed-images'),
+          'retry-all',
           pressSpace('obsolete-provider'),
           pressSpace('replacement-provider'),
           pressSpace('close-provider'),

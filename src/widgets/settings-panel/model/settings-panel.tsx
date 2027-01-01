@@ -180,11 +180,11 @@ export function mountSettingsPanel(
       if (readControl(control) === value) {
         writeControl(control, current.unconfirmed[key] ?? current.settings?.[key] ?? settings[key]);
       }
-      current.reportSave(key, 'saveFailed');
+      current.reportSave(operation, key, 'saveFailed');
       showStatus(operation);
       return;
     }
-    current.reportSave(key);
+    current.reportSave(operation, key);
     if (write.confirmed) {
       showStatus(operation, 'saved');
       return;
@@ -215,11 +215,11 @@ export function mountSettingsPanel(
     }
     const { reportSave } = store.getState();
     if (result !== 'saved') {
-      reportSave(change, change.action === 'forget' ? 'forgetFailed' : result);
+      reportSave(operation, change, change.action === 'forget' ? 'forgetFailed' : result);
       showStatus(operation);
       return false;
     }
-    reportSave(change);
+    reportSave(operation, change);
     showStatus(operation, 'saved');
     return true;
   }

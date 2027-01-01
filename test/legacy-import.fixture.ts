@@ -503,6 +503,7 @@ async function checkOverlappingSaves(
   const betterLabel = russian.settingsBetterTTV.message;
   async function submit(step: string, control: HTMLElement) {
     control.focus();
+    expect(document.activeElement === control, 'Focus the intended control for ' + step);
     result.dataset.confirmImport = step;
     return waitFor(() => replies.shift(), 'Submit ' + step);
   }
@@ -550,8 +551,35 @@ async function checkOverlappingSaves(
       'Retain independent field and site errors together',
     );
     const removeAgain = await submit('retry-removal', forget);
+    container.querySelector<HTMLButtonElement>('.tcl-site-toggle')?.click();
+    const images = container.querySelector<HTMLInputElement>(
+      '.tcl-preview-sites input[type="checkbox"]',
+    );
+    expect(images && !images.checked, 'Edit the image permission while a removal is pending');
+    await waitFor(() => images.checkVisibility(), 'Expand the site permissions before focusing');
+    const enableImages = await submit('failed-images', images);
+    enableImages.resolve({ ok: false });
+    const imageFailure = russian.settingsSaveFailed.message + ' — news.example.test';
+    await waitFor(() => failed(imageFailure), 'Report the newer image rejection');
     await local.set({ previewHeaderSites: [] });
     removeAgain.resolve({ ok: true });
+    await waitFor(
+      () => !failed(russian.settingsForgetFailed.message),
+      'Resolve the earlier removal',
+    );
+    expect(
+      failed(imageFailure),
+      'A late whole-site success must not erase a newer control failure',
+    );
+
+    await local.set({ previewHeaderSites: ['https://news.example.test'] });
+    const restored = await waitFor(
+      () => container.querySelector<HTMLButtonElement>('.tcl-forget-site'),
+      'Restore the site from another tab',
+    );
+    const forgetAll = await submit('retry-all', restored);
+    await local.set({ previewHeaderSites: [] });
+    forgetAll.resolve({ ok: true });
     await waitFor(() => !failed('news.example.test'), 'Resolve only the retried site');
     expect(failed(sevenLabel) && failed(betterLabel), 'Preserve both rejected fields');
 

@@ -24,6 +24,7 @@ export const settingsNotices = {
 export type SettingsNotice = keyof typeof settingsNotices;
 export type SaveTarget = SettingKey | PreviewSiteChange;
 export interface SaveProblem {
+  readonly operation: number;
   readonly target: SaveTarget;
   readonly notice: 'saveFailed' | 'forgetFailed' | 'unconfirmed';
 }
