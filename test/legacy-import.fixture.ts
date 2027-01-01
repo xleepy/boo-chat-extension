@@ -489,6 +489,7 @@ async function checkOverlappingSaves(
   lifetime: AbortController,
 ): Promise<void> {
   const { sendMessage } = chrome.runtime;
+  const { get } = local;
   const replies: PromiseWithResolvers<{ ok: boolean }>[] = [];
   Object.assign(chrome.runtime, {
     sendMessage() {
@@ -541,6 +542,39 @@ async function checkOverlappingSaves(
     expect(better.checked, 'A late acknowledgement must not undo an edit from another tab');
     await local.set({ sevenTV: false, betterTTV: false });
     await waitFor(() => !uncertain() && !better.checked, 'Accept a later storage update');
+
+    const lateEnable = await submit('late-enable', seven);
+    const lostDisable = await submit('lost-disable', seven);
+    local.get = async () => {
+      local.get = get;
+      throw new Error('Lost second readback');
+    };
+    lostDisable.reject(new Error('Lost second reply before the first storage event'));
+    await waitFor(() => uncertain() && failed(sevenLabel), 'Wait for the unconfirmed edit');
+    await local.set({ sevenTV: true });
+    lateEnable.resolve({ ok: true });
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(!seven.checked && uncertain(), 'The older event must not resolve the newer edit');
+    await local.set({ sevenTV: false });
+    await waitFor(() => !uncertain(), 'Resolve the newer edit with its own storage event');
+
+    await local.set({ fontFamily: 'Arial' });
+    container.querySelector<HTMLButtonElement>('#tab-chat')?.click();
+    const font = container.querySelector<HTMLInputElement>('[name="fontFamily"]');
+    expect(font, 'Edit the existing font');
+    await waitFor(() => font.value === 'Arial', 'Start with the saved font');
+    font.focus();
+    font.setSelectionRange(font.value.length, font.value.length);
+    requestInput('normalize-font');
+    await waitFor(() => font.value === 'Arial ', 'Append a space to the saved font');
+    font.blur();
+    const unchanged = await waitFor(() => replies.shift(), 'Submit the normalized font');
+    expect(font.value === 'Arial', 'Normalize the edit to the stored value');
+    await local.set({ fontFamily: 'Verdana' });
+    unchanged.resolve({ ok: true });
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(String(font.value) === 'Verdana', 'An unchanged save cannot undo a concurrent edit');
+    container.querySelector<HTMLButtonElement>('#tab-emotes')?.click();
 
     const first = await submit('first-provider', seven);
     const second = await submit('second-provider', better);
@@ -623,6 +657,7 @@ async function checkOverlappingSaves(
     expect(better.checked && !container.childElementCount, 'Leave the closed form alone');
   } finally {
     chrome.runtime.sendMessage = sendMessage;
+    local.get = get;
   }
 }
 

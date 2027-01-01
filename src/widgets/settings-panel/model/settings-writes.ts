@@ -1,6 +1,6 @@
 import { changePreviewSite, linkPreviewMode, reconcilePreviewSite } from '@/entities/preview-site';
 import type { PreviewSiteChange } from '@/entities/preview-site';
-import { normalizeSettings, saveSettings } from '@/entities/settings';
+import { normalizeSettings } from '@/entities/settings';
 import type { SettingKey, Settings } from '@/entities/settings';
 import type { WriteResult } from '@/shared/lib/worker-write';
 import { replacesSave } from './form';
@@ -65,10 +65,7 @@ export function createSettingsWrites(store: SettingsPanelStore, signal?: AbortSi
       field.show(value);
     }
 
-    store.setState(({ pending }) => ({
-      pending: new Map(pending).set(key, { operation, patch }),
-    }));
-    const result = await getSaveStatus(saveSettings(patch));
+    const result = await getSaveStatus(store.getState().submitField(key, { operation, patch }));
     finishField(key, operation, field, result);
   }
 
