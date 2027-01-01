@@ -2540,6 +2540,7 @@ async function checkMissedHeaderSite(outcome: 'restored' | 'revoked' | 'failed' 
   const { local } = chrome.storage;
   const { get, set } = local;
   let snapshots = 0;
+  let stopChat: (() => void) | undefined;
   let captured = false;
   let writes = 0;
   Object.assign(local, {
@@ -2558,6 +2559,9 @@ async function checkMissedHeaderSite(outcome: 'restored' | 'revoked' | 'failed' 
       if (snapshots === 1) {
         throw new Error('Lost initial preview site snapshot');
       }
+      if (outcome === 'revoked' && snapshots > 2) {
+        throw new Error('The chat cannot read a separate snapshot');
+      }
       const snapshot = await get(keys);
       captured = true;
       await release.promise;
@@ -2574,6 +2578,9 @@ async function checkMissedHeaderSite(outcome: 'restored' | 'revoked' | 'failed' 
   document.body.append(panel);
   try {
     mountSettingsPanel(panel, { locale: createLocaleStore('en'), signal: lifetime.signal });
+    if (outcome === 'revoked') {
+      stopChat = watchWithMissedSnapshot(() => {});
+    }
     panel.querySelector<HTMLButtonElement>('#tab-media')?.click();
     panel.querySelector<HTMLElement>('#media summary')?.click();
     const input = panel.querySelector<HTMLInputElement>('[name="previewHeaderSite"]');
@@ -2634,6 +2641,7 @@ async function checkMissedHeaderSite(outcome: 'restored' | 'revoked' | 'failed' 
     expect(snapshots === 2, 'Read again only for a missing site');
     expect(writes === (outcome === 'revoked' ? 1 : 0), 'Only the concurrent revocation writes');
   } finally {
+    stopChat?.();
     lifetime.abort();
     release.resolve();
     panel.remove();

@@ -1,7 +1,8 @@
 import { createStore } from 'zustand/vanilla';
 import type { PreviewSites } from '@/entities/preview-site';
-import { defaults } from '@/entities/settings';
+import { defaults, saveSettings } from '@/entities/settings';
 import type { SettingKey, Settings } from '@/entities/settings';
+import type { WriteResult } from '@/shared/lib/worker-write';
 import type { ChatPauseFieldValue } from './chat-pause';
 import { replacesSave } from './form';
 import type { SaveProblem, SaveTarget, SettingsNotice, SettingsTab } from './form';
@@ -23,16 +24,17 @@ interface SettingsPanelState {
   problems: readonly SaveProblem[];
   reportSave: (operation: number, target: SaveTarget, notice?: SaveProblem['notice']) => void;
   previewSites: PreviewSites;
+  submitField: (key: SettingKey, write: PendingField) => Promise<WriteResult>;
   applySavedSettings: (patch: Partial<Settings>, storedKeys?: ReadonlySet<SettingKey>) => void;
   loadSettings: (initial: Promise<Settings>) => Promise<Settings | undefined>;
 }
 
-function observeField(write: PendingField, confirmed: boolean): PendingField {
-  // Only after observing this edit can we tell that a change supersedes it.
-  if (!confirmed && !write.observed) {
+function observeField(write: PendingField, matches: boolean, stored: boolean): PendingField {
+  // A deleted key may display the submitted default without confirming it.
+  if (matches && !stored && !write.observed) {
     return write;
   }
-  const observed = confirmed ? 'confirmed' : 'replaced';
+  const observed = matches && stored ? 'confirmed' : 'replaced';
   return observed === write.observed ? write : { ...write, observed };
 }
 
@@ -52,7 +54,19 @@ export function displayedSettings({ settings, pending, unconfirmed }: SettingsPa
 }
 
 export function createSettingsPanelStore(signal?: AbortSignal) {
-  return createStore<SettingsPanelState>()((set) => ({
+  // An older request may still publish its event after the newest reply was lost.
+  // Keep each expected value only until its event or the end of that request.
+  const superseded = new Map<number, Partial<Settings>>();
+  function consumeEarlierEvent(key: SettingKey, value: Settings[SettingKey] | undefined): boolean {
+    for (const [operation, patch] of superseded) {
+      if (patch[key] === value) {
+        superseded.delete(operation);
+        return true;
+      }
+    }
+    return false;
+  }
+  return createStore<SettingsPanelState>()((set, get) => ({
     tab: 'emotes',
     chatPause: 'open-in-chat',
     pending: new Map(),
@@ -73,6 +87,19 @@ export function createSettingsPanelStore(signal?: AbortSignal) {
       });
     },
     previewSites: { image: new Set(), link: new Set(), headers: new Set(), background: new Set() },
+    async submitField(key, write) {
+      const { pending } = get();
+      const previous = pending.get(key);
+      if (previous && !previous.observed) {
+        superseded.set(previous.operation, previous.patch);
+      }
+      set({ pending: new Map(pending).set(key, write) });
+      try {
+        return await saveSettings(write.patch);
+      } finally {
+        superseded.delete(write.operation);
+      }
+    },
     applySavedSettings(patch, storedKeys) {
       set((state) => {
         const { settings, pending, unconfirmed } = state;
@@ -82,9 +109,12 @@ export function createSettingsPanelStore(signal?: AbortSignal) {
         let updated: Map<SettingKey, PendingField> | undefined;
         for (const key of keys) {
           const stored = !storedKeys || storedKeys.has(key);
+          if (storedKeys && stored && consumeEarlierEvent(key, patch[key])) {
+            continue;
+          }
           const write = pending.get(key);
           if (write) {
-            const next = observeField(write, stored && patch[key] === write.patch[key]);
+            const next = observeField(write, patch[key] === write.patch[key], stored);
             if (next !== write) {
               updated ??= new Map(pending);
               updated.set(key, next);

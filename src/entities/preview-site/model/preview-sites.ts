@@ -121,7 +121,24 @@ export async function readPreviewSites(purpose: PreviewSitePurpose): Promise<Set
   return readSites(stored[key]);
 }
 
-const refreshers = new Set<() => Promise<boolean>>();
+type PrepareSnapshot = () => (stored?: Record<string, unknown>) => void;
+const refreshers = new Set<PrepareSnapshot>();
+let refreshing: Promise<boolean> | undefined;
+
+// Collect storage events for each observer before starting the shared read.
+async function publishSnapshot(observers: Iterable<PrepareSnapshot>): Promise<boolean> {
+  const updates = Array.from(observers, (prepare) => prepare());
+  let stored: Record<string, unknown> | undefined;
+  try {
+    stored = await chrome.storage.local.get(Object.values(storageKeys));
+  } catch {
+    // Start without permissions on the first failure. Keep observed lists on later failures.
+  }
+  for (const apply of updates) {
+    apply(stored);
+  }
+  return stored !== undefined;
+}
 
 // Saving an existing grant emits no event. Only reread after confirmation,
 // and keep the synchronous path when the observer already saw the change.
@@ -134,14 +151,27 @@ export function reconcilePreviewSite(
   }
 }
 
+// A settings dialog and its chat must reconcile against the same storage read.
 export async function refreshPreviewSites(): Promise<boolean> {
-  const results = await Promise.all(Array.from(refreshers, (refresh) => refresh()));
-  return results.every(Boolean);
+  if (!refreshers.size) {
+    return true;
+  }
+  if (refreshing) {
+    return refreshing;
+  }
+  const request = publishSnapshot(refreshers);
+  refreshing = request;
+  try {
+    return await request;
+  } finally {
+    if (refreshing === request) {
+      refreshing = undefined;
+    }
+  }
 }
 
 export function watchPreviewSites(onChange: (patch: Partial<PreviewSites>) => void): () => void {
   let pending: Partial<SiteLists> | undefined;
-  let reading: Promise<boolean> | undefined;
   let initialized = false;
   let stopped = false;
   const listener = (changes: Record<string, chrome.storage.StorageChange>) => {
@@ -165,46 +195,35 @@ export function watchPreviewSites(onChange: (patch: Partial<PreviewSites>) => vo
     }
   };
 
-  async function publish(read: Promise<Record<string, unknown>>): Promise<boolean> {
-    let stored: Record<string, unknown> | undefined;
-    try {
-      stored = await read;
-    } catch {
-      // Start without permissions on the first failure. Keep observed lists on later failures.
-    }
-    reading = undefined;
-    if (!pending) {
-      return true;
-    }
-    const snapshot = pending;
-    pending = undefined;
-    if (!stored && initialized) {
-      return false;
-    }
-    for (const purpose of purposes) {
-      snapshot[purpose] ??= readSites(stored?.[storageKeys[purpose]]);
-    }
-    initialized = true;
-    onChange(snapshot);
-    return stored !== undefined;
-  }
-
-  function refresh(): Promise<boolean> {
-    if (reading) {
-      return reading;
-    }
-    pending = {};
-    reading = publish(chrome.storage.local.get(Object.values(storageKeys)));
-    return reading;
+  function prepareSnapshot() {
+    const snapshot: Partial<SiteLists> = {};
+    pending = snapshot;
+    return (stored?: Record<string, unknown>) => {
+      // A refresh can supersede an observer's initial read before it finishes.
+      if (pending !== snapshot) {
+        return;
+      }
+      pending = undefined;
+      if (!stored && initialized) {
+        return;
+      }
+      for (const purpose of purposes) {
+        snapshot[purpose] ??= readSites(stored?.[storageKeys[purpose]]);
+      }
+      initialized = true;
+      onChange(snapshot);
+    };
   }
 
   chrome.storage.local.onChanged.addListener(listener);
-  refreshers.add(refresh);
-  void refresh();
+  refreshers.add(prepareSnapshot);
+  // A new observer cannot join a read which started before it subscribed.
+  refreshing = undefined;
+  void publishSnapshot([prepareSnapshot]);
   return () => {
     stopped = true;
     pending = undefined;
-    refreshers.delete(refresh);
+    refreshers.delete(prepareSnapshot);
     chrome.storage.local.onChanged.removeListener(listener);
   };
 }
