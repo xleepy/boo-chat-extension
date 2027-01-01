@@ -429,6 +429,7 @@ async function exercise(): Promise<void> {
 
     const betterTTV = latestSocket('sockets.betterttv.net');
     expect(betterTTV, 'BetterTTV should start connecting before the first snapshot');
+    expect(betterTTV.url === 'wss://sockets.betterttv.net/ws', 'Use the BetterTTV event endpoint');
     betterTTV.open();
     expect(
       betterTTV.sent[0] === JSON.stringify({ name: 'join_channel', data: { name: bttvChannel } }),
@@ -439,13 +440,20 @@ async function exercise(): Promise<void> {
       () => latestSocket('events.7tv.io'),
       '7TV should watch the channel set',
     );
+    expect(sevenTV.url === 'wss://events.7tv.io/v3', 'Use the 7TV event endpoint');
     sevenTV.open();
     sevenTV.receive({ op: 1, d: {} });
     expect(sevenTV.sent.length === 2, '7TV should subscribe to the set and the user');
-    expect(
-      sevenTV.sent[0].includes(firstSet) && sevenTV.sent[1].includes(userId),
-      '7TV should subscribe by the REST IDs',
-    );
+    for (const [index, type, id] of [
+      [0, 'emote_set.*', firstSet],
+      [1, 'user.update', userId],
+    ] as const) {
+      const expected = { op: 35, d: { type, condition: { object_id: id } } };
+      expect(
+        sevenTV.sent[index] === JSON.stringify(expected),
+        'Send only the 7TV subscription for ' + type,
+      );
+    }
     const subscribedAt = Date.now();
     sevenTV.receive({ op: 5, d: { command: 'SUBSCRIBE' } });
 
