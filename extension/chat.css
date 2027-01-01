@@ -65,8 +65,12 @@
 .tcl-preview-menu {
   position: absolute;
   z-index: 3;
-  inset-block-start: calc(100% + 4px);
+  inset-block-start: 100%;
   inset-inline-start: 0;
+  margin-block: 4px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   width: max-content;
   max-width: min(280px, 100%);
   padding: 3px;
@@ -75,6 +79,7 @@
   background: var(--tcl-preview-base);
   box-shadow: 0 6px 16px #0004;
 }
+.tcl-preview-menu[data-above] { inset-block: auto 100%; }
 .tcl-preview-menu .tcl-preview-action {
   width: 100%;
   min-height: 32px;
