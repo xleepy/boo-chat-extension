@@ -143,8 +143,22 @@ export class ChatRows {
     }
   }
 
+  private changedRowRole(target: Node): boolean {
+    if (!(target instanceof HTMLElement)) {
+      return false;
+    }
+    if (target.matches(ROW)) {
+      // A text edit can queue the new row before its wrapper relinquishes ownership.
+      return !this.rowStates.has(target);
+    }
+    return this.rowStates.has(target) || this.queue.has(target);
+  }
+
   handleMutations(records: readonly MutationRecord[]): void {
     for (const record of records) {
+      if (record.attributeName === 'class' && !this.changedRowRole(record.target)) {
+        continue;
+      }
       const element = chatMutationTarget(record);
       if (!element) {
         continue;
@@ -159,7 +173,8 @@ export class ChatRows {
       if (!this.root?.contains(element)) {
         continue;
       }
-      if (record.attributeName === 'data-a-target' && element instanceof HTMLElement) {
+      const boundary = record.attributeName === 'data-a-target' || record.attributeName === 'class';
+      if (boundary && element instanceof HTMLElement) {
         this.updateRowBoundary(element);
       }
       const row = element.closest<HTMLElement>(ROW);

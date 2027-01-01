@@ -285,6 +285,35 @@ async function exerciseRemovedRows(root: HTMLElement): Promise<void> {
   await nextFrame();
   expect(!row.contains(link), 'Release a nested row even if it lost its Twitch class');
 
+  changeSetting('copyMessages', true);
+  const reused = appendRow(root, 'https://example.com/old');
+  reused.row.className = 'chat-line__message';
+  delete reused.row.dataset.aTarget;
+  const copy = () => reused.row.querySelector('.tcl-copy');
+  const rendered = () => reused.row.querySelector<HTMLAnchorElement>('.tcl-chat-link');
+  await waitFor(copy, 'Attach controls to a class-only message');
+  const oldLink = await waitFor(rendered, 'Render a class-only message');
+  reused.row.classList.remove('chat-line__message');
+  reused.text.data = 'https://example.com/new';
+  await nextFrame();
+  expect(!reused.row.contains(oldLink) && !copy(), 'Release a connected former chat row');
+  expect(reused.row.innerText === reused.text.data, 'Reveal the new text after removing the role');
+
+  reused.row.classList.add('vod-message');
+  await waitFor(() => rendered()?.href === reused.text.data, 'Restore a newly classified row');
+  const before = rendered();
+  reused.row.dataset.aTarget = 'chat-line-message';
+  const retained = await waitFor(() => {
+    const current = rendered();
+    return current !== before && current;
+  }, 'Keep a message identified in two ways');
+  reused.row.classList.remove('vod-message');
+  reused.row.classList.add('unrelated');
+  // Queue a separate message to witness a complete pass after the class changes.
+  const witness = appendRow(root, 'https://example.com/witness');
+  await waitFor(() => witness.row.querySelector('.tcl-chat-link'), 'Render the next message');
+  expect(rendered() === retained && copy(), 'Skip unrelated class changes on a current row');
+
   const section = root.appendChild(document.createElement('section'));
   const other = appendRow(section, 'https://example.com/other');
   const otherLink = await waitFor(
@@ -655,6 +684,17 @@ async function exercisePinnedUpdates(root: HTMLElement): Promise<void> {
   await waitFor(() => pinnedLink()?.href === nested.text.data, 'Update the text before the role');
   await nextFrame();
   expect(pin.innerText === nested.text.data, 'Do not reveal the original text below the link');
+
+  delete nested.row.dataset.aTarget;
+  nested.text.data = 'https://example.com/outer.png';
+  await waitFor(() => pinnedLink()?.href === nested.text.data, 'Move the link back to its wrapper');
+  nested.text.data = 'https://example.com/inner.png';
+  nested.row.classList.add('vod-message');
+  await waitFor(() => pinnedLink()?.href === nested.text.data, 'Claim a queued class-only row');
+  expect(pin.querySelectorAll('.tcl-chat-link').length === 1, 'Release the wrapper on class gain');
+  nested.row.classList.remove('vod-message');
+  await waitFor(() => pinnedLink()?.href === nested.text.data, 'Return ownership on class loss');
+  expect(pin.innerText === nested.text.data, 'Display the restored wrapper text once');
 }
 
 async function exerciseGifDescription(root: HTMLElement): Promise<void> {
