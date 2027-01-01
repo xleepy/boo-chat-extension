@@ -989,6 +989,15 @@ testInBrowser(
   (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
 );
 testInBrowser(
+  'chat tooltip resizing accounts for the visible height of a clipped chat',
+  'chat-tooltips.fixture.ts',
+  (launch) =>
+    withChromeInput(
+      { ...launch, args: [...launch.args, '--window-size=800,460'] },
+      checkRenderedFixtureOutput,
+    ),
+);
+testInBrowser(
   'moving across overlapping reply tooltips switches immediately and preserves wheel scrolling',
   'chat-tooltip-pointer.fixture.ts',
   (launch) => withChromeInput(launch, checkOverlappingReplies),

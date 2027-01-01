@@ -261,16 +261,21 @@ async function checkTwitchReply(chat: ChatRows, root: HTMLElement): Promise<void
   body.scrollTop = 60;
   await waitFor(() => scrolled, 'Receive a tooltip scroll event');
   expect(body.scrollTop === 60, 'Keep the reading position after scrolling inside the tooltip');
-  const oldHeight = body.style.maxHeight;
+  const popup = tooltip();
+  expect(popup, 'Keep the tooltip open during resize');
+  // Height can stay unchanged when the tooltip opens above the quote.
+  const oldWidth = popup.style.maxWidth;
+  root.style.width = '240px';
   root.style.height = '460px';
   window.dispatchEvent(new Event('resize'));
   await waitFor(
-    () => body.style.maxHeight !== oldHeight,
-    () => `Resize did not change max-height from ${oldHeight}`,
+    () => popup.style.maxWidth !== oldWidth,
+    () => `Resize did not change max-width from ${oldWidth}`,
   );
   expect(body.scrollTop === 60, 'Measuring the tooltip again must preserve its scroll position');
   chat.updateReplyTooltip(row);
   expect(body.scrollTop === 60, 'Refreshing an unchanged row must preserve its scroll position');
+  root.style.width = '250px';
   root.style.height = '490px';
 
   quote.dispatchEvent(new PointerEvent('pointerout', { bubbles: true }));
