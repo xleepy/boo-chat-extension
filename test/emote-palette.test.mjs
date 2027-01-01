@@ -754,7 +754,25 @@ testInBrowser(
         "document.activeElement.shadowRoot.activeElement.matches('input')",
       );
       assert.ok(inputFocused);
+      const shadow = "document.querySelector('#tcl-emote-menu').shadowRoot";
+      await evaluate(`${shadow}.querySelector('button.emote').focus()`);
+      await evaluate('menuFixture.clearCatalog()');
+      await waitForLayout();
+      const restored = await evaluate(`${shadow}.activeElement?.matches('input')`);
+      assert.ok(restored, 'Focus search after removing the last group');
+      for (const language of ['ru', 'be', 'uk', 'en']) {
+        await evaluate(`menuFixture.setLanguage('${language}')`);
+        await waitForLayout();
+        const label = await evaluate('menuFixture.catalogLabel()');
+        const { nodes } = await send('Accessibility.getFullAXTree');
+        const catalogs = nodes.filter(
+          ({ role, name }) => role?.value === 'group' && name?.value === label,
+        );
+        assert.equal(catalogs.length, 1, `Expose one named catalog group in ${language}`);
+      }
       await press('Escape', 27);
+      const activeId = await evaluate('document.activeElement.id');
+      assert.equal(activeId, 'opener', 'Escape returns focus to the opener after a live update');
       await evaluate(`(() => {
         document.documentElement.dir = 'rtl';
         document.querySelector('#opener').style.right = '450px';
