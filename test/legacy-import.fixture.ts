@@ -483,6 +483,123 @@ async function checkFilterDraft(container: HTMLElement, local: ReturnType<typeof
   }
 }
 
+async function checkOverlappingSaves(
+  container: HTMLElement,
+  local: ReturnType<typeof storage>,
+  lifetime: AbortController,
+): Promise<void> {
+  const { sendMessage } = chrome.runtime;
+  const replies: PromiseWithResolvers<{ ok: boolean }>[] = [];
+  Object.assign(chrome.runtime, {
+    sendMessage() {
+      const reply = Promise.withResolvers<{ ok: boolean }>();
+      replies.push(reply);
+      return reply.promise;
+    },
+  });
+  const status = () => container.querySelector('#status')?.textContent;
+  const failed = (label: string) => status()?.includes(label);
+  const sevenLabel = russian.settingsSevenTV.message;
+  const betterLabel = russian.settingsBetterTTV.message;
+  async function submit(step: string, control: HTMLElement) {
+    control.focus();
+    expect(document.activeElement === control, 'Focus the intended control for ' + step);
+    result.dataset.confirmImport = step;
+    return waitFor(() => replies.shift(), 'Submit ' + step);
+  }
+
+  try {
+    await local.set({ sevenTV: false, betterTTV: false });
+    container.querySelector<HTMLButtonElement>('#tab-emotes')?.click();
+    const seven = container.querySelector<HTMLInputElement>('[name="sevenTV"]');
+    const better = container.querySelector<HTMLInputElement>('[name="betterTTV"]');
+    expect(seven && better, 'Edit two independent providers');
+    await waitFor(() => !seven.checked && !better.checked, 'Start with both providers disabled');
+
+    const first = await submit('first-provider', seven);
+    const second = await submit('second-provider', better);
+    first.resolve({ ok: false });
+    await waitFor(() => !seven.checked, 'Roll back the rejected provider');
+    await local.set({ betterTTV: true });
+    second.resolve({ ok: true });
+    await waitFor(() => failed(sevenLabel), 'A success must not hide another field’s rejection');
+    expect(!failed(betterLabel) && better.checked, 'Identify only the rejected field');
+    const retry = await submit('retry-provider', seven);
+    await local.set({ sevenTV: true });
+    retry.resolve({ ok: true });
+    await waitFor(
+      () => status() === russian.settingsSaved.message,
+      'Resolve the field by retrying',
+    );
+
+    const late = await submit('late-provider', seven);
+    const earlier = await submit('saved-provider', better);
+    await local.set({ betterTTV: false });
+    earlier.resolve({ ok: true });
+    late.resolve({ ok: false });
+    await waitFor(() => failed(sevenLabel), 'Surface a late rejection after another success');
+
+    const additional = await submit('failed-provider', better);
+    container.querySelector<HTMLButtonElement>('#tab-media')?.click();
+    const forget = container.querySelector<HTMLButtonElement>('.tcl-forget-site');
+    expect(forget, 'Allow revoking the preview site');
+    const removal = await submit('failed-removal', forget);
+    removal.resolve({ ok: false });
+    additional.resolve({ ok: false });
+    await waitFor(
+      () => failed(sevenLabel) && failed(betterLabel) && failed('news.example.test'),
+      'Retain independent field and site errors together',
+    );
+    const removeAgain = await submit('retry-removal', forget);
+    container.querySelector<HTMLButtonElement>('.tcl-site-toggle')?.click();
+    const images = container.querySelector<HTMLInputElement>(
+      '.tcl-preview-sites input[type="checkbox"]',
+    );
+    expect(images && !images.checked, 'Edit the image permission while a removal is pending');
+    await waitFor(() => images.checkVisibility(), 'Expand the site permissions before focusing');
+    const enableImages = await submit('failed-images', images);
+    enableImages.resolve({ ok: false });
+    const imageFailure = russian.settingsSaveFailed.message + ' — news.example.test';
+    await waitFor(() => failed(imageFailure), 'Report the newer image rejection');
+    await local.set({ previewHeaderSites: [] });
+    removeAgain.resolve({ ok: true });
+    await waitFor(
+      () => !failed(russian.settingsForgetFailed.message),
+      'Resolve the earlier removal',
+    );
+    expect(
+      failed(imageFailure),
+      'A late whole-site success must not erase a newer control failure',
+    );
+
+    await local.set({ previewHeaderSites: ['https://news.example.test'] });
+    const restored = await waitFor(
+      () => container.querySelector<HTMLButtonElement>('.tcl-forget-site'),
+      'Restore the site from another tab',
+    );
+    const forgetAll = await submit('retry-all', restored);
+    await local.set({ previewHeaderSites: [] });
+    forgetAll.resolve({ ok: true });
+    await waitFor(() => !failed('news.example.test'), 'Resolve only the retried site');
+    expect(failed(sevenLabel) && failed(betterLabel), 'Preserve both rejected fields');
+
+    container.querySelector<HTMLButtonElement>('#tab-emotes')?.click();
+    const obsolete = await submit('obsolete-provider', seven);
+    const replacement = await submit('replacement-provider', seven);
+    replacement.resolve({ ok: true });
+    obsolete.resolve({ ok: false });
+    await waitFor(() => !failed(sevenLabel), 'Ignore a superseded rejection');
+    expect(seven.checked && failed(betterLabel), 'Leave the new edit and other failure in place');
+    const afterClose = await submit('close-provider', better);
+    lifetime.abort();
+    afterClose.resolve({ ok: false });
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(better.checked && !container.childElementCount, 'Leave the closed form alone');
+  } finally {
+    chrome.runtime.sendMessage = sendMessage;
+  }
+}
+
 async function exerciseImport(): Promise<void> {
   checkSettingsValidation();
   checkSavedSettingsSnapshots();
@@ -783,7 +900,12 @@ async function exerciseImport(): Promise<void> {
     expect(checkbox && !checkbox.checked, 'Start with the default stripe color');
     checkbox.focus();
     result.dataset.confirmImport = 'rejected';
-    await waitFor(() => status() === russian.settingsSaveFailed.message, 'Report a rejection');
+    await waitFor(
+      () =>
+        status() ===
+        russian.settingsSaveFailed.message + ' — ' + russian.settingsStripeColor.message,
+      'Identify the rejected stripe color',
+    );
     expect(!checkbox.checked, 'Restore the control after an explicit rejection');
     result.dataset.confirmImport = 'saveSetting';
     await waitFor(
@@ -823,6 +945,7 @@ async function exerciseImport(): Promise<void> {
       !checkbox.checked && !container.querySelector(picker),
       'Keep the confirmed stripe state',
     );
+    await checkOverlappingSaves(container, local, lifetime);
   } finally {
     lifetime.abort();
     container.remove();
