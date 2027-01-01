@@ -124,7 +124,11 @@ async function exerciseSuggestions(): Promise<void> {
     editor.setSelectionRange(text.length, text.length);
     editor.dispatchEvent(new Event('input', { bubbles: true }));
   }
-  function press(key: string, options?: KeyboardEventInit): KeyboardEvent {
+  function press(
+    key: string,
+    options?: KeyboardEventInit,
+    target: HTMLElement = editor,
+  ): KeyboardEvent {
     reachedTwitch = false;
     const event = new KeyboardEvent('keydown', {
       ...options,
@@ -132,7 +136,7 @@ async function exerciseSuggestions(): Promise<void> {
       bubbles: true,
       cancelable: true,
     });
-    editor.dispatchEvent(event);
+    target.dispatchEvent(event);
     return event;
   }
   function list(): HTMLImageElement[] {
@@ -542,7 +546,111 @@ async function exerciseSuggestions(): Promise<void> {
     press('Enter');
     expect(String(editor.value) === 'before  İstanbul ', 'Replace the exact query on Enter');
 
-    type(':fi');
+    const editable = document.createElement('div');
+    editable.dataset.aTarget = 'chat-input';
+    editable.contentEditable = 'true';
+    editable.style.whiteSpace = 'pre-wrap';
+    editor.replaceWith(editable);
+    composer.mount(root);
+    editable.focus();
+    editable.addEventListener('keydown', () => {
+      reachedTwitch = true;
+    });
+    function splitToken(prefix: string, suffix: string, boundary?: HTMLElement) {
+      const first = document.createElement('span');
+      const left = first.appendChild(document.createTextNode('before ' + prefix));
+      const last = document.createElement('span');
+      const leaf = last.appendChild(document.createElement('span'));
+      const right = leaf.appendChild(document.createTextNode(suffix + 'after'));
+      editable.replaceChildren(first, ...(boundary ? [boundary] : []), last);
+      getSelection()?.collapse(right, suffix.length);
+      editable.dispatchEvent(new Event('input', { bubbles: true }));
+      return { left, right };
+    }
+
+    current = { ...current, catalog: catalogWith(sevenTV, externalEmote('ffz', 'İstanbul')) };
+    for (const preferEmotes of [false, true]) {
+      settings = { ...settings, preferEmotes };
+      for (const visible of [false, true]) {
+        native.replaceChildren(...(visible ? [mention] : []));
+        for (const prefix of ['@', '/']) {
+          splitToken(prefix, 'fi');
+          const tab = press('Tab', undefined, editable);
+          expect(!tab.defaultPrevented && reachedTwitch, `Let Twitch complete split ${prefix}fi`);
+          expect(
+            editable.textContent === `before ${prefix}fiafter`,
+            'Keep split commands and mentions',
+          );
+        }
+        splitToken('İ', 's');
+        const tab = press('Tab', undefined, editable);
+        const complete = preferEmotes || !visible;
+        expect(tab.defaultPrevented === complete, 'Respect native priority for a split word');
+        if (complete) {
+          expect(
+            editable.textContent === 'before İstanbul after',
+            'Replace the original split word',
+          );
+          document.execCommand('undo');
+        }
+        expect(String(editable.textContent) === 'before İsafter', 'Keep the right suffix and Undo');
+      }
+    }
+
+    native.replaceChildren();
+    const emote = document.createElement('span');
+    emote.dataset.aTarget = 'wysiwyg-chat-input-emote';
+    emote.textContent = '@';
+    const lockedLeaf = document.createElement('span');
+    lockedLeaf.contentEditable = 'false';
+    lockedLeaf.textContent = '@';
+    for (const boundary of [
+      document.createElement('br'),
+      document.createElement('div'),
+      lockedLeaf,
+      emote,
+    ]) {
+      splitToken('@', 'fi', boundary);
+      expect(
+        press('Tab', undefined, editable).defaultPrevented,
+        'Start a new word after a break or non-editable node',
+      );
+      expect(
+        editable.textContent?.endsWith('FixtureWave after'),
+        'Keep the suffix after the boundary',
+      );
+    }
+
+    editable.dataset.slateEditor = 'true';
+    let insertion: { text: string | null; range: StaticRange } | undefined;
+    editable.addEventListener('beforeinput', (event) => {
+      insertion = { text: event.data, range: event.getTargetRanges()[0] };
+      event.preventDefault();
+    });
+    for (const key of ['Enter', 'Tab']) {
+      const { left, right } = splitToken(':', 'fi');
+      expect(codes() === 'FixtureWave', 'Open the list for a split colon query');
+      const ime = press(key, { isComposing: true }, editable);
+      expect(!ime.defaultPrevented && reachedTwitch, 'Leave the split query to the IME');
+      expect(press(key, undefined, editable).defaultPrevented, 'Accept the split query');
+      const range = insertion?.range;
+      expect(insertion?.text === 'FixtureWave ', 'Separate the completion from the suffix');
+      expect(
+        range?.startContainer === left && range.startOffset === 7,
+        'Include the colon in the first leaf',
+      );
+      expect(
+        range.endContainer === right && range.endOffset === 2,
+        'Stop at the caret in the last leaf',
+      );
+    }
+    const stale = splitToken(':', 'fi');
+    stale.left.data = 'before @';
+    const nativeTab = press('Tab', undefined, editable);
+    expect(
+      !nativeTab.defaultPrevented && reachedTwitch,
+      'Recheck the prefix before accepting a stale suggestion',
+    );
     expect(historyWrites === 0, 'Script-driven completion must leave recent emotes unchanged');
   } finally {
     composer.mount(undefined);
