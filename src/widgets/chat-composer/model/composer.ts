@@ -1,4 +1,5 @@
 import {
+  chatInputScope,
   connectTwitchDraftEmotes,
   EDITOR,
   EMOTE_PICKER_BUTTON,
@@ -58,8 +59,8 @@ export class EmoteComposer {
   constructor(private readonly options: ComposerOptions) {
     this.menu = new EmoteMenu({
       ...options,
-      insert: (emote) => {
-        const editor = this.editorForInsertion();
+      insert: (emote, opener) => {
+        const editor = this.editorForInsertion(opener);
         if (!editor) {
           return;
         }
@@ -89,25 +90,29 @@ export class EmoteComposer {
     }
     this.menu.closeIfOpenerRemoved(root);
     const current = session?.editor.element;
-    const removed = current && (!root.contains(current) || !current.matches(EDITOR));
-    const lostSuggestions = session && !session.suggestions.isAttachedToEditor(controls);
-    if (removed || lostSuggestions) {
-      this.connectEditor(findEditor(root));
+    if (current && (!root.contains(current) || !current.matches(EDITOR))) {
+      return this.connectEditor(findEditor(root));
+    }
+    if (current !== document.activeElement && controls.some(containsEditor)) {
+      const next = findEditor(root);
+      // Moving the current editor can leave a hidden field first in DOM order.
+      if (next && next !== current && (!current || ChatEditor.canInsert(next))) {
+        return this.connectEditor(next);
+      }
+    }
+    if (!session || !session.suggestions.syncPlacement(controls)) {
       return;
     }
-    // Twitch may insert a replacement before retiring the previous editor.
-    if (current === document.activeElement || !controls.some(containsEditor)) {
-      return;
-    }
-    const next = findEditor(root);
-    if (next !== current) {
-      this.connectEditor(next);
-    }
+
+    const draft = this.connectDraft(session.editor.element, session);
+    this.session = { ...session, draft };
+    this.refresh();
   }
 
   private connectEditor(element: HTMLElement | undefined): void {
     const previous = this.session;
     previous?.events.abort();
+    previous?.suggestions.disconnect();
     this.session = undefined;
     const root = this.root;
     if (!root || !element?.parentElement) {
@@ -116,24 +121,25 @@ export class EmoteComposer {
     }
 
     const events = new AbortController();
-    const { signal } = events;
-    const editor = new ChatEditor(element, signal);
-    const { settings, emotes, locale } = this.options;
+    const editor = new ChatEditor(element, events.signal);
     const draft = this.connectDraft(element, previous);
-    const suggestions = new EmoteSuggestions({
+    const suggestions = this.connectSuggestions(root, editor);
+    this.session = { editor, events, suggestions, draft };
+    this.refresh();
+  }
+
+  private connectSuggestions(root: HTMLElement, editor: ChatEditor): EmoteSuggestions {
+    const { settings, emotes, locale } = this.options;
+    return new EmoteSuggestions({
       settings,
       catalog: () => emotes.current.catalog,
       locale,
       root,
-      editor: element,
-      signal,
+      editor: editor.element,
       tokenBeforeCaret: editor.tokenBeforeCaret,
       insert: (emote, replaceToken, event) =>
         this.insert(emote, { editor, replaceToken, recordHistory: event.isTrusted }),
     });
-
-    this.session = { editor, events, suggestions, draft };
-    this.refresh();
   }
 
   private connectDraft(element: HTMLElement, previous?: EditorSession): EditorSession['draft'] {
@@ -178,6 +184,7 @@ export class EmoteComposer {
           return;
         }
         if (event.target.closest(EMOTE_PICKER_BUTTON)) {
+          // A cancelled press must not switch the active editor.
           this.session?.editor.saveSelection();
         }
       },
@@ -240,23 +247,21 @@ export class EmoteComposer {
     this.menu.refresh();
   }
 
-  private editorForInsertion(): ChatEditor | undefined {
+  private editorForInsertion(opener?: Element): ChatEditor | undefined {
     const root = this.root;
-    if (!root) {
+    if (!root || (opener && !root.contains(opener))) {
       return;
     }
+    const scope = opener && chatInputScope(opener, root);
+    const canInsert = (element: HTMLElement) =>
+      (!scope || chatInputScope(element, root) === scope) && ChatEditor.canInsert(element);
     // Twitch can hide the old editor after mounting its replacement, without moving focus.
     const editor = this.session?.editor;
     const current = editor?.element;
-    if (
-      current &&
-      root.contains(current) &&
-      current.matches(EDITOR) &&
-      ChatEditor.canInsert(current)
-    ) {
+    if (current && root.contains(current) && current.matches(EDITOR) && canInsert(current)) {
       return editor;
     }
-    const next = root.querySelectorAll<HTMLElement>(EDITOR).values().find(ChatEditor.canInsert);
+    const next = (scope ?? root).querySelectorAll<HTMLElement>(EDITOR).values().find(canInsert);
     if (next) {
       this.connectEditor(next);
       return this.session?.editor;

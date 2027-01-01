@@ -1,3 +1,5 @@
+import { needsTwitchDraftSeparator } from '@/shared/lib/twitch';
+
 const SLATE_TEXT = '[data-slate-string], [data-slate-zero-width]';
 const SLATE_EMOTE = '[data-a-target="wysiwyg-chat-input-emote"]';
 const DRAFT_BLOCK = 'div, p';
@@ -98,7 +100,26 @@ function draftLayout(editor: HTMLElement) {
     leaves.push({ node, start, end: draft.length });
   }
 
-  function read(parent: HTMLElement): void {
+  function readNode(node: Text | HTMLElement): void {
+    if (node instanceof Text) {
+      draft += node.data;
+      return;
+    }
+    if (node.matches(SLATE_EMOTE)) {
+      draft += node.querySelector('img')?.alt ?? node.textContent;
+      return;
+    }
+    if (node.matches(SLATE_TEXT)) {
+      return readLeaf(node);
+    }
+    if (node instanceof HTMLBRElement) {
+      draft += '\n';
+      return;
+    }
+    readChildren(node);
+  }
+
+  function readChildren(parent: HTMLElement): void {
     let previous: Node | undefined;
     for (const child of parent.childNodes) {
       if (!(child instanceof Text || child instanceof HTMLElement)) {
@@ -108,20 +129,11 @@ function draftLayout(editor: HTMLElement) {
         draft += '\n';
       }
       previous = child;
-      if (child instanceof Text) {
-        draft += child.data;
-      } else if (child.matches(SLATE_EMOTE)) {
-        draft += child.querySelector('img')?.alt ?? child.textContent;
-      } else if (child.matches(SLATE_TEXT)) {
-        readLeaf(child);
-      } else if (child instanceof HTMLBRElement) {
-        draft += '\n';
-      } else {
-        read(child);
-      }
+      readNode(child);
     }
   }
-  read(editor);
+
+  readChildren(editor);
   return { draft, leaves };
 }
 
@@ -185,17 +197,21 @@ function readCaret(editor: HTMLElement): Caret | undefined {
   }
 }
 
+function restoreTextareaSelection(editor: HTMLElement, caret: DraftSelection): void {
+  if (!(editor instanceof HTMLTextAreaElement)) {
+    return;
+  }
+  if (editor.value === caret.draft) {
+    editor.setSelectionRange(caret.start, caret.end);
+  } else {
+    editor.setSelectionRange(editor.value.length, editor.value.length);
+  }
+}
+
 function restoreCaret(editor: HTMLElement, caret: Caret): void {
   editor.focus({ preventScroll: true });
   if (!('range' in caret)) {
-    if (editor instanceof HTMLTextAreaElement) {
-      if (editor.value === caret.draft) {
-        editor.setSelectionRange(caret.start, caret.end);
-      } else {
-        editor.setSelectionRange(editor.value.length, editor.value.length);
-      }
-    }
-    return;
+    return restoreTextareaSelection(editor, caret);
   }
   const selection = getSelection();
   if (!selection) {
@@ -367,8 +383,7 @@ function emoteText(code: string, needsSeparator: boolean): string {
 }
 
 function needsEmoteSeparator(editor: HTMLElement, range: Range, slate: boolean): boolean {
-  // Twitch recognizes only a space or LF before a draft emote.
-  const needsSpace = slate ? /[^ \n]$/u : /\S$/u;
+  const needsSpace = slate ? needsTwitchDraftSeparator : (text: string) => /\S$/u.test(text);
   const prefix = range.cloneRange();
   prefix.collapse(true);
   const leaf = prefix.startContainer.parentElement;
@@ -378,7 +393,7 @@ function needsEmoteSeparator(editor: HTMLElement, range: Range, slate: boolean):
     // and the caret counts, and Slate's zero-width caret marker is not a space.
     prefix.setStart(text, 0);
     const between = prefix.toString();
-    return !between || between === '\uFEFF' || needsSpace.test(between);
+    return !between || between === '\uFEFF' || needsSpace(between);
   }
 
   if (slate && leaf?.hasAttribute('data-slate-zero-width')) {
@@ -396,7 +411,7 @@ function needsEmoteSeparator(editor: HTMLElement, range: Range, slate: boolean):
       prefix.setStartAfter(boundary);
     }
   }
-  return needsSpace.test(prefix.toString());
+  return needsSpace(prefix.toString());
 }
 
 function insertIntoTextarea(

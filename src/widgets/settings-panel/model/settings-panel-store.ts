@@ -19,6 +19,16 @@ interface SettingsPanelState {
   loadSettings: (initial: Promise<Settings>) => Promise<Settings | undefined>;
 }
 
+// Keep edits with a missing acknowledgement visible until storage confirms or replaces them.
+export function displayedSettings({ settings, unconfirmed }: SettingsPanelState) {
+  const unconfirmedKeys = Object.keys(unconfirmed) as SettingKey[];
+  let fields = settings;
+  if (settings && unconfirmedKeys.length) {
+    fields = { ...settings, ...unconfirmed };
+  }
+  return { fields, unconfirmedKeys };
+}
+
 export function createSettingsPanelStore(signal?: AbortSignal) {
   return createStore<SettingsPanelState>()((set) => ({
     tab: 'emotes',

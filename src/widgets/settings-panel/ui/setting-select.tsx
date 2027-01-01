@@ -1,9 +1,9 @@
+import type { SelectSetting } from '@/entities/settings';
 import { SelectField } from '@/shared/ui/form-fields';
 import type { FieldLayout } from '@/shared/ui/form-fields';
 import { useI18n } from '@/shared/ui/i18n';
 import type { SettingsFields } from '../model/form';
 import { settingLabel, settingOptions } from '../model/setting-labels';
-import type { SelectSetting } from '../model/setting-labels';
 
 interface SettingSelectProps extends SettingsFields {
   name: SelectSetting;

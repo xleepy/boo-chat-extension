@@ -285,6 +285,7 @@ async function checkSharedPriority(): Promise<void> {
 async function checkPendingDuplicate(): Promise<void> {
   const originalFetch = window.fetch;
   const controller = new AbortController();
+  const next = new AbortController();
   const { signal } = controller;
   const url = new URL('https://images.example.test/latest.gif');
   const blob = await gifResponse().blob();
@@ -308,7 +309,16 @@ async function checkPendingDuplicate(): Promise<void> {
       fresh?.kind === 'ready' && fresh.objectUrl === download.objectUrl,
       'A new row joins the pending download while another row restores an older cached image',
     );
+    controller.abort();
+    const reopened = await readPreview('image', url, next.signal);
+    expect(
+      reopened?.kind === 'ready' &&
+        reopened.objectUrl !== download.objectUrl &&
+        reopened.objectUrl !== restored.objectUrl,
+      'Release all subscriptions sharing one signal, including restored and pending copies',
+    );
   } finally {
+    next.abort();
     controller.abort();
     window.fetch = originalFetch;
   }

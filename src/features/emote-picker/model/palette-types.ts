@@ -25,6 +25,15 @@ export interface PickerGroup {
   emotes: readonly PickerEmote[];
 }
 
+export interface PageEnd {
+  readonly group: PickerGroup['id'];
+  readonly offset: number;
+}
+
+export function pageLimit(limits: PickerState['limits'], group: PickerGroup['id']): number {
+  return limits.get(group) ?? GROUP_PAGE_SIZE;
+}
+
 export type TwitchCatalog =
   | { status: 'loading' }
   | { status: 'ready'; groups: readonly PickerGroup[] }

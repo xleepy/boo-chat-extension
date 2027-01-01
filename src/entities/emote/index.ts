@@ -8,6 +8,7 @@ export {
   mapEmoteProviders,
 } from './model/emotes';
 export type {
+  CachedEmoteSet,
   Emote,
   EmoteProvider,
   EmoteScope,

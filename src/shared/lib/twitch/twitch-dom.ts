@@ -32,6 +32,12 @@ export const NOTICE = '.chat-line__message--deleted-notice, [data-a-target="chat
 export const CHANNEL_REQUEST = 'twitch-7tv-lite:channel';
 export const CHANNEL_RESPONSE = 'twitch-7tv-lite:channel-data';
 
+// A chat can contain multiple inputs, each with its own picker and native suggestions.
+export function chatInputScope(element: Element, root: HTMLElement): HTMLElement | undefined {
+  const scope = element.closest<HTMLElement>('.chat-input');
+  return scope && root.contains(scope) ? scope : undefined;
+}
+
 // Each mutation describes an earlier edit. Only inspect controls still in this chat.
 export function chatControlCandidates(
   root: HTMLElement,

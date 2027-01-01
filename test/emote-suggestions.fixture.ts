@@ -150,6 +150,13 @@ async function exerciseSuggestions(): Promise<void> {
       .join(' ');
   }
 
+  function detachList(): void {
+    const panel = root.querySelector('.tcl-composer');
+    expect(panel, 'Find the current suggestions panel');
+    panel.remove();
+    composer.syncEditor([]);
+  }
+
   async function checkAriaOnEscape(expectedControls: string | null): Promise<void> {
     await nextSuggestionsFrame();
     expect(
@@ -278,6 +285,12 @@ async function exerciseSuggestions(): Promise<void> {
       'Wrap keyboard selection',
     );
     press('ArrowUp');
+    const shiftTab = press('Tab', { shiftKey: true });
+    expect(
+      !shiftTab.defaultPrevented && !reachedTwitch,
+      'Keep backward focus navigation without accepting a native suggestion',
+    );
+    expect(String(editor.value) === 'before :fi', 'Keep the query unchanged on Shift+Tab');
     const shiftEnter = press('Enter', { shiftKey: true });
     expect(!shiftEnter.defaultPrevented && !reachedTwitch, 'Keep the browser newline action');
     const enter = press('Enter');
@@ -293,6 +306,21 @@ async function exerciseSuggestions(): Promise<void> {
       press('Enter', { repeat: true }).defaultPrevented,
       'Suppress repeat after inserting on Enter',
     );
+    detachList();
+    press('Enter', { repeat: true });
+    expect(!reachedTwitch, 'Do not send on held Enter when Twitch removes the suggestion panel');
+
+    editor.dispatchEvent(new CompositionEvent('compositionstart'));
+    type(':fi');
+    detachList();
+    expect(!codes(), 'Keep suggestions closed throughout composition');
+    expect(!press('Tab').defaultPrevented && reachedTwitch, 'Leave composition keys to the editor');
+    editor.dispatchEvent(new CompositionEvent('compositionend'));
+    await nextSuggestionsFrame();
+    expect(codes(), 'Resume suggestions after composition ends');
+    press('Escape');
+    detachList();
+    expect(!codes(), 'Keep a dismissed query closed on the same editor');
 
     let srcsetReads = 0;
     const srcset = twitchImage.srcset;

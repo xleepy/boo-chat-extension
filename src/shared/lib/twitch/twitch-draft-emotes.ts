@@ -6,6 +6,7 @@ import { connectDraftHistory } from './twitch-draft-history';
 import type { DraftDisplay, DraftHistory, SlateHistoryEditor } from './twitch-draft-history';
 import { isDraftWord, moveDraftSelection, showDraftText } from './twitch-draft-layout';
 import type { DraftWord } from './twitch-draft-layout';
+import { completedDraftWord, isWholeDraftWord, pastedDraftWords } from './twitch-draft-words';
 import { reactProps } from './twitch-react';
 
 const SLATE_INPUT = EDITOR + '[data-slate-editor="true"]';
@@ -285,31 +286,6 @@ function syncDraftPreviews(
   }
 }
 
-function leafText(node: unknown): string | undefined {
-  if (isRecord(node) && typeof node.text === 'string') {
-    return node.text;
-  }
-}
-
-function isWholeDraftWord(children: readonly unknown[], index: number, word: DraftWord): boolean {
-  const before = leafText(children[index - 1]);
-  if (before && !/[ \n]$/u.test(before)) {
-    return false;
-  }
-
-  // Replacing a selection can leave several empty text leaves until Slate normalizes them.
-  for (let next = index + 1; next < children.length; next++) {
-    const text = leafText(children[next]);
-    if (text !== '') {
-      return text !== undefined && /^[ \n]/u.test(text);
-    }
-  }
-
-  // Pasting can complete the last word without a space. For typed words,
-  // deleting the space must still turn the preview back into editable text.
-  return word.tclDraftEnd === true;
-}
-
 function keepDraftWordBoundaries(editor: SlateEditor, signal: AbortSignal): void {
   const normalize = editor.normalizeNode;
   const normalizeDraft = (entry: SlateEntry, options?: unknown) => {
@@ -371,11 +347,7 @@ function previewPastedText(
   }
   const parts: unknown[] = [];
   let textStart = 0;
-  // Twitch adds a space next to a preview unless the separator is a space or LF.
-  // Leave words touching other whitespace as text so copying preserves the original.
-  for (const match of node.text.matchAll(/[^ \n]+/gu)) {
-    const code = match[0];
-    const end = match.index + code.length;
+  for (const { code, start, end } of pastedDraftWords(node.text)) {
     const tclDraftText = { ...node, text: code };
     const word: DraftWord =
       end === node.text.length ? { tclDraftText, tclDraftEnd: true } : { tclDraftText };
@@ -383,8 +355,8 @@ function previewPastedText(
     if (!emote) {
       continue;
     }
-    if (match.index > textStart) {
-      parts.push({ ...node, text: node.text.slice(textStart, match.index) });
+    if (start > textStart) {
+      parts.push({ ...node, text: node.text.slice(textStart, start) });
     }
     textStart = end;
     parts.push(emote);
@@ -411,7 +383,7 @@ function previewCompletedWord(editor: SlateEditor, findImage: EmoteImageLookup):
     return;
   }
   const [leaf] = editor.leaf(focus.path);
-  const code = /(?:^|[ \n])(\S+) $/u.exec(leaf.text.slice(0, focus.offset))?.[1];
+  const code = completedDraftWord(leaf.text, focus.offset);
   if (!code) {
     return;
   }

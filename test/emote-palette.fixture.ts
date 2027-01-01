@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom';
 import english from '@/shared/i18n/locales/en.json';
 import ukrainian from '@/shared/i18n/locales/uk.json';
 import { createLocaleStore } from '@/shared/i18n';
@@ -35,6 +36,7 @@ type PageEntry = Pick<IntersectionObserverEntry, 'target' | 'isIntersecting'>;
 
 class PageObserver {
   private readonly targets = new Set<Element>();
+  private readonly pending: PageEntry[] = [];
   observations = 0;
 
   constructor(private readonly onIntersect: (entries: PageEntry[]) => void) {
@@ -59,12 +61,29 @@ class PageObserver {
   }
 
   takeRecords(): PageEntry[] {
-    return [];
+    return this.pending.splice(0);
+  }
+
+  queueVisible(target: Element): void {
+    expect(this.watches(target), 'Queue only observed page ends');
+    this.pending.push({ target, isIntersecting: true });
+  }
+
+  deliver(): void {
+    this.onIntersect(this.takeRecords());
   }
 
   report(target: Element, isIntersecting = true): void {
     expect(this.watches(target), 'Only report observed elements');
     this.onIntersect([{ target, isIntersecting }]);
+  }
+
+  reportVisible(...targets: Element[]): void {
+    expect(
+      targets.every((target) => this.watches(target)),
+      'Observe all visible page ends',
+    );
+    this.onIntersect(targets.map((target) => ({ target, isIntersecting: true })));
   }
 }
 
@@ -220,11 +239,11 @@ async function exercisePicker(): Promise<void> {
   };
   const global = { ...channel, code: 'CatBag', id: '25927' };
   const hidden = { ...channel, code: 'ZrehplaR', id: '9', hidden: true };
-  const channelCatalog = (items: readonly Emote[]) =>
+  const channelCatalog = (items: readonly Emote[], globals: readonly Emote[] = []) =>
     createEmoteCatalog(
       'fixture_channel',
       {
-        sevenTV: { channel: { emotes: items }, global: { emotes: [] } },
+        sevenTV: { channel: { emotes: items }, global: { emotes: globals } },
         betterTTV: { channel: { emotes: [] }, global: { emotes: [] } },
         ffz: { channel: { emotes: [channel] }, global: { emotes: [global, hidden] } },
       },
@@ -275,6 +294,7 @@ async function exercisePicker(): Promise<void> {
   palette.element.style.height = '240px';
   document.body.append(palette.element);
 
+  let pendingPageEnd: Element;
   try {
     palette.refresh();
     const root = palette.element.shadowRoot;
@@ -450,6 +470,29 @@ async function exercisePicker(): Promise<void> {
     await waitForButtons(24, 'Clearing the search should reset pagination');
     equal(requests.length, 0, '7TV catalog updates should leave the Twitch loader idle');
 
+    const longGroup = (name: string) =>
+      Array.from({ length: 50 }, (_, index) => ({ ...emotes[0], code: name + index }));
+    current = snapshot(
+      channelCatalog(longGroup('BatchChannel'), longGroup('BatchGlobal')),
+      'ready',
+    );
+    palette.refresh();
+    type('Batch');
+    await waitForButtons(48, 'Start with one page per matching group');
+    const channelEnd = find(root, '[data-group="sevenTV-channel"] .page-end');
+    pagination.queueVisible(channelEnd);
+    type('BatchChannel');
+    await waitForButtons(24, 'A narrower query resets the shared group');
+    flushSync(() => pagination.deliver());
+    equal(buttons().length, 24, 'Ignore a queued page end from the previous search');
+    type('Batch');
+    await waitForButtons(48, 'Restore both groups on the first page');
+    const newChannelEnd = find(root, '[data-group="sevenTV-channel"] .page-end');
+    const newGlobalEnd = find(root, '[data-group="sevenTV-global"] .page-end');
+    pagination.reportVisible(newChannelEnd, newChannelEnd, newGlobalEnd);
+    await waitForButtons(96, 'Advance each visible group once despite duplicate reports');
+    expect(!pagination.watches(newChannelEnd), 'Release the previous page boundary');
+
     type('damage');
     await waitForButtons(1, 'Search FFZ from the 7TV tab');
     equal(buttons()[0].getAttribute('aria-label'), 'fallDamage', 'Match FFZ by substring');
@@ -558,18 +601,23 @@ async function exercisePicker(): Promise<void> {
     expect(!root.querySelector('.page-end'), 'An exact page of results has no next page');
     type('');
     await waitForCommit(
-      () => root.querySelector('[data-next-group="twitch-channel"]'),
+      () => root.querySelector('[data-group="twitch-channel"] .page-end'),
       'Clearing the search restores the full Twitch catalog',
     );
     const lockedEmote = find<HTMLButtonElement>(root, 'button:has([data-tcl-code="OtherEmote"])');
     equal(lockedEmote.disabled, true, 'Locked Twitch emotes should be disabled');
     equal(buttons().length, 24, 'The Twitch catalog should start with one page');
-    pagination.report(find(root, '[data-next-group="twitch-channel"]'));
+    pagination.report(find(root, '[data-group="twitch-channel"] .page-end'));
     await waitForButtons(26, 'Twitch pagination should work after the list loads');
+    type('e');
+    await waitForButtons(24, 'Restart Twitch paging on a new search');
+    pendingPageEnd = find(root, '.page-end');
+    expect(pagination.watches(pendingPageEnd), 'Watch the new boundary until the menu closes');
   } finally {
     palette.disconnect();
     palette.element.remove();
   }
+  expect(!observers.some((observer) => observer.watches(pendingPageEnd)), 'Stop paging on close');
 }
 
 const result = find<HTMLOutputElement>(document, '#result');

@@ -1,12 +1,18 @@
-import { useLayoutEffect } from 'react';
+import { useState } from 'react';
 import { useStore } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import { useI18n } from '@/shared/ui/i18n';
 import { availableRecentEmotes, emoteProviders } from '@/entities/emote';
 import type { EmoteGroup, EmoteScope, EmoteSelection } from '@/entities/emote';
-import { GROUP_PAGE_SIZE, pickerScope } from '../model/palette-types';
-import type { PickerGroup, PickerState, PickerStore, TwitchCatalog } from '../model/palette-types';
-import { CatalogPage } from './catalog-page';
+import { pageLimit, pickerScope } from '../model/palette-types';
+import type {
+  PageEnd,
+  PickerGroup,
+  PickerState,
+  PickerStore,
+  TwitchCatalog,
+} from '../model/palette-types';
+import { CatalogPage, createPageEndWatcher } from './catalog-page';
 
 function selectCatalog(state: PickerState) {
   const { provider, query, settings } = state;
@@ -85,25 +91,29 @@ function CatalogPages({
   store,
   animated,
   onInsert,
-  observePageEnds,
+  watchPageEnd,
 }: {
   groups: readonly PickerGroup[];
   store: PickerStore;
   animated: boolean;
   onInsert: (emote: EmoteSelection) => void;
-  observePageEnds: () => (() => void) | undefined;
+  watchPageEnd: ReturnType<typeof createPageEndWatcher>;
 }) {
   // Advancing a page must not rerun the search in PickerCatalog.
-  const limits = useStore(store, (state) => state.limits);
-  useLayoutEffect(() => observePageEnds(), [groups, limits, observePageEnds]);
+  const { limits, query } = useStore(
+    store,
+    useShallow(({ limits, query }) => ({ limits, query })),
+  );
 
   return groups.map((group) => (
     <CatalogPage
       key={group.id}
       group={group}
-      limit={limits.get(group.id) ?? GROUP_PAGE_SIZE}
+      query={query}
+      limit={pageLimit(limits, group.id)}
       animated={animated}
       onInsert={onInsert}
+      watchPageEnd={watchPageEnd}
     />
   ));
 }
@@ -113,17 +123,18 @@ export function PickerCatalog({
   onInsert,
   onRetryTwitch,
   onRetrySets,
-  observePageEnds,
+  onPageEnds,
   openNativeTwitch,
 }: {
   store: PickerStore;
   onInsert: (emote: EmoteSelection) => void;
   onRetryTwitch: (previous: TwitchCatalog) => void;
   onRetrySets: () => void;
-  observePageEnds: () => (() => void) | undefined;
+  onPageEnds: (pages: readonly PageEnd[]) => void;
   openNativeTwitch: () => void;
 }) {
   const { message } = useI18n();
+  const [watchPageEnd] = useState(() => createPageEndWatcher(onPageEnds));
   const state = useStore(store, useShallow(selectCatalog));
   const { needle, animated } = state;
   let groups: readonly PickerGroup[];
@@ -196,7 +207,7 @@ export function PickerCatalog({
         store={store}
         animated={animated}
         onInsert={onInsert}
-        observePageEnds={observePageEnds}
+        watchPageEnd={watchPageEnd}
       />
     </>
   );

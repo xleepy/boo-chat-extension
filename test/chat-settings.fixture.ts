@@ -1,10 +1,77 @@
 import chatStyles from '../extension/chat.css';
+import { normalizeSettings } from '@/entities/settings';
 import { createLocaleStore } from '@/shared/i18n';
 import { installTwitchChatPause } from '@/shared/lib/twitch';
 import { chatPauseControl } from '../src/widgets/settings-panel/model/chat-pause';
 import { createWaitFor, expect, runFixture } from './browser-fixture';
 
 const waitFor = createWaitFor(600);
+type StorageListener = (changes: Record<string, chrome.storage.StorageChange>) => void;
+const listeners = new Set<StorageListener>();
+
+function checkFieldLimits(panel: HTMLElement): void {
+  for (const name of ['language', 'mediaMode', 'chatSide', 'deletedMode'] as const) {
+    const select = panel.querySelector<HTMLSelectElement>(`select[name="${name}"]`);
+    expect(select && select.options.length, 'Show the choices for ' + name);
+    for (const { value } of select.options) {
+      const settings = normalizeSettings({ [name]: value });
+      expect(settings[name] === value, `Accept ${name} option ${value}`);
+    }
+    const invalid = normalizeSettings({ [name]: 'unknown' });
+    expect(!Object.hasOwn(invalid, name), 'Reject an unknown option for ' + name);
+  }
+  for (const name of ['fontFamily', 'hideRules', 'highlightRules'] as const) {
+    const field = panel.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[name="${name}"]`);
+    const limit = name === 'fontFamily' ? 80 : 12000;
+    expect(field?.maxLength === limit, 'Expose the supported length for ' + name);
+    const text = 'a'.repeat(limit);
+    expect(normalizeSettings({ [name]: text })[name] === text, 'Accept the limit for ' + name);
+    const invalid = normalizeSettings({ [name]: text + 'a' });
+    expect(!Object.hasOwn(invalid, name), 'Reject a longer value for ' + name);
+  }
+}
+
+async function checkSiteFocus(panel: HTMLElement): Promise<void> {
+  const tree = panel.getRootNode();
+  const root = tree instanceof ShadowRoot ? tree : document;
+  const sites = ['https://a.example', 'https://b.example', 'https://c.example'];
+  function publish() {
+    for (const listener of listeners) {
+      listener({ previewSites: { newValue: [...sites] } });
+    }
+  }
+  panel.querySelector<HTMLButtonElement>('#tab-media')?.click();
+  publish();
+  const buttons = () => panel.querySelectorAll<HTMLButtonElement>('.tcl-forget-site');
+  await waitFor(() => buttons().length === 3, 'Show all sites before removing a focused row');
+  const middle = panel.querySelectorAll('.tcl-site-toggle')[1];
+  const add = panel.querySelector('.tcl-add-preview-site summary');
+  expect(middle && add, 'Offer both destinations for keyboard focus');
+  for (const index of [0, 1, 0]) {
+    const button = buttons()[index];
+    button.focus();
+    expect(root.activeElement === button, 'Focus the site before removal');
+    sites.splice(index, 1);
+    publish();
+    const expected = sites.length ? middle : add;
+    expect(root.activeElement === expected, 'Move focus to the adjacent site or add action');
+  }
+}
+
+async function checkOptionsPanel(): Promise<void> {
+  const { mountSettingsPanel } = await import('@/widgets/settings-panel');
+  const panel = document.body.appendChild(document.createElement('div'));
+  const lifetime = new AbortController();
+  try {
+    mountSettingsPanel(panel, { signal: lifetime.signal, locale: createLocaleStore('en') });
+    await checkSiteFocus(panel);
+    await waitFor(() => panel.querySelector('[name="fontFamily"]'), 'Load the settings form');
+    checkFieldLimits(panel);
+  } finally {
+    lifetime.abort();
+    panel.remove();
+  }
+}
 
 async function openDialogAndGetShadow(openDialog: () => void | Promise<void>): Promise<ShadowRoot> {
   const attachShadow = Element.prototype.attachShadow;
@@ -39,6 +106,7 @@ async function exerciseChatPause(
     throw new Error('Expected the settings dialog to open');
   }
   try {
+    await checkSiteFocus(dialog);
     dialog.querySelector<HTMLButtonElement>('#tab-chat')?.click();
     const pauseField = () =>
       dialog.querySelector<HTMLSelectElement>('#chat select[name="chatPauseSetting"]');
@@ -215,7 +283,14 @@ async function exerciseChatSettings(): Promise<void> {
       storage: {
         local: {
           get: async () => ({ ...saved }),
-          onChanged: { addListener() {}, removeListener() {} },
+          onChanged: {
+            addListener(listener: StorageListener) {
+              listeners.add(listener);
+            },
+            removeListener(listener: StorageListener) {
+              listeners.delete(listener);
+            },
+          },
         },
       },
     },
@@ -276,6 +351,8 @@ async function exerciseChatSettings(): Promise<void> {
     if (location.pathname === '/retained-settings-menu') {
       return await checkRetainedMenu(room, nativePause);
     }
+
+    await checkOptionsPanel();
 
     popup.remove();
     await waitFor(() => !hasButton(), 'Expected the button to unmount after closing the menu');

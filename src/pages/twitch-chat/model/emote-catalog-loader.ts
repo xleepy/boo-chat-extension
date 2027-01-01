@@ -15,36 +15,20 @@ import type {
   EmoteCatalogSnapshot,
   EmoteCatalogSource,
   EmoteProvider,
-  EmoteScope,
   EmoteSets,
   EmoteSetStatus,
 } from '@/entities/emote';
+import { EmoteSlot, RETRY_MS } from './emote-slot';
 
-const RETRY_MS = 30_000;
 const CHANNEL_CHECK_MS = 250;
 const CHANNEL_SETUP_MS = 8_000;
-const CHANNEL_CHANGE_BATCH_MS = 500;
 
 type CatalogUpdate = 'status' | 'selection' | 'messages';
-
-interface EmoteSlot {
-  readonly provider: EmoteProvider;
-  readonly scope: EmoteScope;
-  status: EmoteSetStatus;
-  due: number;
-  pending: boolean;
-  // The worker can share a read if it began after this notification.
-  notification?: { readonly refreshAfter: number };
-}
 
 interface ChannelLookup {
   status: 'loading' | 'failed';
   deadline: number;
   due: number;
-}
-
-function emptySlot(provider: EmoteProvider, scope: EmoteScope): EmoteSlot {
-  return { provider, scope, status: 'loading', due: 0, pending: false };
 }
 
 function startChannelLookup(): ChannelLookup {
@@ -66,8 +50,8 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
     },
   });
   private readonly slots = mapEmoteProviders((provider) => ({
-    channel: emptySlot(provider, 'channel'),
-    global: emptySlot(provider, 'global'),
+    channel: new EmoteSlot(provider, 'channel'),
+    global: new EmoteSlot(provider, 'global'),
   }));
   private snapshot: EmoteCatalogSnapshot = {
     catalog: createEmoteCatalog(undefined, this.emoteSets.current, defaults),
@@ -89,7 +73,7 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
       this.channel = undefined;
       this.emoteSets.resetChannel();
       for (const provider of emoteProviders) {
-        this.slots[provider].channel = emptySlot(provider, 'channel');
+        this.slots[provider].channel = new EmoteSlot(provider, 'channel');
       }
     }
     if (!this.channel) {
@@ -126,9 +110,7 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
       this.channelLookup = startChannelLookup();
     }
     for (const slot of this.availableSets()) {
-      if (slot.status === 'failed') {
-        slot.due = 0;
-      }
+      slot.retryFailed();
     }
     this.refresh();
   }
@@ -198,22 +180,12 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
   }
 
   private async loadSet(slot: EmoteSlot): Promise<void> {
-    const { provider, scope, notification } = slot;
+    const { provider, scope } = slot;
     const channelId = scope === 'channel' ? this.channel?.id : undefined;
-    const hasChannelSnapshot = scope === 'channel' && slot.status === 'ready';
-    if (!hasChannelSnapshot) {
-      slot.status = 'loading';
-    }
-    slot.pending = true;
-    slot.due = Infinity;
     let result;
     try {
-      result = await requestEmoteSet({
-        provider,
-        channelId,
-        // Clamp only the outgoing timestamp in case a clock rollback is temporary.
-        refreshAfter: notification && Math.min(notification.refreshAfter, Date.now()),
-      });
+      const refreshAfter = slot.beginRead();
+      result = await requestEmoteSet({ provider, channelId, refreshAfter });
     } catch {
       // A lost worker reply follows the same retry schedule as an invalid snapshot.
       result = undefined;
@@ -223,22 +195,7 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
       return;
     }
 
-    slot.pending = false;
-    // Only the worker protocol uses wall-clock timestamps. Schedule local waits by elapsed time.
-    const delay = result ? result.expiresAt - Date.now() : RETRY_MS;
-    // A live notification received during the request can require an earlier follow-up.
-    slot.due = Math.min(slot.due, performance.now() + delay);
-    let emotesChanged = false;
-    if (result) {
-      // Keep later notifications even if they arrived in the same millisecond.
-      if (slot.notification === notification) {
-        slot.notification = undefined;
-      }
-      emotesChanged = this.emoteSets.replace(provider, scope, result);
-      slot.status = 'ready';
-    } else if (!hasChannelSnapshot) {
-      slot.status = 'failed';
-    }
+    const emotesChanged = slot.finishRead(result, this.emoteSets);
     this.scheduleRefresh();
     if (!this.settings[provider]) {
       return;
@@ -251,18 +208,9 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
   }
 
   private queueChannelRefresh(provider: EmoteProvider): void {
-    const slot = this.slots[provider].channel;
-    const now = Date.now();
-    // A clock rollback can make a read between two events look newer than both.
-    // In that case require a fresh read at dispatch until the worker confirms it.
-    const rollback = slot.notification && now < slot.notification.refreshAfter;
-    slot.notification = { refreshAfter: rollback ? Infinity : now };
-    const due = performance.now() + CHANNEL_CHANGE_BATCH_MS;
-    if (slot.due <= due) {
-      return;
+    if (this.slots[provider].channel.notify()) {
+      this.scheduleRefresh();
     }
-    slot.due = due;
-    this.scheduleRefresh();
   }
 
   private scheduleRefresh(): void {

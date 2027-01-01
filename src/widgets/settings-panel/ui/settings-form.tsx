@@ -2,12 +2,13 @@ import { Suspense } from 'react';
 import type { FormEvent } from 'react';
 import { useStore } from 'zustand';
 import type { PreviewSiteChange } from '@/entities/preview-site';
-import type { SettingKey, Settings } from '@/entities/settings';
+import type { Settings } from '@/entities/settings';
 import { CloseButton } from '@/shared/ui/close-button';
 import { useI18n } from '@/shared/ui/i18n';
 import { TabList, TabPanels } from '@/shared/ui/tabs';
 import { settingsNotices, settingsTabs } from '../model/form';
 import type { SettingsTab } from '../model/form';
+import { displayedSettings } from '../model/settings-panel-store';
 import type { SettingsPanelStore } from '../model/settings-panel-store';
 import { settingLabel } from '../model/setting-labels';
 import { AboutProject } from './about-project';
@@ -41,14 +42,11 @@ export function SettingsForm({
   dismiss,
   showLegacyImport,
 }: SettingsFormProps) {
-  const { settings, unconfirmed, tab, notice, problems, previewSites, chatPause } = useStore(store);
+  const state = useStore(store);
+  const { tab, notice, problems, previewSites, chatPause } = state;
+  const { fields, unconfirmedKeys } = displayedSettings(state);
   const { message } = useI18n();
   const loading = <p role="status">{message('settingsLoading')}</p>;
-  const unconfirmedKeys = Object.keys(unconfirmed) as SettingKey[];
-  let fields = settings;
-  if (settings && unconfirmedKeys.length) {
-    fields = { ...settings, ...unconfirmed };
-  }
   const warnings = problems.map(({ target, notice }) => {
     const label =
       typeof target === 'string' ? settingLabel(target, message) : new URL(target.site).host;

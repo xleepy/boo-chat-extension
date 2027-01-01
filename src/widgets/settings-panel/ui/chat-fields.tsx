@@ -1,3 +1,4 @@
+import { maxLengths } from '@/entities/settings';
 import type { MessageKey } from '@/shared/i18n';
 import type { ChatPauseMode } from '@/shared/lib/twitch';
 import { CheckboxField, FieldGroup, InputField, SelectField } from '@/shared/ui/form-fields';
@@ -54,7 +55,7 @@ export function ChatFields({
           label={settingLabel('fontFamily', message)}
           type="text"
           name="fontFamily"
-          maxLength={80}
+          maxLength={maxLengths.fontFamily}
           placeholder={message('settingsTwitchDefault')}
           value={fields.settings.fontFamily}
           disabled={fields.disabled}

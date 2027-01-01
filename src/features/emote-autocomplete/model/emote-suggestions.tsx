@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { createStore } from 'zustand/vanilla';
 import type { LocaleStore } from '@/shared/i18n';
+import { chatInputScope } from '@/shared/lib/twitch';
 import { I18nProvider } from '@/shared/ui/i18n';
 import type { EmoteCatalog, EmoteSelection } from '@/entities/emote';
 import type { Settings } from '@/entities/settings';
@@ -26,7 +27,6 @@ interface SuggestionOptions {
   locale: LocaleStore;
   root: HTMLElement;
   editor: HTMLElement;
-  signal: AbortSignal;
   settings: () => Settings;
   catalog: () => EmoteCatalog;
   tokenBeforeCaret: () => string;
@@ -56,11 +56,13 @@ function consume(event: KeyboardEvent): void {
 }
 
 export class EmoteSuggestions {
+  private readonly events = new AbortController();
   private readonly dock = document.createElement('div');
   private listRoot?: Root;
   private readonly store = createStore<SuggestionState>()(() => ({}));
-  private readonly scope: HTMLElement;
-  private readonly suppression: NativeCompletionSuppression;
+  private scope: HTMLElement;
+  private suppression: NativeCompletionSuppression;
+  private readonly observer: MutationObserver;
   private lastToken?: string;
   private dismissedToken?: string;
   private keyboardSelectedCode?: string;
@@ -70,7 +72,8 @@ export class EmoteSuggestions {
   private frame = 0;
 
   constructor(private readonly options: SuggestionOptions) {
-    const { editor, signal } = options;
+    const { editor } = options;
+    const { signal } = this.events;
     this.scope = this.editorScope;
     this.suppression = new NativeCompletionSuppression(this.scope);
     this.dock.className = 'tcl-composer tcl-owned';
@@ -150,7 +153,7 @@ export class EmoteSuggestions {
       { capture: true, signal },
     );
 
-    const observer = new MutationObserver((records) => {
+    this.observer = new MutationObserver((records) => {
       const { shown } = this.store.getState();
       if (
         shown &&
@@ -170,7 +173,11 @@ export class EmoteSuggestions {
         this.scheduleRefresh();
       }
     });
-    observer.observe(this.scope, {
+    this.observeScope();
+  }
+
+  private observeScope(): void {
+    this.observer.observe(this.scope, {
       subtree: true,
       childList: true,
       characterData: true,
@@ -190,22 +197,21 @@ export class EmoteSuggestions {
         'aria-activedescendant',
       ],
     });
-    signal.addEventListener(
-      'abort',
-      () => {
-        observer.disconnect();
-        cancelAnimationFrame(this.frame);
-        this.suppression.clear();
-        this.hideList();
-        this.listRoot?.unmount();
-        this.dock.remove();
-      },
-      { once: true },
-    );
+  }
+
+  disconnect(): void {
+    this.events.abort();
+    this.observer.disconnect();
+    cancelAnimationFrame(this.frame);
+    this.suppression.clear();
+    this.hideList();
+    this.listRoot?.unmount();
+    this.dock.remove();
   }
 
   private get editorScope(): HTMLElement {
-    return this.options.editor.closest<HTMLElement>('.chat-input') ?? this.options.root;
+    const { editor, root } = this.options;
+    return chatInputScope(editor, root) ?? root;
   }
 
   private get editorAnchor(): Element {
@@ -213,16 +219,28 @@ export class EmoteSuggestions {
     return editor.closest('.chat-wysiwyg-input-box') ?? editor;
   }
 
-  isAttachedToEditor(controls: readonly HTMLElement[]): boolean {
-    if (!this.dock.isConnected) {
+  // IME, held keys and the selected suggestion belong to this editor even when Twitch
+  // removes the panel or moves the input. Reattach the same React root.
+  syncPlacement(controls: readonly HTMLElement[]): boolean {
+    const { editor } = this.options;
+    if (this.dock.isConnected && !controls.some((control) => control.contains(editor))) {
       return false;
     }
-    // Only recheck the panel and insertion point when Twitch moves the editor.
-    const moved = controls.some((control) => control.contains(this.options.editor));
-    if (!moved) {
-      return true;
+    const scope = this.editorScope;
+    const scopeChanged = this.scope !== scope;
+    if (scopeChanged) {
+      this.observer.disconnect();
+      this.suppression.clear();
+      this.scope = scope;
+      this.suppression = new NativeCompletionSuppression(scope);
+      this.observeScope();
     }
-    return this.scope === this.editorScope && this.dock.nextElementSibling === this.editorAnchor;
+    const anchor = this.editorAnchor;
+    const moved = this.dock.nextElementSibling !== anchor;
+    if (moved) {
+      anchor.before(this.dock);
+    }
+    return moved || scopeChanged;
   }
 
   private get query(): CompletionQuery | undefined {
@@ -429,19 +447,8 @@ export class EmoteSuggestions {
   private handleEmoteKey(event: KeyboardEvent, token: string): void {
     const { key, shiftKey } = event;
     if (key === 'Enter' || key === 'Tab') {
-      const { shown } = this.store.getState();
-      // Accept the highlighted choice for the current token before refreshing the list.
-      if (!shiftKey && shown?.token === token) {
-        consume(event);
-        this.acceptedEnter = key === 'Enter';
-        this.accept(shown.items[shown.selected], event);
-        return;
-      }
-      // Leave plain Enter to Twitch's submit handler when there is no highlighted choice.
-      if ((shiftKey || key === 'Tab') && hasNativeCompletion(this.scope)) {
-        event.stopImmediatePropagation();
-      }
-      return;
+      // Confirm the highlighted choice for the current token before refreshing the list.
+      return this.handleConfirmationKey(event, token);
     }
     if (shiftKey) {
       return;
@@ -468,6 +475,24 @@ export class EmoteSuggestions {
     const selected = (shown.selected + step + shown.items.length) % shown.items.length;
     this.keyboardSelectedCode = shown.items[selected].code;
     this.commitSelection({ ...shown, selected });
+  }
+
+  private handleConfirmationKey(event: KeyboardEvent, token: string): void {
+    const { key, shiftKey } = event;
+    const { shown } = this.store.getState();
+    if (!shiftKey && shown?.token === token) {
+      consume(event);
+      this.acceptedEnter = key === 'Enter';
+      this.accept(shown.items[shown.selected], event);
+      return;
+    }
+    // Leave plain Enter to Twitch's submit handler when there is no highlighted choice.
+    if (key === 'Enter' && !shiftKey) {
+      return;
+    }
+    if (hasNativeCompletion(this.scope)) {
+      event.stopImmediatePropagation();
+    }
   }
 
   private completeWord(event: KeyboardEvent, query: CompletionQuery, settings: Settings): void {

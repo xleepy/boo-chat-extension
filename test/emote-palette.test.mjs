@@ -13,6 +13,7 @@ import { runInNewContext } from 'node:vm';
 import { build } from 'esbuild';
 import { reactBuildOptions } from '../scripts/react-build.mjs';
 import { withChromeInput } from './chrome-input.mjs';
+import fixtureActions from './fixture-actions.json' with { type: 'json' };
 
 const runBrowser = promisify(execFile);
 const defaultBrowser =
@@ -276,7 +277,8 @@ async function checkTooltipKeyboard({ send, evaluate }) {
   assert.fail('Enter on the source link should open the emote page in another tab');
 }
 
-async function waitForFixtureAction(evaluate, dataKey, step) {
+async function waitForFixtureAction(evaluate, dataKey, step, previous) {
+  let actual;
   const deadline = Date.now() + 4_000;
   while (Date.now() < deadline) {
     const { status, message, action } = await evaluate(`(() => {
@@ -291,10 +293,24 @@ async function waitForFixtureAction(evaluate, dataKey, step) {
     if (action === step) {
       return;
     }
+    actual = action;
+    // Only ordered input sequences finish with the page. A backdrop click can arrive later.
+    if (previous !== undefined && (status === 'passed' || (action && action !== previous))) {
+      break;
+    }
     await delay(20);
   }
-  assert.fail('The browser did not reach ' + step);
+  assert.fail(`Expected ${dataKey} step "${step}", got "${actual ?? '(none)'}"`);
 }
+
+test('a late touch click is observable after the settings fixture completes', async () => {
+  const clicks = ['0', '1'];
+  await waitForFixtureAction(
+    async () => ({ status: 'passed', action: clicks.shift() }),
+    'backgroundClicks',
+    '1',
+  );
+});
 
 async function checkSettingsDialog({ send, evaluate }) {
   await send('Emulation.setDeviceMetricsOverride', {
@@ -367,16 +383,21 @@ async function checkSettingsDialog({ send, evaluate }) {
   await waitForFixtureAction(evaluate, 'backgroundClicks', '1');
 }
 
-function pressSpace(name) {
-  return { name, input: { key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' } };
-}
+const fixtureKeys = {
+  Enter: { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' },
+  Space: { key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' },
+  Escape: { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 },
+  KeyA: { key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, text: 'a' },
+  KeyD: { key: 'd', code: 'KeyD', windowsVirtualKeyCode: 68, text: 'd' },
+  KeyS: { key: 's', code: 'KeyS', windowsVirtualKeyCode: 83, text: 's' },
+};
 
-async function confirmFixtureActions({ send, evaluate }, { dataKey, steps }) {
-  const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' };
-  for (const step of steps) {
-    const { name, input } = typeof step === 'string' ? { name: step, input: enter } : step;
-    await waitForFixtureAction(evaluate, dataKey, name);
-    const { text, ...key } = input;
+async function confirmFixtureActions({ send, evaluate }, dataKey) {
+  let previous = '';
+  for (const [name, code] of Object.entries(fixtureActions[dataKey])) {
+    await waitForFixtureAction(evaluate, dataKey, name, previous);
+    previous = name;
+    const { text, ...key } = fixtureKeys[code];
     await send('Input.dispatchKeyEvent', { ...key, type: 'keyDown', text, unmodifiedText: text });
     await send('Input.dispatchKeyEvent', { ...key, type: 'keyUp' });
   }
@@ -430,6 +451,9 @@ async function clickRecentEmoteTarget({ send, evaluate }, target, button = 'left
   await send('Input.dispatchMouseEvent', { ...event, type: 'mouseReleased' });
 }
 
+const recentTiles = `document.getElementById('tcl-emote-menu').shadowRoot.querySelectorAll('[data-group="sevenTV-recent"] button.emote')`;
+const recentTile = `${recentTiles}[0]`;
+
 async function checkRecentCollision(input) {
   const { evaluate } = input;
   await waitForRecentEmotes(evaluate);
@@ -444,9 +468,7 @@ async function checkRecentCollision(input) {
     input,
     'document.querySelector("[data-a-target=emote-picker-button]")',
   );
-  const selector = '[data-group="sevenTV-recent"] button.emote';
-  const tiles = `document.getElementById('tcl-emote-menu').shadowRoot.querySelectorAll(${JSON.stringify(selector)})`;
-  const recentEmotes = await evaluate(`Array.from(${tiles}, (button) => ({
+  const recentEmotes = await evaluate(`Array.from(${recentTiles}, (button) => ({
       code: button.getAttribute('aria-label'),
       image: button.querySelector('img').src,
     }))`);
@@ -456,7 +478,7 @@ async function checkRecentCollision(input) {
     'Recent emotes show the insertable alias and omit the emote without one',
   );
 
-  await clickRecentEmoteTarget(input, `${tiles}[0]`);
+  await clickRecentEmoteTarget(input, recentTile);
   const { draft, history } = await evaluate('recentEmotesFixture.read()');
   assert.equal(draft, `${alias.code} `, 'The trusted recent click inserts the available code');
   assert.deepEqual(history, [{ provider: alias.provider, id: alias.id, code: alias.code }]);
@@ -575,7 +597,6 @@ async function checkEmoteReplacement(input) {
   const { evaluate } = input;
   await waitForRecentEmotes(evaluate);
   const opener = 'document.querySelector("[data-a-target=emote-picker-button]")';
-  const tile = `document.getElementById('tcl-emote-menu').shadowRoot.querySelector('[data-group=sevenTV-recent] button.emote')`;
   for (const [text, expected] of [
     ['helloWorld', 'hello ChannelAlias '],
     ['hello World', 'hello ChannelAlias '],
@@ -584,7 +605,7 @@ async function checkEmoteReplacement(input) {
   ]) {
     await evaluate(`recentEmotesFixture.reset(${JSON.stringify(text)}, ${text.indexOf('World')})`);
     await clickRecentEmoteTarget(input, opener);
-    await clickRecentEmoteTarget(input, tile);
+    await clickRecentEmoteTarget(input, recentTile);
     const result = await evaluate('recentEmotesFixture.read()');
     assert.equal(result.draft, expected, 'Keep one separator before the selected emote');
   }
@@ -612,7 +633,7 @@ async function checkEmoteReplacement(input) {
   ]) {
     await evaluate(`recentEmotesFixture.focusSlate(${JSON.stringify(draft)})`);
     await clickRecentEmoteTarget(input, opener);
-    await clickRecentEmoteTarget(input, tile);
+    await clickRecentEmoteTarget(input, recentTile);
     const insertion = await evaluate('recentEmotesFixture.takeSlateInsertion()');
     const caret = draft.prefix.length || 1;
     assert.deepEqual(
@@ -639,7 +660,7 @@ async function checkEmoteReplacement(input) {
     await evaluate(`recentEmotesFixture.focusSlate(${JSON.stringify(draft)})`);
     await clickRecentEmoteTarget(input, opener);
     await evaluate(`recentEmotesFixture.replaceSlateText(${JSON.stringify(value)})`);
-    await clickRecentEmoteTarget(input, tile);
+    await clickRecentEmoteTarget(input, recentTile);
     const insertion = await evaluate('recentEmotesFixture.takeSlateInsertion()');
     assert.deepEqual(insertion, expected, 'Restore the selection only in the same draft');
   }
@@ -657,7 +678,7 @@ async function checkEmoteReplacement(input) {
     await evaluate(`recentEmotesFixture.focusSlate(${JSON.stringify(draft)})`);
     await clickRecentEmoteTarget(input, opener);
     await evaluate(`recentEmotesFixture.updateSlateLeaf(${JSON.stringify(value)})`);
-    await clickRecentEmoteTarget(input, tile);
+    await clickRecentEmoteTarget(input, recentTile);
     const insertion = await evaluate('recentEmotesFixture.takeSlateInsertion()');
     const text = expected.selected ? 'ChannelAlias ' : ' ChannelAlias ';
     assert.deepEqual(
@@ -673,7 +694,7 @@ async function checkEmoteReplacement(input) {
     await evaluate(`recentEmotesFixture.focusSlate(${JSON.stringify(draft)})`);
     await clickRecentEmoteTarget(input, opener);
     await evaluate(`recentEmotesFixture.splitSlateLines('${kind}')`);
-    await clickRecentEmoteTarget(input, tile);
+    await clickRecentEmoteTarget(input, recentTile);
     const insertion = await evaluate('recentEmotesFixture.takeSlateInsertion()');
     const sameDraft = kind === 'marker' || kind === 'explicit';
     const expected = sameDraft
@@ -687,7 +708,7 @@ async function checkEmoteReplacement(input) {
   await evaluate(
     "document.querySelector('[contenteditable]').prepend(document.createElement('br'))",
   );
-  await clickRecentEmoteTarget(input, tile);
+  await clickRecentEmoteTarget(input, recentTile);
   const updated = await evaluate("document.querySelector('[contenteditable]').textContent");
   assert.equal(
     updated,
@@ -706,7 +727,7 @@ async function checkEmoteReplacement(input) {
       const target = `document.querySelector('${field}')`;
       const property = field === 'textarea' ? 'value' : 'firstChild.data';
       await evaluate(`${target}.${property} = ${JSON.stringify(value)}`);
-      await clickRecentEmoteTarget(input, tile);
+      await clickRecentEmoteTarget(input, recentTile);
       const draft = await evaluate(`${target}.${content}`);
       assert.equal(draft, `${value} ChannelAlias `, `Keep the new draft in ${field}`);
       await evaluate("document.execCommand('undo')");
@@ -718,6 +739,28 @@ async function checkEmoteReplacement(input) {
     }
   }
 
+  for (const change of ['rebuildSuggestions', 'moveEditor']) {
+    await evaluate("recentEmotesFixture.reset('old draft', 4)");
+    await clickRecentEmoteTarget(input, opener);
+    await evaluate("document.querySelector('textarea').setRangeText('words', 4, 9, 'preserve')");
+    await evaluate(`recentEmotesFixture.${change}()`);
+    await clickRecentEmoteTarget(input, recentTile);
+    const changedDraft = await evaluate('recentEmotesFixture.read().draft');
+    assert.equal(changedDraft, 'old words ChannelAlias ', 'Keep new text after ' + change);
+  }
+
+  await evaluate("recentEmotesFixture.focusSlate({ prefix: 'old draft', selectFrom: 4 })");
+  await clickRecentEmoteTarget(input, opener);
+  await evaluate("recentEmotesFixture.replaceSlateText('old draft')");
+  await evaluate('recentEmotesFixture.rebuildSuggestions()');
+  await clickRecentEmoteTarget(input, recentTile);
+  const restored = await evaluate('recentEmotesFixture.takeSlateInsertion()');
+  assert.deepEqual(
+    restored,
+    { text: 'ChannelAlias ', selected: 'draft', start: 4, end: 9 },
+    'Restore the Slate selection after rebuilding suggestions for the same draft',
+  );
+
   await evaluate("recentEmotesFixture.reset('old draft', 4)");
   await clickRecentEmoteTarget(input, opener);
   await evaluate(`(() => {
@@ -728,7 +771,7 @@ async function checkEmoteReplacement(input) {
     previous.before(next);
     previous.hidden = true;
   })()`);
-  await clickRecentEmoteTarget(input, tile);
+  await clickRecentEmoteTarget(input, recentTile);
   const drafts = await evaluate(
     "Array.from(document.querySelectorAll('textarea'), input => input.value)",
   );
@@ -737,6 +780,38 @@ async function checkEmoteReplacement(input) {
     ['next ChannelAlias ', 'old draft'],
     'Keep the old selection in the hidden editor',
   );
+}
+
+async function checkSecondComposer(input) {
+  const { evaluate } = input;
+  await waitForRecentEmotes(evaluate);
+  await evaluate("recentEmotesFixture.reset('old draft', 4)");
+  await evaluate('recentEmotesFixture.addSecondComposer()');
+  await clickRecentEmoteTarget(input, "document.getElementById('second-picker')");
+  await clickRecentEmoteTarget(input, recentTile);
+  const drafts = "Array.from(document.querySelectorAll('textarea'), input => input.value)";
+  const afterNested = await evaluate(drafts);
+  assert.deepEqual(
+    afterNested,
+    ['second ChannelAlias ', 'old draft'],
+    'Use the editor beside the picker when it becomes enabled without receiving focus',
+  );
+  await clickRecentEmoteTarget(input, "document.getElementById('original-picker')");
+  await clickRecentEmoteTarget(input, recentTile);
+  const afterOuter = await evaluate(drafts);
+  assert.deepEqual(
+    afterOuter,
+    ['second ChannelAlias ', 'old ChannelAlias '],
+    'Return to the outer composer even when the nested editor is still available',
+  );
+  const keptPanel = await evaluate(`(() => {
+    const panel = document.querySelector('.tcl-composer');
+    const picker = document.getElementById('second-picker');
+    picker.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    picker.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true }));
+    return panel.isConnected && panel.nextElementSibling === document.activeElement;
+  })()`);
+  assert.ok(keptPanel, 'An aborted click must leave suggestions with the active editor');
 }
 
 testInBrowser(
@@ -749,54 +824,7 @@ testInBrowser(
   'preview-image.fixture.ts',
   (launch) =>
     withChromeInput(launch, async (input) => {
-      const space = { key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' };
-      const escape = { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 };
-      await confirmFixtureActions(input, {
-        dataKey: 'previewConsent',
-        steps: [
-          'menu-bottom',
-          { name: 'close-bottom', input: escape },
-          'menu-top',
-          { name: 'close-top', input: escape },
-          'menu-middle',
-          { name: 'close-middle', input: escape },
-          'direct-jpeg',
-          'retry-image',
-          'retry-with-copy',
-          'invalid-site',
-          'allow-headers',
-          'once',
-          'remember',
-          { name: 'ask', input: { key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, text: 'a' } },
-          { name: 'off', input: { key: 'd', code: 'KeyD', windowsVirtualKeyCode: 68, text: 'd' } },
-          { name: 'auto', input: { key: 's', code: 'KeyS', windowsVirtualKeyCode: 83, text: 's' } },
-          'forget-all',
-          'load-direct-before-background',
-          'try-background-once',
-          'retry-direct',
-          'retry-direct-again',
-          'load-background',
-          'try-background-remember',
-          'deny-other-background',
-          'retry-after-denial',
-          'load-other-background',
-          { name: 'forget-background-autoshow', input: space },
-          { name: 'revoke-background', input: space },
-          'retargeted-once',
-          'banner-once',
-          'banner-later',
-          'banner-remember',
-          'banner-giphy-gif',
-          'missed-grant-once',
-          'missed-grant-access',
-          'remember-removed',
-          'site-restored',
-          'site-known',
-          'site-revoked',
-          'site-failed',
-          'site-closed',
-        ],
-      });
+      await confirmFixtureActions(input, 'previewConsent');
       await checkAnimationPlayback(input);
     }),
 );
@@ -973,6 +1001,11 @@ testInBrowser(
   (launch) => withChromeInput(launch, checkEmoteReplacement),
 );
 testInBrowser(
+  'an enabled picker inserts into its own editor while the previous draft is still editable',
+  'recent-emotes.fixture.ts',
+  (launch) => withChromeInput(launch, checkSecondComposer),
+);
+testInBrowser(
   'draft emotes use the active catalog and replace only the completed word',
   'draft-emotes.fixture.ts',
 );
@@ -984,10 +1017,7 @@ testInBrowser(
 testInBrowser(
   'Boo settings follow the new chat opener when Twitch keeps its menu',
   'chat-settings.fixture.ts',
-  (launch) =>
-    withChromeInput(launch, (input) =>
-      confirmFixtureActions(input, { dataKey: 'settings', steps: ['open'] }),
-    ),
+  (launch) => withChromeInput(launch, (input) => confirmFixtureActions(input, 'settings')),
   { pathname: '/retained-settings-menu' },
 );
 testInBrowser(
@@ -1193,36 +1223,5 @@ testInBrowser(
 testInBrowser(
   'legacy preferences stay pending until the extension options page approves them',
   'legacy-import.fixture.ts',
-  (launch) =>
-    withChromeInput(launch, (input) =>
-      confirmFixtureActions(input, {
-        dataKey: 'confirmImport',
-        steps: [
-          'empty',
-          'imported',
-          pressSpace('resetStripe'),
-          'invalidSite',
-          'saveSite',
-          pressSpace('rejected'),
-          pressSpace('saveSetting'),
-          pressSpace('unknown'),
-          pressSpace('saveOther'),
-          pressSpace('retryStripe'),
-          pressSpace('delayedStripe'),
-          pressSpace('first-provider'),
-          pressSpace('second-provider'),
-          pressSpace('retry-provider'),
-          pressSpace('late-provider'),
-          pressSpace('saved-provider'),
-          pressSpace('failed-provider'),
-          'failed-removal',
-          'retry-removal',
-          pressSpace('failed-images'),
-          'retry-all',
-          pressSpace('obsolete-provider'),
-          pressSpace('replacement-provider'),
-          pressSpace('close-provider'),
-        ],
-      }),
-    ),
+  (launch) => withChromeInput(launch, (input) => confirmFixtureActions(input, 'confirmImport')),
 );

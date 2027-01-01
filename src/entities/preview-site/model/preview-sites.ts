@@ -123,7 +123,17 @@ export async function readPreviewSites(purpose: PreviewSitePurpose): Promise<Set
 
 const refreshers = new Set<() => Promise<void>>();
 
-// An already saved site produces no storage event if the initial read missed it.
+// Saving an existing grant emits no event. Only reread after confirmation,
+// and keep the synchronous path when the observer already saw the change.
+export function reconcilePreviewSite(
+  confirmed: boolean | undefined,
+  isObserved: () => boolean,
+): Promise<void> | undefined {
+  if (confirmed && !isObserved()) {
+    return refreshPreviewSites();
+  }
+}
+
 export async function refreshPreviewSites(): Promise<void> {
   await Promise.all(Array.from(refreshers, (refresh) => refresh()));
 }

@@ -23,9 +23,14 @@ export class GifToggles {
     private readonly locale: LocaleStore,
   ) {}
 
+  has(image: HTMLImageElement): boolean {
+    return this.actions.has(image);
+  }
+
   update(images: ReadonlySet<HTMLImageElement>): void {
     for (const [image, action] of this.actions) {
       if (!images.has(image)) {
+        this.changes.setHidden(image, false);
         action.root.unmount();
         action.host.remove();
         this.actions.delete(image);

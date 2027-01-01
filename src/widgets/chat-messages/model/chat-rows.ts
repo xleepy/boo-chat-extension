@@ -6,6 +6,7 @@ import { MessagePreviews } from '@/features/link-previews';
 import type { LocaleStore } from '@/shared/i18n';
 import {
   BODY,
+  NATIVE_GIF,
   PINNED_MESSAGE,
   ROW,
   getTwitchMessageId,
@@ -33,18 +34,28 @@ const contentKeys: ReadonlySet<SettingKey> = new Set([
   'showLocalizedNames',
 ]);
 
+type RowMessage = Readonly<Pick<MessageText, 'text' | 'user'> & { id?: string }>;
+
 interface RowState {
   readonly changes: MessageChanges;
   readonly previews: MessagePreviews;
   gifs?: GifToggles;
-  gifMessage?: Pick<MessageText, 'text' | 'user'> & { id?: string };
-  visibleMessage?: MessageText;
-  visibleMessageId?: string;
+  gifMessage?: RowMessage;
+  visibleMessage?: RowMessage;
   snapshot?: { id: string; message: MessageText };
 }
 
-function changedMessageId(previous: string | undefined, current: string | undefined): boolean {
-  return previous !== undefined && current !== undefined && previous !== current;
+type RowUpdate = 'message' | 'gifs' | 'controls';
+
+function reconcileMessage(previous: RowMessage | undefined, current: RowMessage) {
+  if (previous?.text !== current.text || previous.user !== current.user) {
+    return { message: current, changed: true };
+  }
+  // Twitch can briefly omit the ID while rebuilding the same message.
+  if (current.id === undefined) {
+    return { message: previous, changed: false };
+  }
+  return { message: current, changed: previous.id !== undefined && previous.id !== current.id };
 }
 
 interface RowRenderContext {
@@ -97,7 +108,7 @@ export class ChatRows {
   // Releasing a row disposes its controls and drops any queued render.
   private readonly rowStates = new Map<HTMLElement, RowState>();
   private readonly retainedMessages = new WeakMap<HTMLElement, { id: string; routeKey: string }>();
-  private readonly queue = new Map<HTMLElement, 'message' | 'controls'>();
+  private readonly queue = new Map<HTMLElement, RowUpdate>();
   private previewSites: PreviewSites = {
     image: new Set(),
     link: new Set(),
@@ -163,9 +174,34 @@ export class ChatRows {
     return this.rowStates.has(target) || this.queue.has(target);
   }
 
+  private enqueueGifChange(target: Node): void {
+    if (!(target instanceof HTMLImageElement) || target.closest(OWNED)) {
+      return;
+    }
+    const row = target.closest<HTMLElement>(ROW);
+    if (!row || !this.root?.contains(row)) {
+      return;
+    }
+    const state = this.rowStates.get(row);
+    if (!state?.visibleMessage || this.queue.get(row) === 'message') {
+      return;
+    }
+    // Toggling our own visibility class leaves the image in the same set.
+    const hasToggle = state.gifs?.has(target) ?? false;
+    const membershipChanged = hasToggle !== target.matches(NATIVE_GIF);
+    const lostVisibility = hasToggle && state.changes.lostHiddenClass(target);
+    if (!membershipChanged && !lostVisibility) {
+      return;
+    }
+    if (this.context().settings.hideNativeGifs && row.querySelector(BODY)?.contains(target)) {
+      this.queue.set(row, 'gifs');
+    }
+  }
+
   handleMutations(records: readonly MutationRecord[]): void {
     for (const record of records) {
       if (record.attributeName === 'class' && !this.changedRowRole(record.target)) {
+        this.enqueueGifChange(record.target);
         continue;
       }
       const element = chatMutationTarget(record);
@@ -239,7 +275,7 @@ export class ChatRows {
     }
     if (patch.copyMessages !== undefined || patch.showReplies !== undefined) {
       for (const row of this.rowStates.keys()) {
-        // A pending message render already updates both controls.
+        // Message and GIF updates already refresh these controls.
         this.queue.getOrInsert(row, 'controls');
       }
       this.requestFrame();
@@ -319,17 +355,27 @@ export class ChatRows {
     for (const [row, update] of this.queue) {
       this.queue.delete(row);
       if (this.root?.contains(row)) {
-        if (update === 'controls') {
-          this.updateControls(row, context.settings);
-        } else {
-          this.renderRow(row, context);
-        }
+        this.applyUpdate(row, update, context);
       }
       if (performance.now() >= deadline) {
         break;
       }
     }
     this.requestFrame();
+  }
+
+  private applyUpdate(row: HTMLElement, update: RowUpdate, context: RowRenderContext): void {
+    if (update === 'message') {
+      return this.renderRow(row, context);
+    }
+    if (update === 'gifs' && context.settings.hideNativeGifs) {
+      const state = this.rowStates.get(row);
+      const body = row.querySelector<HTMLElement>(BODY);
+      if (state && body) {
+        this.updateGifs(row, body, state, 'class');
+      }
+    }
+    this.updateControls(row, context.settings);
   }
 
   private clearRow(row: HTMLElement): void {
@@ -369,20 +415,16 @@ export class ChatRows {
       const id = getTwitchMessageId(row);
       state.snapshot = this.readSnapshot(source, id, state.snapshot);
       const display = this.resolveMessage(source, state.snapshot?.message, context);
-      const previous = state.visibleMessage;
-      state.visibleMessage = display?.message;
       if (display) {
         const { text, user } = display.message;
-        const idChanged = changedMessageId(state.visibleMessageId, id);
-        if (idChanged || previous?.text !== text || previous.user !== user) {
+        const next = reconcileMessage(state.visibleMessage, { text, user, id });
+        state.visibleMessage = next.message;
+        if (next.changed) {
           state.previews.clear();
-          state.visibleMessageId = id;
-        } else {
-          // Twitch can briefly omit the ID while rebuilding the same message.
-          state.visibleMessageId ??= id;
         }
         this.renderMessage(source, display, state, context);
       } else {
+        state.visibleMessage = undefined;
         state.gifs?.clear();
         row.classList.add('tcl-row-hidden');
       }
@@ -466,13 +508,7 @@ export class ChatRows {
     if (row.closest(PINNED_MESSAGE)) {
       messageSettings = { ...settings, mediaMode: 'links' };
     }
-    const renderer = new MessageRenderer(
-      messageSettings,
-      emotes,
-      changes,
-      previews,
-      this.tooltips?.bindEmote,
-    );
+    const renderer = new MessageRenderer(messageSettings, emotes, changes, previews, this.tooltips);
     if (notice && display.restored) {
       const text = restoreDeletedMessage(notice, display.message.text, changes);
       renderer.renderPart(text);
@@ -485,7 +521,7 @@ export class ChatRows {
       renderer.showGiantEmote(body);
     }
     if (body && settings.hideNativeGifs) {
-      this.updateGifs(row, body, state, display.message.user);
+      this.updateGifs(row, body, state, 'message');
     } else {
       state.gifs?.clear();
     }
@@ -494,23 +530,30 @@ export class ChatRows {
     }
   }
 
-  private updateGifs(row: HTMLElement, body: HTMLElement, state: RowState, user: string): void {
+  private updateGifs(
+    row: HTMLElement,
+    body: HTMLElement,
+    state: RowState,
+    change: 'class' | 'message',
+  ): void {
+    const message = state.visibleMessage;
     const gifs = readNativeGifs(row, body);
-    if (!gifs) {
+    if (!message || !gifs) {
       state.gifs?.clear();
+      state.gifMessage = undefined;
       return;
     }
 
     const { text, images } = gifs;
-    const previous = state.gifMessage;
-    const id = state.visibleMessageId;
-    const idChanged = changedMessageId(previous?.id, id);
-    if (idChanged || previous?.text !== text || previous.user !== user) {
-      state.gifs?.clear();
-      state.gifMessage = { text, user, id };
+    if (change === 'class' && state.gifMessage) {
+      // Only the set of omitted descriptions changed. Keep the last known ID and controls.
+      state.gifMessage = { ...state.gifMessage, text };
     } else {
-      // The visible text includes GIF descriptions, which can change during an ID gap.
-      previous.id ??= id;
+      const next = reconcileMessage(state.gifMessage, { text, user: message.user, id: message.id });
+      if (next.changed) {
+        state.gifs?.clear();
+      }
+      state.gifMessage = next.message;
     }
     state.gifs ??= new GifToggles(state.changes, this.locale);
     state.gifs.update(images);

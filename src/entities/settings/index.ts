@@ -1,5 +1,12 @@
-export { defaults, normalizeSettings, ranges, saveSettings, watchSettings } from './model/settings';
-export type { SettingKey, Settings } from './model/settings';
+export {
+  defaults,
+  maxLengths,
+  normalizeSettings,
+  ranges,
+  saveSettings,
+  watchSettings,
+} from './model/settings';
+export type { SelectSetting, SettingKey, Settings } from './model/settings';
 export { parseFilterRules } from './model/filter-rules';
 export type { FilterRule } from './model/filter-rules';
 export { emotePreferences } from './model/emote-preferences';

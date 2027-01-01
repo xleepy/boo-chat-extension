@@ -27,23 +27,13 @@ export interface ReadyPreview {
 
 export type CachedPreview = Pick<ReadyPreview, 'blob' | 'size'>;
 
-type PreviewResult = { kind: 'consent' } | ReadyPreview;
+export type PreviewResult = { kind: 'consent' } | ReadyPreview;
 
 interface PreviewOptions {
   urgent?: boolean;
   retry?: boolean;
   cached?: CachedPreview;
 }
-
-interface SharedImage {
-  source: ReadyPreview | QueuedPreviewTask<ReadyPreview>;
-  readers: number;
-  prioritize(): void;
-  dispose(): void;
-}
-
-// New downloads go first. Restored copies stay available to their original readers.
-const images = new Map<string, SharedImage[]>();
 
 function imageSize(image: HTMLImageElement): PreviewSize {
   const width = image.naturalWidth;
@@ -123,25 +113,19 @@ async function loadImage(
   return { kind: 'ready', request, blob, objectUrl, size };
 }
 
-function getSharedImage(
-  request: ImagePreviewRequest,
-  url: URL,
-  { cached, retry }: PreviewOptions,
-): SharedImage {
-  const key = request + ':' + url.href;
-  const active = images.getOrInsertComputed(key, () => []);
-  const match = cached
-    ? active.find(({ source }) => 'kind' in source && source.blob === cached.blob)
-    : active[0];
-  // A manual retry can join a pending download, but must not reuse stale bytes.
-  if (match && (!retry || 'result' in match.source)) {
-    return match;
-  }
+class SharedImage {
+  private readonly controller = new TaskController();
+  private source: ReadyPreview | QueuedPreviewTask<ReadyPreview>;
+  private readers = 0;
 
-  const controller = new TaskController();
-  const { signal } = controller;
-  const image: SharedImage = {
-    source: cached
+  constructor(
+    request: ImagePreviewRequest,
+    url: URL,
+    cached: CachedPreview | undefined,
+    private readonly onUnused: (image: SharedImage) => void,
+  ) {
+    const { signal } = this.controller;
+    this.source = cached
       ? {
           kind: 'ready',
           request,
@@ -149,68 +133,89 @@ function getSharedImage(
           size: cached.size,
           objectUrl: createImageUrl(cached.blob, signal),
         }
-      : queuePreviewTask(signal, () => loadImage(request, url, signal)),
-    readers: 0,
-    prioritize() {
-      if ('result' in image.source) {
-        image.source.prioritize();
-        // The local slot may already be open while the worker is still waiting.
-        controller.setPriority('user-blocking');
+      : queuePreviewTask(signal, () => loadImage(request, url, signal));
+  }
+
+  get pending(): boolean {
+    return 'result' in this.source;
+  }
+
+  matches(blob: Blob): boolean {
+    return 'kind' in this.source && this.source.blob === blob;
+  }
+
+  private release(): void {
+    this.readers--;
+    if (this.readers === 0) {
+      this.onUnused(this);
+      this.controller.abort();
+    }
+  }
+
+  async subscribe(signal: AbortSignal, urgent = false): Promise<ReadyPreview> {
+    const { source } = this;
+    if (urgent && 'result' in source) {
+      source.prioritize();
+      // The local slot may already be open while the worker is still waiting.
+      this.controller.setPriority('user-blocking');
+    }
+    this.readers++;
+    // A signal can represent several subscriptions. Give each its own listener.
+    const release = () => this.release();
+    signal.addEventListener('abort', release, { once: true });
+    if ('kind' in source) {
+      return source;
+    }
+
+    const reader = Promise.withResolvers<ReadyPreview>();
+    const cancel = () => reader.reject(signal.reason);
+    signal.addEventListener('abort', cancel, { once: true });
+    void source.result.then(reader.resolve, reader.reject);
+    try {
+      const result = await reader.promise;
+      signal.throwIfAborted();
+      this.source = result;
+      return result;
+    } catch (error) {
+      // Abort releases synchronously. A failed download also ends this subscription.
+      if (!signal.aborted) {
+        signal.removeEventListener('abort', release);
+        release();
       }
-    },
-    dispose() {
-      active.splice(active.indexOf(image), 1);
-      if (active.length === 0) {
-        images.delete(key);
-      }
-      controller.abort();
-    },
-  };
+      throw error;
+    } finally {
+      signal.removeEventListener('abort', cancel);
+    }
+  }
+}
+
+// New downloads go first. Restored copies stay available to their original readers.
+const images = new Map<string, SharedImage[]>();
+
+function getSharedImage(
+  request: ImagePreviewRequest,
+  url: URL,
+  { cached, retry }: PreviewOptions,
+): SharedImage {
+  const key = request + ':' + url.href;
+  const active = images.getOrInsertComputed(key, () => []);
+  const match = cached ? active.find((image) => image.matches(cached.blob)) : active[0];
+  // A manual retry can join a pending download, but must not reuse stale bytes.
+  if (match && (!retry || match.pending)) {
+    return match;
+  }
+  const image = new SharedImage(request, url, cached, (unused) => {
+    active.splice(active.indexOf(unused), 1);
+    if (active.length === 0) {
+      images.delete(key);
+    }
+  });
   if (cached) {
     active.push(image);
   } else {
     active.unshift(image);
   }
   return image;
-}
-
-async function subscribeToImage(
-  image: SharedImage,
-  readerSignal: AbortSignal,
-): Promise<ReadyPreview> {
-  image.readers++;
-
-  function release(): void {
-    image.readers--;
-    if (image.readers === 0) {
-      image.dispose();
-    }
-  }
-
-  // Release synchronously on abort, even if the decoder has not settled yet.
-  readerSignal.addEventListener('abort', release, { once: true });
-  if ('kind' in image.source) {
-    return image.source;
-  }
-  const reader = Promise.withResolvers<ReadyPreview>();
-  const cancel = () => reader.reject(readerSignal.reason);
-  readerSignal.addEventListener('abort', cancel, { once: true });
-  void image.source.result.then(reader.resolve, reader.reject);
-  let result: ReadyPreview | undefined;
-  try {
-    result = await reader.promise;
-    readerSignal.throwIfAborted();
-    // Later readers can now match this exact Blob, including after scrolling.
-    image.source = result;
-    return result;
-  } finally {
-    readerSignal.removeEventListener('abort', cancel);
-    // A displayed image stays subscribed until the link is removed.
-    if (!result && !readerSignal.aborted) {
-      readerSignal.removeEventListener('abort', release);
-      release();
-    }
-  }
 }
 
 // Each link checks its own permissions before calling. Only downloads share an image.
@@ -229,8 +234,5 @@ export async function readPreview(
   }
 
   const image = getSharedImage(request, url, options);
-  if (urgent) {
-    image.prioritize();
-  }
-  return subscribeToImage(image, readerSignal);
+  return image.subscribe(readerSignal, urgent);
 }

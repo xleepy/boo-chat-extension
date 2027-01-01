@@ -73,6 +73,16 @@ function checkProviderLink(emote: Emote): void {
   expect(link.isConnected, 'Pressing the source link must keep it available for the click');
 }
 
+function failInlineImage(anchor: HTMLAnchorElement, emote: Emote): void {
+  const image = anchor.querySelector('img');
+  expect(image, 'Find the inline image before simulating a failure');
+  image.dispatchEvent(new Event('error'));
+  expect(anchor.textContent === emote.code && anchor.href === emote.page, 'Keep the emote link');
+  for (const name of ['role', 'aria-expanded', 'aria-controls']) {
+    expect(!anchor.hasAttribute(name), 'Remove ' + name + ' from the fallback link');
+  }
+}
+
 function hover(element: HTMLElement): void {
   element.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
 }
@@ -537,6 +547,41 @@ async function exercise(): Promise<void> {
     );
     root.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse' }));
     expect(!tooltip(), 'Outside presses dismiss the preview');
+
+    root.style.width = '250px';
+    first.click();
+    second.setAttribute('aria-describedby', 'native-description');
+    second.click();
+    const providerLink = tooltip()?.querySelector<HTMLAnchorElement>('a.tcl-chat-tooltip-provider');
+    expect(providerLink, 'Find the open emote source link');
+    providerLink.focus();
+    failInlineImage(first, sevenTV);
+    expect(document.activeElement === providerLink, 'Leave the other preview focused');
+    expect(!first.hasAttribute('aria-describedby'), 'Release the previous emote description');
+    checkProviderLink(betterTTV);
+    failInlineImage(second, betterTTV);
+    expect(!tooltip(), 'Dismiss the active preview when its inline image fails');
+    expect(document.activeElement === second, 'Return focus from the preview to the fallback link');
+    expect(
+      second.getAttribute('aria-describedby') === 'native-description',
+      'Preserve unrelated descriptions on the fallback link',
+    );
+    second.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(
+      !second.hasAttribute('aria-expanded'),
+      'Keep the fallback link free of disclosure state',
+    );
+    let ordinaryClick = false;
+    second.addEventListener(
+      'click',
+      (event) => {
+        ordinaryClick = !event.defaultPrevented;
+        event.preventDefault();
+      },
+      { once: true },
+    );
+    second.click();
+    expect(ordinaryClick && !tooltip(), 'Allow following the fallback link without a modifier');
 
     settings = { ...settings, showReplies: false };
     chat.updateSettings({ showReplies: false });

@@ -77,11 +77,26 @@ export class ChatTooltips {
     this.popup.element.addEventListener('pointerleave', this.scheduleClose, { signal });
   }
 
-  readonly bindEmote = (anchor: HTMLAnchorElement, emote: Emote, animated: boolean): void => {
+  bindEmote(anchor: HTMLAnchorElement, emote: Emote, animated: boolean): void {
     this.emotes.set(anchor, { kind: 'emote', emote, animated });
     anchor.setAttribute('role', 'button');
     anchor.setAttribute('aria-expanded', 'false');
-  };
+  }
+
+  unbindEmote(anchor: HTMLAnchorElement, fallback: HTMLElement = anchor): void {
+    const active = this.active?.anchor === anchor;
+    const focused = document.activeElement;
+    const restoreFocus = focused === anchor || (active && this.popup.element.contains(focused));
+    if (active) {
+      this.close();
+    }
+    this.emotes.delete(anchor);
+    anchor.removeAttribute('role');
+    anchor.removeAttribute('aria-expanded');
+    if (restoreFocus && this.root.contains(fallback)) {
+      fallback.focus({ preventScroll: true });
+    }
+  }
 
   updateReply(row: HTMLElement, visible: boolean): void {
     this.replyHints.update(row, visible);

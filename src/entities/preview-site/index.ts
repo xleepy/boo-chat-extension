@@ -6,6 +6,7 @@ export {
   previewSite,
   previewSitePermissions,
   readPreviewSites,
+  reconcilePreviewSite,
   refreshPreviewSites,
   storePreviewSite,
   watchPreviewSites,

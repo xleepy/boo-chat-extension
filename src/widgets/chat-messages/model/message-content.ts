@@ -1,8 +1,9 @@
-import type { Emote } from '@/entities/emote';
+import type { Emote, EmoteThumbnail } from '@/entities/emote';
 import { emoteImage, largeEmoteImage } from '@/entities/emote';
 import type { Settings } from '@/entities/settings';
 import type { MessagePreviews } from '@/features/link-previews';
 import { externalLink } from '../lib/external-link';
+import type { ChatTooltips } from './chat-tooltips';
 
 function webUrl(text: string): URL | undefined {
   let address = text;
@@ -45,6 +46,11 @@ export class MessageChanges {
     } else {
       this.hidden.delete(element);
     }
+  }
+
+  // Twitch can replace the entire class attribute of an image while it is collapsed.
+  lostHiddenClass(element: Element): boolean {
+    return this.hidden.has(element) && !element.classList.contains('tcl-source-hidden');
   }
 
   overlay(host: Element, image: HTMLImageElement): void {
@@ -160,24 +166,29 @@ function parseChatWord(token: string, emotes: ReadonlyMap<string, Emote>): ChatW
 interface EmoteComposition {
   base: HTMLImageElement;
   host: HTMLElement;
-  inlineAnchor?: HTMLAnchorElement;
-  layers: HTMLImageElement[];
+  source?: Emote;
+  layers: { image: HTMLImageElement; source: Emote }[];
 }
 
-function enlargedEmoteImage(
-  source: HTMLImageElement,
-  onUnavailable: (image: HTMLImageElement) => void,
-): HTMLImageElement {
-  return largeEmoteImage(
-    {
-      code: source.alt,
-      image: source.currentSrc || source.src,
-      width: Number(source.getAttribute('width')) || source.width || 28,
-      height: Number(source.getAttribute('height')) || source.height || 28,
-    },
-    true,
-    onUnavailable,
+function nativeThumbnail(image: HTMLImageElement): EmoteThumbnail {
+  return {
+    code: image.alt,
+    image: image.currentSrc || image.src,
+    width: Number(image.getAttribute('width')) || image.width || 28,
+    height: Number(image.getAttribute('height')) || image.height || 28,
+  };
+}
+
+function nativeEmoteControl(image: HTMLImageElement, body: HTMLElement): HTMLElement {
+  // The emote name can be a non-interactive span inside Twitch's focusable button.
+  const button = image.closest('button');
+  if (button && body.contains(button)) {
+    return button;
+  }
+  const control = image.closest<HTMLElement>(
+    '.chat-line__message--emote-button, [data-test-selector="emote-button"], [data-a-target="emote-name"]:not(img)',
   );
+  return control && body.contains(control) ? control : image;
 }
 
 export class MessageRenderer {
@@ -189,11 +200,7 @@ export class MessageRenderer {
     private readonly emotes: ReadonlyMap<string, Emote>,
     private readonly changes: MessageChanges,
     private readonly previews: MessagePreviews,
-    private readonly bindEmotePreview?: (
-      anchor: HTMLAnchorElement,
-      emote: Emote,
-      animated: boolean,
-    ) => void,
+    private readonly tooltips?: Pick<ChatTooltips, 'bindEmote' | 'unbindEmote'>,
   ) {}
 
   renderPart(part: HTMLElement): void {
@@ -291,21 +298,13 @@ export class MessageRenderer {
     }
 
     const { emote, composition } = selection;
-    const { base, layers, inlineAnchor } = composition;
-    let inline: HTMLElement = inlineAnchor ?? base;
-    if (!inlineAnchor) {
-      const control =
-        base.closest<HTMLElement>(
-          '.chat-line__message--emote-button, [data-test-selector="emote-button"], [data-a-target="emote-name"]:not(img)',
-        ) ?? base.closest('button');
-      if (control && body.contains(control)) {
-        inline = control;
-      }
-    }
+    const { base, layers, source, host } = composition;
+    const inline = source ? host : nativeEmoteControl(base, body);
+    const animated = this.settings.animatedEmotes;
     const setInlineHidden = (hidden: boolean) => {
       this.changes.setHidden(inline, hidden);
-      for (const layer of layers) {
-        this.changes.setHidden(layer, hidden);
+      for (const { image } of layers) {
+        this.changes.setHidden(image, hidden);
       }
     };
     const block = document.createElement('span');
@@ -315,10 +314,11 @@ export class MessageRenderer {
       anchor.setAttribute('aria-label', emote.code);
     }
     anchor.append(
-      enlargedEmoteImage(base, () => {
+      largeEmoteImage(source ?? nativeThumbnail(base), animated, () => {
         if (block.isConnected) {
-          block.remove();
           setInlineHidden(false);
+          this.tooltips?.unbindEmote(anchor, inline);
+          block.remove();
         }
       }),
     );
@@ -326,7 +326,7 @@ export class MessageRenderer {
       anchor.classList.add('tcl-overlay-host');
     }
     for (const layer of layers) {
-      const image = enlargedEmoteImage(layer, (unavailable) => unavailable.remove());
+      const image = largeEmoteImage(layer.source, animated, (unavailable) => unavailable.remove());
       image.classList.add('tcl-emote-layer');
       anchor.append(image);
     }
@@ -337,19 +337,19 @@ export class MessageRenderer {
 
   private inlineEmote(emote: Emote): HTMLAnchorElement {
     const anchor = this.emoteAnchor(emote);
+    const { tooltips } = this;
     const image = emoteImage(emote, this.settings.animatedEmotes);
     image.addEventListener(
       'error',
       () => {
         anchor.classList.remove('tcl-emote');
-        anchor.removeAttribute('role');
-        anchor.removeAttribute('aria-expanded');
         image.replaceWith(document.createTextNode(emote.code));
+        tooltips?.unbindEmote(anchor);
       },
       { once: true },
     );
     anchor.append(image);
-    const composition = { base: image, host: anchor, inlineAnchor: anchor, layers: [] };
+    const composition = { base: image, host: anchor, source: emote, layers: [] };
     this.currentEmote = composition;
     this.selectGiantEmote(composition, emote);
     return anchor;
@@ -358,7 +358,7 @@ export class MessageRenderer {
   private emoteAnchor(emote: Emote): HTMLAnchorElement {
     const anchor = externalLink('', emote.page);
     anchor.className = 'tcl-emote';
-    this.bindEmotePreview?.(anchor, emote, this.settings.animatedEmotes);
+    this.tooltips?.bindEmote(anchor, emote, this.settings.animatedEmotes);
     return anchor;
   }
 
@@ -369,7 +369,7 @@ export class MessageRenderer {
     this.changes.overlay(composition.host, image);
     // The giant emote selected earlier in this message needs any later overlays
     // on the same composition, even when they come from another provider.
-    composition.layers.push(image);
+    composition.layers.push({ image, source: emote });
     this.selectGiantEmote(composition, emote);
   }
 

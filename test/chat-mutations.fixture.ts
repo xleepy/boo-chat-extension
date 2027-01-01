@@ -140,6 +140,12 @@ async function exercisePreviewFocus(root: HTMLElement): Promise<void> {
     }
   }, 'Offer a new preview when a different message reuses the row');
   expect(document.activeElement !== next, 'Do not transfer focus to a different preview');
+
+  row.dataset.aUser = 'another';
+  await waitFor(() => {
+    const current = previewButton();
+    return current && current !== next;
+  }, 'Reset the preview when a different author posts the same link');
 }
 
 async function exerciseControlFocus(root: HTMLElement): Promise<void> {
@@ -778,6 +784,7 @@ async function exerciseGifDescription(root: HTMLElement): Promise<void> {
   await gifToggle(true, image.alt);
 
   const replacement = new Image(28, 28);
+  text.data = 'https://example.com/neighbor';
   replacement.className = image.className;
   replacement.alt = image.alt;
   replacement.src = image.src;
@@ -787,6 +794,83 @@ async function exerciseGifDescription(root: HTMLElement): Promise<void> {
   const replaced = await gifToggle(false, image.alt);
   expect(replaced !== changedSource, 'Create a GIF control for the replacement image');
   expect(image.classList.contains('tcl-source-hidden'), 'Collapse a replacement GIF node');
+
+  const neighbor = row.querySelector<HTMLAnchorElement>('.tcl-chat-link');
+  expect(neighbor, 'Render a link next to the GIF');
+  neighbor.focus();
+  image.classList.remove('gifImage');
+  await waitFor(() => !replaced.isConnected, 'Remove the button when the GIF loses its class');
+  expect(!image.classList.contains('tcl-source-hidden'), 'Reveal the ordinary image');
+  expect(
+    document.activeElement === neighbor,
+    'Keep focus on the neighboring link after class loss',
+  );
+  image.classList.add('gifImage');
+  const restored = await gifToggle(false, image.alt);
+  expect(image.classList.contains('tcl-source-hidden'), 'Collapse the newly classified GIF');
+  expect(
+    document.activeElement === neighbor,
+    'Keep focus on the neighboring link after class gain',
+  );
+  image.className = 'gifImage resized';
+  await waitFor(
+    () => image.classList.contains('tcl-source-hidden'),
+    'Keep the collapsed GIF hidden after Twitch replaces its classes',
+  );
+  expect(
+    restored.isConnected && neighbor.isConnected,
+    'Preserve the controls after a class rewrite',
+  );
+
+  // The local srcset supplies the pixels. The src alone also identifies a Twitch GIF.
+  image.src = 'https://media.giphy.com/fixture.gif';
+  text.data = 'https://example.com/message';
+  const link = await waitFor(() => {
+    const current = row.querySelector<HTMLAnchorElement>('.tcl-chat-link');
+    return current?.href === text.data ? current : undefined;
+  }, 'Render the new message link');
+  const giphy = await gifToggle(false, image.alt);
+  expect(!restored.isConnected, 'Reset the GIF control on a new message');
+  image.classList.remove('gifImage');
+  image.classList.add('unrelated');
+  giphy.click();
+  await gifToggle(true, image.alt);
+  const witness = appendRow(root, 'https://example.com/witness');
+  await waitFor(() => witness.row.querySelector('.tcl-chat-link'), 'Process the next message');
+  expect(
+    giphy.isConnected && !image.classList.contains('tcl-source-hidden'),
+    'Keep the Giphy toggle',
+  );
+  expect(link.isConnected, 'Skip class changes that leave GIF membership intact');
+
+  row.dataset.aUser = 'another';
+  const authorToggle = await gifToggle(false, image.alt);
+  expect(image.classList.contains('tcl-source-hidden'), 'Collapse the same GIF for a new author');
+
+  const extra = body.appendChild(new Image(28, 28));
+  extra.src = gif;
+  extra.alt = 'Another image';
+  await waitFor(() => !authorToggle.isConnected, 'Render the changed row');
+  const first = await gifToggle(false, image.alt);
+  first.focus();
+  first.click();
+  await gifToggle(true, image.alt);
+  delete props.message;
+  image.alt = 'Temporary label with another image';
+  await gifToggle(true, image.alt);
+  extra.classList.add('gifImage');
+  await waitFor(
+    () => row.querySelectorAll('.tcl-native-gif-toggle').length === 2,
+    'Attach a second GIF control',
+  );
+  expect(
+    document.activeElement === first && first.getAttribute('aria-expanded') === 'true',
+    'Keep the focused GIF expanded when another image becomes a GIF',
+  );
+  props.message = { id: 'fourth' };
+  image.alt = 'Another message with two GIFs';
+  await gifToggle(false, image.alt);
+  expect(!first.isConnected, 'Keep the last known ID across GIF class changes');
 }
 
 async function exerciseMovedEditor(root: HTMLElement): Promise<void> {
