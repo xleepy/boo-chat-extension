@@ -548,7 +548,11 @@ async function exercise(): Promise<void> {
   await import('@/app/entrypoints/worker');
 
   expect(onMessage, 'The worker should listen for emote requests');
+  const longest = '12345678901234567890';
   const invalidRequests = [
+    { channelId: 42 },
+    { channelId: '' },
+    { channelId: longest + '1' },
     { channelId: '123x' },
     { refreshAfter: 0 },
     { channelId, refreshAfter: -1 },
@@ -562,6 +566,21 @@ async function exercise(): Promise<void> {
       accepted === false,
       'Reject invalid emote requests immediately: ' + JSON.stringify(fields),
     );
+  }
+
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => response({});
+    for (const id of ['1', longest]) {
+      const reply = await chrome.runtime.sendMessage({
+        type: 'load-emotes',
+        provider: 'sevenTV',
+        channelId: id,
+      });
+      expect(reply.ok, 'Accept a valid channel ID in the worker: ' + id);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
   }
 
   const route = chatRoute('/tomatosyell');
