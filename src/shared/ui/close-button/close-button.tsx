@@ -6,24 +6,15 @@ export function CloseButton({
   className,
   icon = '×',
   title,
-  autoFocus,
 }: {
   label: string;
   dismiss: () => void;
   className: string;
   icon?: ReactNode;
   title?: string;
-  autoFocus?: boolean;
 }) {
   return (
-    <button
-      type="button"
-      className={className}
-      title={title}
-      aria-label={label}
-      autoFocus={autoFocus}
-      onClick={dismiss}
-    >
+    <button type="button" className={className} title={title} aria-label={label} onClick={dismiss}>
       {icon}
     </button>
   );

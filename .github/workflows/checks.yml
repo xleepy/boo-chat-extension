@@ -50,5 +50,5 @@ jobs:
       - run: npm run lint
       - name: Check types and build the extension
         run: npm run build
-      - name: Run browser tests
+      - name: Run release and browser tests
         run: npm test

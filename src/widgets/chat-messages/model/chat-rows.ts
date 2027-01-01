@@ -1,4 +1,5 @@
 import type { Emote } from '@/entities/emote';
+import { changedPreviewSites } from '@/entities/preview-site';
 import type { PreviewSitePurpose, PreviewSites } from '@/entities/preview-site';
 import type { SettingKey, Settings } from '@/entities/settings';
 import { MessagePreviews } from '@/features/link-previews';
@@ -36,10 +37,14 @@ interface RowState {
   readonly changes: MessageChanges;
   readonly previews: MessagePreviews;
   gifs?: GifToggles;
-  gifMessage?: Pick<MessageText, 'text' | 'user'>;
+  gifMessage?: Pick<MessageText, 'text' | 'user'> & { id?: string };
   visibleMessage?: MessageText;
-  previewMessageId?: string;
+  visibleMessageId?: string;
   snapshot?: { id: string; message: MessageText };
+}
+
+function changedMessageId(previous: string | undefined, current: string | undefined): boolean {
+  return previous !== undefined && current !== undefined && previous !== current;
 }
 
 interface RowRenderContext {
@@ -137,14 +142,32 @@ export class ChatRows {
   }
 
   updatePreviewSites(patch: Partial<PreviewSites>): void {
+    const changed = changedPreviewSites(this.previewSites, patch);
+    if (!changed.size) {
+      return;
+    }
     this.previewSites = { ...this.previewSites, ...patch };
     for (const { previews } of this.rowStates.values()) {
-      previews.sync();
+      previews.sync(changed);
     }
+  }
+
+  private changedRowRole(target: Node): boolean {
+    if (!(target instanceof HTMLElement)) {
+      return false;
+    }
+    if (target.matches(ROW)) {
+      // A text edit can queue the new row before its wrapper relinquishes ownership.
+      return !this.rowStates.has(target);
+    }
+    return this.rowStates.has(target) || this.queue.has(target);
   }
 
   handleMutations(records: readonly MutationRecord[]): void {
     for (const record of records) {
+      if (record.attributeName === 'class' && !this.changedRowRole(record.target)) {
+        continue;
+      }
       const element = chatMutationTarget(record);
       if (!element) {
         continue;
@@ -159,7 +182,8 @@ export class ChatRows {
       if (!this.root?.contains(element)) {
         continue;
       }
-      if (record.attributeName === 'data-a-target' && element instanceof HTMLElement) {
+      const boundary = record.attributeName === 'data-a-target' || record.attributeName === 'class';
+      if (boundary && element instanceof HTMLElement) {
         this.updateRowBoundary(element);
       }
       const row = element.closest<HTMLElement>(ROW);
@@ -349,14 +373,13 @@ export class ChatRows {
       state.visibleMessage = display?.message;
       if (display) {
         const { text, user } = display.message;
-        const previousId = state.previewMessageId;
-        const idChanged = id !== undefined && previousId !== undefined && id !== previousId;
+        const idChanged = changedMessageId(state.visibleMessageId, id);
         if (idChanged || previous?.text !== text || previous.user !== user) {
           state.previews.clear();
-          state.previewMessageId = id;
+          state.visibleMessageId = id;
         } else {
           // Twitch can briefly omit the ID while rebuilding the same message.
-          state.previewMessageId ??= id;
+          state.visibleMessageId ??= id;
         }
         this.renderMessage(source, display, state, context);
       } else {
@@ -480,9 +503,14 @@ export class ChatRows {
 
     const { text, images } = gifs;
     const previous = state.gifMessage;
-    if (previous?.text !== text || previous.user !== user) {
+    const id = state.visibleMessageId;
+    const idChanged = changedMessageId(previous?.id, id);
+    if (idChanged || previous?.text !== text || previous.user !== user) {
       state.gifs?.clear();
-      state.gifMessage = { text, user };
+      state.gifMessage = { text, user, id };
+    } else {
+      // The visible text includes GIF descriptions, which can change during an ID gap.
+      previous.id ??= id;
     }
     state.gifs ??= new GifToggles(state.changes, this.locale);
     state.gifs.update(images);
