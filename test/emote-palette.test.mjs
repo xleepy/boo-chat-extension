@@ -451,6 +451,9 @@ async function clickRecentEmoteTarget({ send, evaluate }, target, button = 'left
   await send('Input.dispatchMouseEvent', { ...event, type: 'mouseReleased' });
 }
 
+const recentTiles = `document.getElementById('tcl-emote-menu').shadowRoot.querySelectorAll('[data-group="sevenTV-recent"] button.emote')`;
+const recentTile = `${recentTiles}[0]`;
+
 async function checkRecentCollision(input) {
   const { evaluate } = input;
   await waitForRecentEmotes(evaluate);
@@ -465,9 +468,7 @@ async function checkRecentCollision(input) {
     input,
     'document.querySelector("[data-a-target=emote-picker-button]")',
   );
-  const selector = '[data-group="sevenTV-recent"] button.emote';
-  const tiles = `document.getElementById('tcl-emote-menu').shadowRoot.querySelectorAll(${JSON.stringify(selector)})`;
-  const recentEmotes = await evaluate(`Array.from(${tiles}, (button) => ({
+  const recentEmotes = await evaluate(`Array.from(${recentTiles}, (button) => ({
       code: button.getAttribute('aria-label'),
       image: button.querySelector('img').src,
     }))`);
@@ -477,7 +478,7 @@ async function checkRecentCollision(input) {
     'Recent emotes show the insertable alias and omit the emote without one',
   );
 
-  await clickRecentEmoteTarget(input, `${tiles}[0]`);
+  await clickRecentEmoteTarget(input, recentTile);
   const { draft, history } = await evaluate('recentEmotesFixture.read()');
   assert.equal(draft, `${alias.code} `, 'The trusted recent click inserts the available code');
   assert.deepEqual(history, [{ provider: alias.provider, id: alias.id, code: alias.code }]);
@@ -596,7 +597,6 @@ async function checkEmoteReplacement(input) {
   const { evaluate } = input;
   await waitForRecentEmotes(evaluate);
   const opener = 'document.querySelector("[data-a-target=emote-picker-button]")';
-  const tile = `document.getElementById('tcl-emote-menu').shadowRoot.querySelector('[data-group=sevenTV-recent] button.emote')`;
   for (const [text, expected] of [
     ['helloWorld', 'hello ChannelAlias '],
     ['hello World', 'hello ChannelAlias '],
@@ -605,7 +605,7 @@ async function checkEmoteReplacement(input) {
   ]) {
     await evaluate(`recentEmotesFixture.reset(${JSON.stringify(text)}, ${text.indexOf('World')})`);
     await clickRecentEmoteTarget(input, opener);
-    await clickRecentEmoteTarget(input, tile);
+    await clickRecentEmoteTarget(input, recentTile);
     const result = await evaluate('recentEmotesFixture.read()');
     assert.equal(result.draft, expected, 'Keep one separator before the selected emote');
   }
@@ -633,7 +633,7 @@ async function checkEmoteReplacement(input) {
   ]) {
     await evaluate(`recentEmotesFixture.focusSlate(${JSON.stringify(draft)})`);
     await clickRecentEmoteTarget(input, opener);
-    await clickRecentEmoteTarget(input, tile);
+    await clickRecentEmoteTarget(input, recentTile);
     const insertion = await evaluate('recentEmotesFixture.takeSlateInsertion()');
     const caret = draft.prefix.length || 1;
     assert.deepEqual(
@@ -660,7 +660,7 @@ async function checkEmoteReplacement(input) {
     await evaluate(`recentEmotesFixture.focusSlate(${JSON.stringify(draft)})`);
     await clickRecentEmoteTarget(input, opener);
     await evaluate(`recentEmotesFixture.replaceSlateText(${JSON.stringify(value)})`);
-    await clickRecentEmoteTarget(input, tile);
+    await clickRecentEmoteTarget(input, recentTile);
     const insertion = await evaluate('recentEmotesFixture.takeSlateInsertion()');
     assert.deepEqual(insertion, expected, 'Restore the selection only in the same draft');
   }
@@ -678,7 +678,7 @@ async function checkEmoteReplacement(input) {
     await evaluate(`recentEmotesFixture.focusSlate(${JSON.stringify(draft)})`);
     await clickRecentEmoteTarget(input, opener);
     await evaluate(`recentEmotesFixture.updateSlateLeaf(${JSON.stringify(value)})`);
-    await clickRecentEmoteTarget(input, tile);
+    await clickRecentEmoteTarget(input, recentTile);
     const insertion = await evaluate('recentEmotesFixture.takeSlateInsertion()');
     const text = expected.selected ? 'ChannelAlias ' : ' ChannelAlias ';
     assert.deepEqual(
@@ -694,7 +694,7 @@ async function checkEmoteReplacement(input) {
     await evaluate(`recentEmotesFixture.focusSlate(${JSON.stringify(draft)})`);
     await clickRecentEmoteTarget(input, opener);
     await evaluate(`recentEmotesFixture.splitSlateLines('${kind}')`);
-    await clickRecentEmoteTarget(input, tile);
+    await clickRecentEmoteTarget(input, recentTile);
     const insertion = await evaluate('recentEmotesFixture.takeSlateInsertion()');
     const sameDraft = kind === 'marker' || kind === 'explicit';
     const expected = sameDraft
@@ -708,7 +708,7 @@ async function checkEmoteReplacement(input) {
   await evaluate(
     "document.querySelector('[contenteditable]').prepend(document.createElement('br'))",
   );
-  await clickRecentEmoteTarget(input, tile);
+  await clickRecentEmoteTarget(input, recentTile);
   const updated = await evaluate("document.querySelector('[contenteditable]').textContent");
   assert.equal(
     updated,
@@ -727,7 +727,7 @@ async function checkEmoteReplacement(input) {
       const target = `document.querySelector('${field}')`;
       const property = field === 'textarea' ? 'value' : 'firstChild.data';
       await evaluate(`${target}.${property} = ${JSON.stringify(value)}`);
-      await clickRecentEmoteTarget(input, tile);
+      await clickRecentEmoteTarget(input, recentTile);
       const draft = await evaluate(`${target}.${content}`);
       assert.equal(draft, `${value} ChannelAlias `, `Keep the new draft in ${field}`);
       await evaluate("document.execCommand('undo')");
@@ -744,7 +744,7 @@ async function checkEmoteReplacement(input) {
     await clickRecentEmoteTarget(input, opener);
     await evaluate("document.querySelector('textarea').setRangeText('words', 4, 9, 'preserve')");
     await evaluate(`recentEmotesFixture.${change}()`);
-    await clickRecentEmoteTarget(input, tile);
+    await clickRecentEmoteTarget(input, recentTile);
     const changedDraft = await evaluate('recentEmotesFixture.read().draft');
     assert.equal(changedDraft, 'old words ChannelAlias ', 'Keep new text after ' + change);
   }
@@ -753,7 +753,7 @@ async function checkEmoteReplacement(input) {
   await clickRecentEmoteTarget(input, opener);
   await evaluate("recentEmotesFixture.replaceSlateText('old draft')");
   await evaluate('recentEmotesFixture.rebuildSuggestions()');
-  await clickRecentEmoteTarget(input, tile);
+  await clickRecentEmoteTarget(input, recentTile);
   const restored = await evaluate('recentEmotesFixture.takeSlateInsertion()');
   assert.deepEqual(
     restored,
@@ -771,7 +771,7 @@ async function checkEmoteReplacement(input) {
     previous.before(next);
     previous.hidden = true;
   })()`);
-  await clickRecentEmoteTarget(input, tile);
+  await clickRecentEmoteTarget(input, recentTile);
   const drafts = await evaluate(
     "Array.from(document.querySelectorAll('textarea'), input => input.value)",
   );
@@ -780,6 +780,38 @@ async function checkEmoteReplacement(input) {
     ['next ChannelAlias ', 'old draft'],
     'Keep the old selection in the hidden editor',
   );
+}
+
+async function checkSecondComposer(input) {
+  const { evaluate } = input;
+  await waitForRecentEmotes(evaluate);
+  await evaluate("recentEmotesFixture.reset('old draft', 4)");
+  await evaluate('recentEmotesFixture.addSecondComposer()');
+  await clickRecentEmoteTarget(input, "document.getElementById('second-picker')");
+  await clickRecentEmoteTarget(input, recentTile);
+  const drafts = "Array.from(document.querySelectorAll('textarea'), input => input.value)";
+  const afterNested = await evaluate(drafts);
+  assert.deepEqual(
+    afterNested,
+    ['second ChannelAlias ', 'old draft'],
+    'Use the editor beside the picker when it becomes enabled without receiving focus',
+  );
+  await clickRecentEmoteTarget(input, "document.getElementById('original-picker')");
+  await clickRecentEmoteTarget(input, recentTile);
+  const afterOuter = await evaluate(drafts);
+  assert.deepEqual(
+    afterOuter,
+    ['second ChannelAlias ', 'old ChannelAlias '],
+    'Return to the outer composer even when the nested editor is still available',
+  );
+  const keptPanel = await evaluate(`(() => {
+    const panel = document.querySelector('.tcl-composer');
+    const picker = document.getElementById('second-picker');
+    picker.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    picker.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true }));
+    return panel.isConnected && panel.nextElementSibling === document.activeElement;
+  })()`);
+  assert.ok(keptPanel, 'An aborted click must leave suggestions with the active editor');
 }
 
 testInBrowser(
@@ -967,6 +999,11 @@ testInBrowser(
   'replacing a selection keeps emote word boundaries in textarea, contenteditable and Slate',
   'recent-emotes.fixture.ts',
   (launch) => withChromeInput(launch, checkEmoteReplacement),
+);
+testInBrowser(
+  'an enabled picker inserts into its own editor while the previous draft is still editable',
+  'recent-emotes.fixture.ts',
+  (launch) => withChromeInput(launch, checkSecondComposer),
 );
 testInBrowser(
   'draft emotes use the active catalog and replace only the completed word',

@@ -12,6 +12,7 @@ export {
   ROW,
   TEXT,
   chatControlCandidates,
+  chatInputScope,
   chatRoute,
   getChatChannel,
 } from './twitch-dom';

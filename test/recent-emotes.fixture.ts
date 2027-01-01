@@ -177,6 +177,23 @@ Object.assign(globalThis, {
       root.querySelector('.tcl-composer')!.remove();
       composer.syncEditor([]);
     },
+    addSecondComposer() {
+      editor.blur();
+      opener.id = 'original-picker';
+      const box = document.createElement('div');
+      box.className = 'chat-input';
+      const input = box.appendChild(document.createElement('textarea'));
+      input.dataset.aTarget = 'chat-input';
+      input.value = 'second';
+      input.disabled = true;
+      const button = box.appendChild(document.createElement('button'));
+      button.dataset.aTarget = 'emote-picker-button';
+      button.id = 'second-picker';
+      button.textContent = 'Emotes';
+      root.prepend(box);
+      composer.syncEditor([box]);
+      input.disabled = false;
+    },
     moveEditor() {
       const hidden = document.createElement('textarea');
       hidden.dataset.aTarget = 'chat-input';
