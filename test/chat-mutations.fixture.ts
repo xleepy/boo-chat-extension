@@ -702,7 +702,10 @@ async function exercisePinnedUpdates(root: HTMLElement): Promise<void> {
 }
 
 async function exerciseGifDescription(root: HTMLElement): Promise<void> {
+  await import('@/app/entrypoints/twitch-channel');
   const { row, body, text } = appendRow(root, 'Original message ');
+  const props: { message?: { id: string } } = { message: { id: 'first' } };
+  Object.assign(row, { __reactFiber$fixture: { memoizedProps: props } });
   let image = body.appendChild(new Image(28, 28));
   image.className = 'gifImage';
   image.alt = 'Original description';
@@ -741,6 +744,23 @@ async function exerciseGifDescription(root: HTMLElement): Promise<void> {
     'Keep the GIF expanded after relabelling',
   );
   expect(!image.classList.contains('tcl-source-hidden'), 'Keep the GIF visible after relabelling');
+
+  props.message = { id: 'second' };
+  image.alt = 'Second message';
+  const second = await gifToggle(false, image.alt);
+  expect(image.classList.contains('tcl-source-hidden'), 'A new ID must collapse the same image');
+  second.click();
+  await gifToggle(true, image.alt);
+
+  delete props.message;
+  image.alt = 'Temporary description';
+  await gifToggle(true, image.alt);
+  props.message = { id: 'third' };
+  image.alt = 'Third message';
+  const third = await gifToggle(false, image.alt);
+  expect(image.classList.contains('tcl-source-hidden'), 'Remember the last known ID across a gap');
+  third.click();
+  await gifToggle(true, image.alt);
 
   text.data = 'Recycled message ';
   const recycled = await gifToggle(false, image.alt);

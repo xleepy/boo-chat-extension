@@ -36,10 +36,14 @@ interface RowState {
   readonly changes: MessageChanges;
   readonly previews: MessagePreviews;
   gifs?: GifToggles;
-  gifMessage?: Pick<MessageText, 'text' | 'user'>;
+  gifMessage?: Pick<MessageText, 'text' | 'user'> & { id?: string };
   visibleMessage?: MessageText;
-  previewMessageId?: string;
+  visibleMessageId?: string;
   snapshot?: { id: string; message: MessageText };
+}
+
+function changedMessageId(previous: string | undefined, current: string | undefined): boolean {
+  return previous !== undefined && current !== undefined && previous !== current;
 }
 
 interface RowRenderContext {
@@ -364,14 +368,13 @@ export class ChatRows {
       state.visibleMessage = display?.message;
       if (display) {
         const { text, user } = display.message;
-        const previousId = state.previewMessageId;
-        const idChanged = id !== undefined && previousId !== undefined && id !== previousId;
+        const idChanged = changedMessageId(state.visibleMessageId, id);
         if (idChanged || previous?.text !== text || previous.user !== user) {
           state.previews.clear();
-          state.previewMessageId = id;
+          state.visibleMessageId = id;
         } else {
           // Twitch can briefly omit the ID while rebuilding the same message.
-          state.previewMessageId ??= id;
+          state.visibleMessageId ??= id;
         }
         this.renderMessage(source, display, state, context);
       } else {
@@ -495,9 +498,14 @@ export class ChatRows {
 
     const { text, images } = gifs;
     const previous = state.gifMessage;
-    if (previous?.text !== text || previous.user !== user) {
+    const id = state.visibleMessageId;
+    const idChanged = changedMessageId(previous?.id, id);
+    if (idChanged || previous?.text !== text || previous.user !== user) {
       state.gifs?.clear();
-      state.gifMessage = { text, user };
+      state.gifMessage = { text, user, id };
+    } else {
+      // The visible text includes GIF descriptions, which can change during an ID gap.
+      previous.id ??= id;
     }
     state.gifs ??= new GifToggles(state.changes, this.locale);
     state.gifs.update(images);
