@@ -6,15 +6,9 @@ import russian from '@/shared/i18n/locales/ru.json';
 import ukrainian from '@/shared/i18n/locales/uk.json';
 import panelStyles from '../extension/options.css';
 import uiStyles from '../extension/ui.css';
-import { expect, runFixture } from './browser-fixture';
+import { createWaitFor, expect, runFixture } from './browser-fixture';
 
-async function waitFor(check: () => unknown, message: string): Promise<void> {
-  const deadline = performance.now() + 800;
-  while (!check() && performance.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 16));
-  }
-  expect(check(), message);
-}
+const waitFor = createWaitFor(800);
 
 async function exerciseLocale(): Promise<void> {
   type StorageListener = (changes: Record<string, chrome.storage.StorageChange>) => void;

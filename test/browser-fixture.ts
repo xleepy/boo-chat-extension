@@ -4,6 +4,22 @@ export function expect(condition: unknown, message: string): asserts condition {
   }
 }
 
+export function createWaitFor(defaultTimeout: number) {
+  return async function waitFor(
+    check: () => unknown,
+    message: string | (() => string),
+    timeout = defaultTimeout,
+  ): Promise<void> {
+    const deadline = performance.now() + timeout;
+    while (!check()) {
+      if (performance.now() >= deadline) {
+        throw new Error(typeof message === 'string' ? message : message());
+      }
+      await new Promise((resolve) => setTimeout(resolve, 16));
+    }
+  };
+}
+
 export async function runFixture(
   result: HTMLOutputElement,
   exercise: () => Promise<void>,

@@ -774,6 +774,7 @@ testInBrowser(
           'load-other-background',
           { name: 'forget-background-autoshow', input: space },
           { name: 'revoke-background', input: space },
+          'retargeted-once',
           'banner-once',
           'banner-later',
           'banner-remember',
@@ -1063,6 +1064,15 @@ testInBrowser(
   (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
 );
 testInBrowser(
+  'chat tooltip resizing accounts for the visible height of a clipped chat',
+  'chat-tooltips.fixture.ts',
+  (launch) =>
+    withChromeInput(
+      { ...launch, args: [...launch.args, '--window-size=800,460'] },
+      checkRenderedFixtureOutput,
+    ),
+);
+testInBrowser(
   'moving across overlapping reply tooltips switches immediately and preserves wheel scrolling',
   'chat-tooltip-pointer.fixture.ts',
   (launch) => withChromeInput(launch, checkOverlappingReplies),
@@ -1071,6 +1081,10 @@ testInBrowser(
   'keyboard readers can scroll long replies and open emote sources without losing their place in chat',
   'chat-tooltip-keyboard.fixture.ts',
   (launch) => withChromeInput(launch, checkTooltipKeyboard),
+);
+testInBrowser(
+  'browser fixture waits respect deadlines and keep the first successful result',
+  'browser-wait.fixture.ts',
 );
 testInBrowser(
   'FFZ:GE redemptions enlarge only the last 7TV emote in the matching chat message',
