@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom';
 import english from '@/shared/i18n/locales/en.json';
 import ukrainian from '@/shared/i18n/locales/uk.json';
 import { createLocaleStore } from '@/shared/i18n';
@@ -35,6 +36,7 @@ type PageEntry = Pick<IntersectionObserverEntry, 'target' | 'isIntersecting'>;
 
 class PageObserver {
   private readonly targets = new Set<Element>();
+  private readonly pending: PageEntry[] = [];
   observations = 0;
 
   constructor(private readonly onIntersect: (entries: PageEntry[]) => void) {
@@ -59,7 +61,16 @@ class PageObserver {
   }
 
   takeRecords(): PageEntry[] {
-    return [];
+    return this.pending.splice(0);
+  }
+
+  queueVisible(target: Element): void {
+    expect(this.watches(target), 'Queue only observed page ends');
+    this.pending.push({ target, isIntersecting: true });
+  }
+
+  deliver(): void {
+    this.onIntersect(this.takeRecords());
   }
 
   report(target: Element, isIntersecting = true): void {
@@ -469,10 +480,18 @@ async function exercisePicker(): Promise<void> {
     type('Batch');
     await waitForButtons(48, 'Start with one page per matching group');
     const channelEnd = find(root, '[data-group="sevenTV-channel"] .page-end');
-    const globalEnd = find(root, '[data-group="sevenTV-global"] .page-end');
-    pagination.reportVisible(channelEnd, channelEnd, globalEnd);
+    pagination.queueVisible(channelEnd);
+    type('BatchChannel');
+    await waitForButtons(24, 'A narrower query resets the shared group');
+    flushSync(() => pagination.deliver());
+    equal(buttons().length, 24, 'Ignore a queued page end from the previous search');
+    type('Batch');
+    await waitForButtons(48, 'Restore both groups on the first page');
+    const newChannelEnd = find(root, '[data-group="sevenTV-channel"] .page-end');
+    const newGlobalEnd = find(root, '[data-group="sevenTV-global"] .page-end');
+    pagination.reportVisible(newChannelEnd, newChannelEnd, newGlobalEnd);
     await waitForButtons(96, 'Advance each visible group once despite duplicate reports');
-    expect(!pagination.watches(channelEnd), 'Release the previous page boundary');
+    expect(!pagination.watches(newChannelEnd), 'Release the previous page boundary');
 
     type('damage');
     await waitForButtons(1, 'Search FFZ from the 7TV tab');

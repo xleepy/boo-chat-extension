@@ -141,12 +141,14 @@ const EmoteTile = memo(function EmoteTile({ emote, animated, onInsert, watch }: 
 
 export function CatalogPage({
   group,
+  query,
   limit,
   animated,
   onInsert,
   watchPageEnd,
 }: {
   group: PickerGroup;
+  query: string;
   limit: number;
   animated: boolean;
   onInsert: (emote: EmoteSelection) => void;
@@ -157,7 +159,8 @@ export function CatalogPage({
   const title = groupTitle(group, message);
   // Keep each button under the same parent when live updates move it across page boundaries.
   const emotes = group.emotes.slice(0, limit);
-  // Key the marker by its offset so queued observations cannot advance a newer page.
+  // Different searches can share a group and offset. Give only the marker a new
+  // identity so a queued observation cannot advance another search or move focus.
   function observeEnd(target: HTMLDivElement | null) {
     if (target) {
       return watchPageEnd(target, { group: group.id, offset: limit });
@@ -183,7 +186,7 @@ export function CatalogPage({
         </div>
       )}
       {group.emotes.length > limit && (
-        <div key={limit} ref={observeEnd} className="page-end" aria-hidden="true" />
+        <div key={`${query}:${limit}`} ref={observeEnd} className="page-end" aria-hidden="true" />
       )}
       {!emotes.length && <p className="empty">{message('emoteUnavailable')}</p>}
     </section>

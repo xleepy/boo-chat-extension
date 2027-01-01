@@ -100,12 +100,16 @@ function CatalogPages({
   watchPageEnd: ReturnType<typeof createPageEndWatcher>;
 }) {
   // Advancing a page must not rerun the search in PickerCatalog.
-  const limits = useStore(store, (state) => state.limits);
+  const { limits, query } = useStore(
+    store,
+    useShallow(({ limits, query }) => ({ limits, query })),
+  );
 
   return groups.map((group) => (
     <CatalogPage
       key={group.id}
       group={group}
+      query={query}
       limit={pageLimit(limits, group.id)}
       animated={animated}
       onInsert={onInsert}
