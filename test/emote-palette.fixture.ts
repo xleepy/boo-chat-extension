@@ -11,7 +11,7 @@ import {
 import type { EmoteCatalog, EmoteCatalogSnapshot, EmoteSetStatus } from '@/entities/emote';
 import type { Emote } from '@/entities/emote';
 import type { TwitchEmoteSets } from '@/shared/lib/twitch';
-import { expect, runFixture } from './browser-fixture';
+import { createWaitFor, expect, runFixture } from './browser-fixture';
 
 const image = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
@@ -28,13 +28,7 @@ function find<T extends Element>(root: ParentNode, selector: string): T {
   return element;
 }
 
-async function waitForCommit(check: () => unknown, message: string, timeout = 800): Promise<void> {
-  const deadline = performance.now() + timeout;
-  while (!check() && performance.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 16));
-  }
-  expect(check(), message);
-}
+const waitForCommit = createWaitFor(800);
 
 const observers: PageObserver[] = [];
 type PageEntry = Pick<IntersectionObserverEntry, 'target' | 'isIntersecting'>;

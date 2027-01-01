@@ -29,7 +29,7 @@ import {
   MessageChanges,
   MessageRenderer,
 } from '../src/widgets/chat-messages/model/message-content';
-import { expect, rejectionOf, runFixture } from './browser-fixture';
+import { createWaitFor, expect, rejectionOf, runFixture } from './browser-fixture';
 
 // Two-frame, 4×4 APNG and GIF samples.
 const samples = {
@@ -198,13 +198,7 @@ function checkUnsupportedImageLink(extension: string): void {
   }
 }
 
-async function waitFor(check: () => unknown, message: string): Promise<void> {
-  const deadline = performance.now() + 1_000;
-  while (!check() && performance.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 16));
-  }
-  expect(check(), message);
-}
+const waitFor = createWaitFor(1_000);
 
 function makeAnchor(url: string): HTMLAnchorElement {
   const anchor = document.createElement('a');

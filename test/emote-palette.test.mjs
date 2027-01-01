@@ -999,6 +999,10 @@ testInBrowser(
   (launch) => withChromeInput(launch, checkTooltipKeyboard),
 );
 testInBrowser(
+  'browser fixture waits respect deadlines and keep the first successful result',
+  'browser-wait.fixture.ts',
+);
+testInBrowser(
   'FFZ:GE redemptions enlarge only the last 7TV emote in the matching chat message',
   'giant-emotes.fixture.ts',
   (launch) => withChromeInput(launch, checkRenderedFixtureOutput),
