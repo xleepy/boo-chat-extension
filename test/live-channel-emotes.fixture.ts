@@ -333,7 +333,8 @@ async function checkRefreshRetries(
   const realNow = Date.now;
   const send = chrome.runtime.sendMessage;
   const originalFetch = globalThis.fetch;
-  let elapsed = performance.now();
+  let elapsed = Math.ceil(performance.now());
+  let pending: Promise<unknown> | undefined;
   let now = Date.now() + 1_000;
   Date.now = () => now;
   performance.now = () => elapsed;
@@ -342,25 +343,49 @@ async function checkRefreshRetries(
     elapsed += ms;
     now += ms;
     loader.mount(root, route);
+    // Wait for the worker and let the loader consume its reply before changing the clock.
+    await pending;
     await new Promise((resolve) => setTimeout(resolve, 0));
   }
 
+  const notify = () => socket.receive({ op: 5, d: { command: 'SUBSCRIBE' } });
+  function notifyDuringRollback() {
+    now -= 60_000;
+    notify();
+    now += 60_000;
+  }
+
   try {
-    for (const loss of ['request', 'reply', 'rollback', 'restoredClock', 'newEvent']) {
+    for (const loss of [
+      'request',
+      'reply',
+      'rollback',
+      'restoredClock',
+      'newEvent',
+      'rollbackAfterLoss',
+      'rollbackWhilePending',
+      'rollbackAfterLostReply',
+    ]) {
       const code = 'AfterLost' + loss;
       let attempts = 0;
       let reads = 0;
+      const lostReply = loss === 'reply' || loss === 'rollbackAfterLostReply';
+      let remoteCode = loss === 'rollbackAfterLostReply' ? 'BeforeSecondEvent' : code;
       globalThis.fetch = async () => {
         reads++;
-        return response(sevenTVSet(secondSet, code));
+        return response(sevenTVSet(secondSet, remoteCode));
       };
       Object.assign(chrome.runtime, {
         async sendMessage(request: unknown) {
           attempts++;
-          if (attempts === 1 && loss !== 'reply') {
+          if (attempts === 1 && !lostReply) {
+            if (loss === 'rollbackWhilePending') {
+              notifyDuringRollback();
+            }
             throw new Error('Lost request');
           }
-          const reply: unknown = await send(request);
+          pending = send(request);
+          const reply: unknown = await pending;
           if (attempts === 1) {
             throw new Error('Lost reply');
           }
@@ -368,7 +393,6 @@ async function checkRefreshRetries(
         },
       });
 
-      const notify = () => socket.receive({ op: 5, d: { command: 'SUBSCRIBE' } });
       notify();
       if (loss === 'restoredClock') {
         now -= 60_000;
@@ -384,13 +408,35 @@ async function checkRefreshRetries(
       if (loss === 'newEvent') {
         notify();
         await advance(501);
+      } else if (loss === 'rollbackAfterLoss' || loss === 'rollbackAfterLostReply') {
+        await advance(100);
+        remoteCode = code;
+        notifyDuringRollback();
+        await advance(501);
+      } else if (loss === 'rollbackWhilePending') {
+        await advance(501);
       } else {
         await advance(29_999);
         expect(attempts === 1, 'Respect the retry interval after ' + loss);
         await advance(2);
       }
       expect(loader.current.catalog.byCode.has(code), 'Recover fresh 7TV emotes after ' + loss);
-      expect(reads === 1, 'Read the new set exactly once after ' + loss);
+      const expectedReads = loss === 'rollbackAfterLostReply' ? 2 : 1;
+      expect(reads === expectedReads, 'Expect ' + expectedReads + ' network reads after ' + loss);
+      if (loss === 'rollback') {
+        // A successful retry must release the pre-rollback timestamp. A later
+        // notification can share a fresh read by another tab on the new clock.
+        remoteCode = 'SharedAfterRollback';
+        const changedAt = now;
+        notify();
+        await advance(1);
+        await refreshSevenTV(changedAt);
+        await advance(500);
+        expect(
+          reads === 2 && loader.current.catalog.byCode.has(remoteCode),
+          'Share the next refresh after a successful retry on a new clock',
+        );
+      }
     }
   } finally {
     Reflect.deleteProperty(performance, 'now');
