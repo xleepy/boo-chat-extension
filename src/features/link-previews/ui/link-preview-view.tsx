@@ -18,6 +18,8 @@ const controlLabels = {
 const errorLabels = {
   denied: 'previewAccessUnavailable',
   unconfirmed: 'previewSaveUnconfirmed',
+  requestFailed: 'previewUnavailable',
+  interrupted: 'previewUnavailable',
   unavailable: 'previewUnavailable',
   unsupported: 'previewUnsupported',
   invalid: 'previewInvalid',

@@ -1529,26 +1529,45 @@ async function checkBlockedLink(): Promise<void> {
   });
 }
 
-async function checkInterruptedResponse(purpose: 'image' | 'link'): Promise<void> {
-  const site = 'https://interrupted.example.test';
+async function checkInterruptedResponse(
+  purpose: 'image' | 'link',
+  type: string | undefined,
+  backgroundSite?: string,
+): Promise<void> {
+  const site = backgroundSite ?? 'https://interrupted.example.test';
   const { row } = chatLink(site + (purpose === 'image' ? '/photo.jpg' : '/photo'));
   const fetch = async () => {
-    const body = new ReadableStream({
+    const body = new ReadableStream<Uint8Array>({
       start(controller) {
-        controller.error(new TypeError('Stream interrupted'));
+        if (type !== 'image/jpeg') {
+          controller.enqueue(Uint8Array.of(0xff, 0xd8, 0xff));
+        }
+      },
+      pull() {
+        throw new TypeError('Stream interrupted');
       },
     });
-    return new Response(body, { headers: { 'Content-Type': 'image/jpeg' } });
+    const headers = type ? { 'Content-Type': type } : undefined;
+    return new Response(body, { headers });
   };
   await withChat({ fetch }, async ({ root, rows }) => {
     root.append(row);
-    rows.updatePreviewSites({ [purpose]: new Set([site]) });
+    rows.updatePreviewSites({
+      [purpose]: new Set([site]),
+      background: new Set(backgroundSite ? [backgroundSite] : []),
+    });
     rows.enqueue(row);
-    await waitFor(() => row.querySelector('[data-tcl-action="retry"]'), 'Retry a broken body');
+    await waitFor(
+      () => row.querySelector('[data-tcl-action="retry"]'),
+      'Retry a broken body with ' + (type ?? 'no Content-Type') + ' from ' + site,
+    );
     expect(
       !row.querySelector('[data-tcl-action="access"]'),
       'An interrupted body needs no host access',
     );
+    if (backgroundSite) {
+      expect(backgroundPortReplies.at(-1) === 'interrupted', 'Only send the interruption code');
+    }
   });
 }
 
@@ -2053,6 +2072,7 @@ async function checkBackgroundAccess(jpeg: Uint8Array<ArrayBuffer>): Promise<voi
       panel.remove();
     }
   });
+  await checkInterruptedResponse('link', 'application/octet-stream', otherSite);
 
   async function checkWorkerPriority(trigger: 'restore' | 'join'): Promise<void> {
     const lifetime = new AbortController();
@@ -3208,8 +3228,10 @@ async function exercisePreviews(): Promise<void> {
   await checkRetryWithCachedCopy();
   await checkFailureMessages();
   await checkBlockedLink();
-  await checkInterruptedResponse('image');
-  await checkInterruptedResponse('link');
+  await checkInterruptedResponse('image', 'image/jpeg');
+  await checkInterruptedResponse('link', 'image/jpeg');
+  await checkInterruptedResponse('link', 'application/octet-stream');
+  await checkInterruptedResponse('link', undefined);
   await checkExtensionlessLinks(jpeg);
   await checkDisabledImageRetry();
   await checkAccessRecovery();

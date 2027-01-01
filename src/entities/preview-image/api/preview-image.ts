@@ -25,16 +25,6 @@ export function previewPayloadFailure(type: string, size: number): PreviewImageF
   }
 }
 
-// A request failure alone cannot tell us whether CORS prevented access.
-export class PreviewTransferError extends Error {
-  constructor(
-    readonly phase: 'request' | 'image-body',
-    cause: TypeError,
-  ) {
-    super('Preview transfer failed', { cause });
-  }
-}
-
 async function requestPreview(
   url: URL,
   method: 'GET' | 'HEAD',
@@ -52,7 +42,8 @@ async function requestPreview(
     return response;
   } catch (error) {
     if (error instanceof TypeError && !signal.aborted) {
-      throw new PreviewTransferError('request', error);
+      // A request failure alone cannot tell us whether CORS prevented access.
+      throw new PreviewImageError('requestFailed', { cause: error });
     }
     throw error;
   }
@@ -96,8 +87,9 @@ export async function fetchPreviewImage(url: URL, signal: AbortSignal): Promise<
   try {
     return await readImageBody(body, type);
   } catch (error) {
-    if (error instanceof TypeError && !signal.aborted && previewImageTypes.has(type)) {
-      throw new PreviewTransferError('image-body', error);
+    // The headers have already passed the GET checks, including generic MIME types.
+    if (error instanceof TypeError && !signal.aborted) {
+      throw new PreviewImageError('interrupted', { cause: error });
     }
     throw error;
   }

@@ -26,7 +26,7 @@ export async function fetchBackgroundPreview(url: URL, signal: AbortSignal): Pro
     port.onMessage.addListener(resolve);
     port.onDisconnect.addListener(() => {
       const message = chrome.runtime.lastError?.message ?? 'Image preview connection closed';
-      reject(new PreviewImageError('unavailable', message));
+      reject(new PreviewImageError('unavailable', { message }));
     });
     const urgent = signal instanceof TaskSignal && signal.priority === 'user-blocking';
     if (!urgent) {
@@ -49,7 +49,7 @@ export async function fetchBackgroundPreview(url: URL, signal: AbortSignal): Pro
     throw new PreviewImageError(reply);
   }
   if (!(reply instanceof Blob)) {
-    throw new PreviewImageError('unavailable', 'Background preview image unavailable');
+    throw new PreviewImageError('unavailable', { message: 'Background preview image unavailable' });
   }
   const failure = previewPayloadFailure(reply.type, reply.size);
   if (failure) {
@@ -57,7 +57,7 @@ export async function fetchBackgroundPreview(url: URL, signal: AbortSignal): Pro
       failure === 'unsupported'
         ? 'Background preview image unavailable'
         : 'Invalid background preview image size';
-    throw new PreviewImageError(failure, message);
+    throw new PreviewImageError(failure, { message });
   }
   return reply;
 }
