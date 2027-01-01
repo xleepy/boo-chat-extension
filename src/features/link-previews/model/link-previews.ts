@@ -2,7 +2,7 @@ import type { LocaleStore } from '@/shared/i18n';
 import {
   failureReason,
   isEligibleBackgroundPreviewUrl,
-  PreviewRequestError,
+  PreviewTransferError,
   requestBackgroundPreviewAccess,
 } from '@/entities/preview-image';
 import { changePreviewSite, reconcilePreviewSite } from '@/entities/preview-site';
@@ -402,12 +402,13 @@ class LinkPreview {
     error: unknown,
     selectedOrReturning: boolean,
   ): InactivePreview {
-    const directRequestFailed = request === 'image' && error instanceof PreviewRequestError;
-    if (directRequestFailed && this.isBackgroundUrlEligible) {
+    const phase = error instanceof PreviewTransferError ? error.phase : undefined;
+    if (request === 'image' && phase === 'request' && this.isBackgroundUrlEligible) {
       return { kind: 'offer', offer: failureOffer('blocked') };
     }
     // Automatic checks of unknown links can encounter ordinary web pages.
-    const expectedImage = this.source.purpose === 'image' || this.once || selectedOrReturning;
+    const expectedImage =
+      this.source.purpose === 'image' || phase === 'image-body' || this.once || selectedOrReturning;
     if (expectedImage) {
       return { kind: 'offer', offer: failureOffer(failureReason(error)) };
     }

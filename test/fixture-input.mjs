@@ -2,6 +2,11 @@ import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import fixtureActions from './fixture-actions.json' with { type: 'json' };
 
+export async function checkFocusedFixture({ send, evaluate }) {
+  await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  await checkRenderedFixtureOutput({ evaluate });
+}
+
 export async function checkRenderedFixtureOutput({ evaluate }) {
   const deadline = Date.now() + 4_000;
   while (Date.now() < deadline) {

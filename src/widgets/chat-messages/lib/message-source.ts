@@ -11,6 +11,10 @@ const BADGE_IMAGE = 'img.chat-badge, [data-a-target="chat-badge"] img';
 
 // Ignore changes made by Boo's controls and ordinary emote resolution changes.
 export function chatMutationTarget(record: MutationRecord): Element | null {
+  // The chat also observes control discovery outside message rows.
+  if (record.attributeName === 'data-test-selector') {
+    return null;
+  }
   const target = record.target instanceof Element ? record.target : record.target.parentElement;
   if (!target || target.closest(OWNED)) {
     return null;

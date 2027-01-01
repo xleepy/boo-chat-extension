@@ -7,11 +7,12 @@ import { build } from 'esbuild';
 import { reactBuildOptions } from '../scripts/react-build.mjs';
 import { runBrowserFixture, testInBrowser } from './browser-runner.mjs';
 import {
+  checkFocusedFixture,
   checkRenderedFixtureOutput,
   confirmFixtureActions,
   waitForFixtureAction,
 } from './fixture-input.mjs';
-import { checkReleasedChat, checkEditorSwitch } from './chat-mutations.input.mjs';
+import { checkReleasedChat } from './chat-mutations.input.mjs';
 import { checkOverlappingReplies, checkTooltipKeyboard } from './chat-tooltips.input.mjs';
 import { checkEmoteMenu } from './emote-menu.input.mjs';
 import { checkPreviewDownloads } from './preview-image.input.mjs';
@@ -228,7 +229,7 @@ testInBrowser(
 testInBrowser(
   'suggestions and emote insertion follow the focused editor while the old draft stays mounted',
   'chat-mutations.fixture.ts',
-  { input: checkEditorSwitch, pathname: '/editor-switch' },
+  { input: checkFocusedFixture, pathname: '/editor-switch' },
 );
 testInBrowser(
   'only replies to the viewer use the optional reply highlight and respect explicit rule colors',
@@ -292,12 +293,12 @@ testInBrowser(
 testInBrowser(
   'chat tooltips preserve reply context and open previews for all third-party providers',
   'chat-tooltips.fixture.ts',
-  { input: checkRenderedFixtureOutput },
+  { input: checkFocusedFixture },
 );
 testInBrowser(
   'chat tooltip resizing accounts for the visible height of a clipped chat',
   'chat-tooltips.fixture.ts',
-  { input: checkRenderedFixtureOutput, args: ['--window-size=800,460'] },
+  { input: checkFocusedFixture, args: ['--window-size=800,460'] },
 );
 testInBrowser(
   'moving across overlapping reply tooltips switches immediately and preserves wheel scrolling',

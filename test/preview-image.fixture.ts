@@ -1529,9 +1529,9 @@ async function checkBlockedLink(): Promise<void> {
   });
 }
 
-async function checkInterruptedResponse(): Promise<void> {
+async function checkInterruptedResponse(purpose: 'image' | 'link'): Promise<void> {
   const site = 'https://interrupted.example.test';
-  const { row } = chatLink(site + '/photo.jpg');
+  const { row } = chatLink(site + (purpose === 'image' ? '/photo.jpg' : '/photo'));
   const fetch = async () => {
     const body = new ReadableStream({
       start(controller) {
@@ -1542,7 +1542,7 @@ async function checkInterruptedResponse(): Promise<void> {
   };
   await withChat({ fetch }, async ({ root, rows }) => {
     root.append(row);
-    rows.updatePreviewSites({ image: new Set([site]) });
+    rows.updatePreviewSites({ [purpose]: new Set([site]) });
     rows.enqueue(row);
     await waitFor(() => row.querySelector('[data-tcl-action="retry"]'), 'Retry a broken body');
     expect(
@@ -3200,7 +3200,8 @@ async function exercisePreviews(): Promise<void> {
   await checkRetryWithCachedCopy();
   await checkFailureMessages();
   await checkBlockedLink();
-  await checkInterruptedResponse();
+  await checkInterruptedResponse('image');
+  await checkInterruptedResponse('link');
   await checkExtensionlessLinks(jpeg);
   await checkDisabledImageRetry();
   await checkAccessRecovery();

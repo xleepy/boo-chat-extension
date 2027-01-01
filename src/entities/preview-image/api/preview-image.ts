@@ -25,8 +25,15 @@ export function previewPayloadFailure(type: string, size: number): PreviewImageF
   }
 }
 
-// Fetch failed before a response arrived. The browser does not disclose whether CORS caused it.
-export class PreviewRequestError extends Error {}
+// A request failure alone cannot tell us whether CORS prevented access.
+export class PreviewTransferError extends Error {
+  constructor(
+    readonly phase: 'request' | 'image-body',
+    cause: TypeError,
+  ) {
+    super('Preview transfer failed', { cause });
+  }
+}
 
 async function requestPreview(
   url: URL,
@@ -45,7 +52,7 @@ async function requestPreview(
     return response;
   } catch (error) {
     if (error instanceof TypeError && !signal.aborted) {
-      throw new PreviewRequestError('Preview request failed', { cause: error });
+      throw new PreviewTransferError('request', error);
     }
     throw error;
   }
@@ -86,6 +93,20 @@ export async function fetchPreviewImage(url: URL, signal: AbortSignal): Promise<
     throw new PreviewImageError(failure ?? 'unavailable');
   }
 
+  try {
+    return await readImageBody(body, type);
+  } catch (error) {
+    if (error instanceof TypeError && !signal.aborted && previewImageTypes.has(type)) {
+      throw new PreviewTransferError('image-body', error);
+    }
+    throw error;
+  }
+}
+
+async function readImageBody(
+  body: ReadableStream<Uint8Array<ArrayBuffer>>,
+  type: string,
+): Promise<Blob> {
   const chunks: BlobPart[] = [];
   let size = 0;
   for await (const chunk of body) {

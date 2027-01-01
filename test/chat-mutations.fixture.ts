@@ -255,6 +255,10 @@ async function exerciseControlFocus(root: HTMLElement): Promise<void> {
   expect(quote.hasAttribute('data-tcl-reply-hint'), 'Attach the reply tooltip');
   link.focus();
   expect(document.activeElement === link, 'Focus the generated link');
+  text.parentElement!.dataset.testSelector = 'other';
+  await nextFrame();
+  await nextFrame();
+  expect(document.activeElement === link, 'Ignore control attributes inside a message');
 
   changeSetting('copyMessages', true);
   await waitFor(() => row.querySelector('.tcl-copy'), 'Enable copying the visible message');
