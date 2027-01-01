@@ -1,5 +1,5 @@
 import { emotePreferences } from '@/entities/settings';
-import type { SettingKey, Settings } from '@/entities/settings';
+import type { SelectSetting, SettingKey, Settings } from '@/entities/settings';
 import { languageNames } from '@/shared/i18n';
 import type { MessageKey, Translate } from '@/shared/i18n';
 
@@ -43,8 +43,7 @@ const labelKeys = {
   highlightOpacity: 'settingsHighlightOpacity',
 } satisfies Record<SettingKey, MessageKey>;
 
-type ChoiceSetting = 'mediaMode' | 'chatSide' | 'deletedMode';
-export type SelectSetting = 'language' | ChoiceSetting;
+type ChoiceSetting = Exclude<SelectSetting, 'language'>;
 
 const optionKeys = {
   mediaMode: {

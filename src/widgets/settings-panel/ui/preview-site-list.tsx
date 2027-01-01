@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from 'react';
 import type { ChangeEvent, KeyboardEvent, MouseEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { isLinkPreviewMode, linkPreviewMode } from '@/entities/preview-site';
 import type { PreviewSiteChange, PreviewSites } from '@/entities/preview-site';
 import { FieldGroup } from '@/shared/ui/form-fields';
@@ -10,6 +11,30 @@ type AllowSite = (input: string) => Promise<boolean>;
 interface SiteControls {
   sites: PreviewSites;
   saveSite: (change: PreviewSiteChange) => Promise<boolean>;
+}
+
+// A settings dialog lives in a closed shadow root, while the options page uses the document.
+export function updateSiteList(container: HTMLElement, applySites: () => void): void {
+  const tree = container.getRootNode();
+  const focused = tree instanceof ShadowRoot ? tree.activeElement : document.activeElement;
+  const row = focused?.closest('.tcl-preview-sites > li');
+  if (!row || !container.contains(row)) {
+    applySites();
+    return;
+  }
+
+  // Only a focused site control needs the updated list before focus can be restored.
+  const neighbors = [row, row.nextElementSibling, row.previousElementSibling];
+  flushSync(applySites);
+  if (focused?.isConnected) {
+    return;
+  }
+  const neighbor = neighbors.find((item) => item?.isConnected);
+  const nextFocus =
+    neighbor?.querySelector<HTMLButtonElement>('.tcl-site-toggle') ??
+    container.querySelector<HTMLButtonElement>('.tcl-preview-sites .tcl-site-toggle') ??
+    container.querySelector<HTMLElement>('.tcl-add-preview-site > summary');
+  nextFocus?.focus();
 }
 
 function AddPreviewSite({ allowSite }: { allowSite: AllowSite }) {

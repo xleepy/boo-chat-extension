@@ -4,7 +4,7 @@ import {
   isEligibleBackgroundPreviewUrl,
   requestBackgroundPreviewAccess,
 } from '@/entities/preview-image';
-import { changePreviewSite, refreshPreviewSites } from '@/entities/preview-site';
+import { changePreviewSite, reconcilePreviewSite } from '@/entities/preview-site';
 import type { PreviewSitePurpose } from '@/entities/preview-site';
 import { PreviewRoot } from '../ui/preview-root';
 import type { ChoosePreview, PreviewDisplay, PreviewPlacement } from './preview';
@@ -298,10 +298,11 @@ class LinkPreview {
       // A lost response leaves the grant unknown, distinct from an explicit denial.
       allowed = undefined;
     }
-    // Saving an existing grant emits no change. Reconcile it through the same
-    // site list that will later revoke access and discard cached images.
-    if (allowed && !this.isAllowed('background', requestUrl.origin)) {
-      await refreshPreviewSites();
+    const refresh = reconcilePreviewSite(allowed, () =>
+      this.isAllowed('background', requestUrl.origin),
+    );
+    if (refresh) {
+      await refresh;
     }
     // The site update starts the download or retires this offer.
     if (this.state !== pending || !this.checkTarget()) {
@@ -330,8 +331,9 @@ class LinkPreview {
       // Keep the offer available unless a storage event has already confirmed it.
     }
     // Reconcile the shared list even if this message disappeared during the write.
-    if (saved && !this.isAllowed(purpose, site)) {
-      await refreshPreviewSites();
+    const refresh = reconcilePreviewSite(saved, () => this.isAllowed(purpose, site));
+    if (refresh) {
+      await refresh;
     }
     if (this.state === pending && this.checkTarget()) {
       this.state = {

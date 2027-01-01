@@ -1,3 +1,4 @@
+import { maxLengths } from '@/entities/settings';
 import { TextareaField } from '@/shared/ui/form-fields';
 import { useI18n } from '@/shared/ui/i18n';
 import type { SettingsFields } from '../model/form';
@@ -38,7 +39,7 @@ export function FilterFields(fields: SettingsFields) {
         label={settingLabel('hideRules', message)}
         name="hideRules"
         rows={4}
-        maxLength={12000}
+        maxLength={maxLengths.filterRules}
         aria-describedby="filter-help"
         value={fields.settings.hideRules}
         disabled={fields.disabled}
@@ -47,7 +48,7 @@ export function FilterFields(fields: SettingsFields) {
         label={settingLabel('highlightRules', message)}
         name="highlightRules"
         rows={4}
-        maxLength={12000}
+        maxLength={maxLengths.filterRules}
         aria-describedby="filter-help"
         value={fields.settings.highlightRules}
         disabled={fields.disabled}

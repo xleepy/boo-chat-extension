@@ -4,6 +4,16 @@ import { isRecord } from '@/shared/lib/validation';
 import { sendWorkerWrite } from '@/shared/lib/worker-write';
 import type { WriteResult } from '@/shared/lib/worker-write';
 
+const choices = {
+  language: ['auto', ...Object.keys(languageNames)],
+  mediaMode: ['links', 'both', 'preview', 'hide'],
+  chatSide: ['left', 'right'],
+  deletedMode: ['twitch', 'show', 'highlight', 'hide'],
+} as const;
+
+export type SelectSetting = keyof typeof choices;
+type Choice<Key extends SelectSetting> = (typeof choices)[Key][number];
+
 const defaultValues = {
   language: 'auto' as LanguagePreference,
   sevenTV: true,
@@ -19,7 +29,7 @@ const defaultValues = {
   emoteDraftPreview: true,
   preferEmotes: false,
   insertOnRightClick: false,
-  mediaMode: 'both' as 'links' | 'both' | 'preview' | 'hide',
+  mediaMode: 'both' as Choice<'mediaMode'>,
   blurPreviews: true,
   zoomPreviews: false,
   imageWidth: 200,
@@ -28,7 +38,7 @@ const defaultValues = {
   fontFamily: '',
   fontSize: 0,
   chatWidth: 0,
-  chatSide: 'right' as 'left' | 'right',
+  chatSide: 'right' as Choice<'chatSide'>,
   reverseChat: false,
   stripeChat: false,
   stripeColor: '',
@@ -41,7 +51,7 @@ const defaultValues = {
   showVodTimestamps: true,
   copyMessages: false,
   autoClaimBonus: true,
-  deletedMode: 'twitch' as 'twitch' | 'show' | 'highlight' | 'hide',
+  deletedMode: 'twitch' as Choice<'deletedMode'>,
   dimDeleted: true,
   hideRules: '',
   highlightRules: '',
@@ -67,12 +77,7 @@ export const ranges = {
   highlightOpacity: [5, 100],
 } as const satisfies SettingRanges;
 
-const choices: Partial<Record<SettingKey, readonly string[]>> = {
-  language: ['auto', ...Object.keys(languageNames)],
-  mediaMode: ['links', 'both', 'preview', 'hide'],
-  chatSide: ['left', 'right'],
-  deletedMode: ['twitch', 'show', 'highlight', 'hide'],
-};
+export const maxLengths = { fontFamily: 80, filterRules: 12_000 } as const;
 
 function normalizeNumberSetting(key: SettingKey, input: number): number | undefined {
   const limits: SettingRanges = ranges;
@@ -101,7 +106,8 @@ function normalizeNumberSetting(key: SettingKey, input: number): number | undefi
 }
 
 function normalizeStringSetting(key: SettingKey, input: string): string | undefined {
-  const allowed = choices[key];
+  const options: Partial<Record<SettingKey, readonly string[]>> = choices;
+  const allowed = options[key];
   if (allowed) {
     return allowed.includes(input) ? input : undefined;
   }
@@ -113,11 +119,12 @@ function normalizeStringSetting(key: SettingKey, input: string): string | undefi
       }
       return /^#[\da-f]{6}$/i.test(input) ? input : undefined;
     case 'fontFamily': {
-      const valid = input.length <= 80 && /^[\p{L}\p{N} ._-]*$/u.test(input);
+      const valid = input.length <= maxLengths.fontFamily && /^[\p{L}\p{N} ._-]*$/u.test(input);
       return valid ? input.trim() : undefined;
     }
-    default:
-      return input.length <= 12000 ? input : undefined;
+    case 'hideRules':
+    case 'highlightRules':
+      return input.length <= maxLengths.filterRules ? input : undefined;
   }
 }
 
