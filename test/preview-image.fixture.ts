@@ -1394,6 +1394,13 @@ async function checkExtensionlessLinks(jpeg: Uint8Array<ArrayBuffer>): Promise<v
 async function checkForgetSite(panel: HTMLElement, getSites: () => PreviewSites): Promise<void> {
   const origin = 'https://grouped.example.test';
   const otherPort = origin + ':8443';
+  const target = backgroundPreviewTarget(origin + ':443/image.png');
+  expect(target?.url.origin === origin, 'Normalize the default HTTPS port for saved approval');
+  expect(target.permission.origins[0] === origin + '/*', 'Request Chrome access for this host');
+  expect(
+    !backgroundPreviewTarget(otherPort + '/image.png'),
+    'Exclude other ports from background previews',
+  );
   const sites = getSites();
   chromePreviewGrants.add(origin + '/*');
   await chrome.storage.local.set({
