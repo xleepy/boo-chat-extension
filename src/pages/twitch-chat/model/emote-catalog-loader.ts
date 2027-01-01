@@ -209,7 +209,12 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
     slot.due = Infinity;
     let result;
     try {
-      result = await requestEmoteSet({ provider, channelId, refreshAfter });
+      result = await requestEmoteSet({
+        provider,
+        channelId,
+        // Clamp only the outgoing timestamp in case a clock rollback is temporary.
+        refreshAfter: refreshAfter === undefined ? undefined : Math.min(refreshAfter, Date.now()),
+      });
     } catch {
       // A lost worker reply follows the same retry schedule as an invalid snapshot.
       result = undefined;
@@ -228,8 +233,12 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
     if (result) {
       emotesChanged = this.emoteSets.replace(provider, scope, result);
       slot.status = 'ready';
-    } else if (!hasChannelSnapshot) {
-      slot.status = 'failed';
+    } else {
+      // The request may never have reached the worker. Keep the latest notification for retry.
+      slot.refreshAfter ??= refreshAfter;
+      if (!hasChannelSnapshot) {
+        slot.status = 'failed';
+      }
     }
     this.scheduleRefresh();
     if (!this.settings[provider]) {
@@ -244,12 +253,12 @@ export class EmoteCatalogLoader implements EmoteCatalogSource {
 
   private queueChannelRefresh(provider: EmoteProvider): void {
     const slot = this.slots[provider].channel;
-    const alreadyQueued = slot.refreshAfter !== undefined;
     slot.refreshAfter = Date.now();
-    if (alreadyQueued) {
+    const due = performance.now() + CHANNEL_CHANGE_BATCH_MS;
+    if (slot.due <= due) {
       return;
     }
-    slot.due = Math.min(slot.due, performance.now() + CHANNEL_CHANGE_BATCH_MS);
+    slot.due = due;
     this.scheduleRefresh();
   }
 

@@ -321,6 +321,85 @@ function checkSevenTVSubscriptionChange(): void {
   }
 }
 
+async function checkRefreshRetries(
+  loader: EmoteCatalogLoader,
+  root: HTMLElement,
+  route: ReturnType<typeof chatRoute>,
+): Promise<void> {
+  loader.updateSettings({ ...defaults, ffz: false, betterTTV: false });
+  loader.mount(root, route);
+  const socket = latestSocket('events.7tv.io');
+  expect(socket, 'Resume the 7TV subscription with the cached set');
+  const realNow = Date.now;
+  const send = chrome.runtime.sendMessage;
+  const originalFetch = globalThis.fetch;
+  let elapsed = performance.now();
+  let now = Date.now() + 1_000;
+  Date.now = () => now;
+  performance.now = () => elapsed;
+  // Recheck the mounted chat at each deadline without waiting 30 seconds for the retry.
+  async function advance(ms: number) {
+    elapsed += ms;
+    now += ms;
+    loader.mount(root, route);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+
+  try {
+    for (const loss of ['request', 'reply', 'rollback', 'restoredClock', 'newEvent']) {
+      const code = 'AfterLost' + loss;
+      let attempts = 0;
+      let reads = 0;
+      globalThis.fetch = async () => {
+        reads++;
+        return response(sevenTVSet(secondSet, code));
+      };
+      Object.assign(chrome.runtime, {
+        async sendMessage(request: unknown) {
+          attempts++;
+          if (attempts === 1 && loss !== 'reply') {
+            throw new Error('Lost request');
+          }
+          const reply: unknown = await send(request);
+          if (attempts === 1) {
+            throw new Error('Lost reply');
+          }
+          return reply;
+        },
+      });
+
+      const notify = () => socket.receive({ op: 5, d: { command: 'SUBSCRIBE' } });
+      notify();
+      if (loss === 'restoredClock') {
+        now -= 60_000;
+      }
+      await advance(501);
+      expect(attempts === 1, 'Send the initial refresh for ' + loss);
+      expect(!loader.current.catalog.byCode.has(code), 'Wait for a confirmed snapshot');
+      if (loss === 'rollback') {
+        now -= 60_000;
+      } else if (loss === 'restoredClock') {
+        now += 60_000;
+      }
+      if (loss === 'newEvent') {
+        notify();
+        await advance(501);
+      } else {
+        await advance(29_999);
+        expect(attempts === 1, 'Respect the retry interval after ' + loss);
+        await advance(2);
+      }
+      expect(loader.current.catalog.byCode.has(code), 'Recover fresh 7TV emotes after ' + loss);
+      expect(reads === 1, 'Read the new set exactly once after ' + loss);
+    }
+  } finally {
+    Reflect.deleteProperty(performance, 'now');
+    Date.now = realNow;
+    globalThis.fetch = originalFetch;
+    chrome.runtime.sendMessage = send;
+  }
+}
+
 async function exercise(): Promise<void> {
   await checkChannelResponses();
   let onMessage: WorkerMessageHandler | undefined;
@@ -599,6 +678,7 @@ async function exercise(): Promise<void> {
       newSubscription.closed && reenabled.closed,
       'Unmounting chat should close subscriptions',
     );
+    await checkRefreshRetries(loader, root, route);
   } finally {
     loader.mount(undefined, route);
     root.remove();
