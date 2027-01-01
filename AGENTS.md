@@ -23,7 +23,8 @@
 ## Работа с кодом
 
 - Прежде чем просить уточнение, проверь код, тесты и документацию проекта, если они могут дать ответ. При выборе незнакомого подхода начни с примеров в проекте и документации зависимостей. Если вопросы остались, изучи зрелые проекты с открытым кодом и заимствуй только необходимое.
-- Для TypeScript следуй [руководству проекта](docs/agent-guides/typescript-best-practices.md) и [документации TypeScript](https://www.typescriptlang.org/). Правило [выбора между таблицей и `switch`](docs/agent-guides/typescript-best-practices.md#имена-и-условия) распространяется и на скрипты JavaScript.
+- Для TypeScript следуй [руководству проекта](docs/agent-guides/typescript-best-practices.md) и [документации TypeScript](https://www.typescriptlang.org/).
+- При разработке и ревью проверяй [ветвления](docs/agent-guides/typescript-best-practices.md#проверка-ветвлений) во всей изменённой функции. Ищи выбор из трёх и более вариантов через `if / else if`, вложенные или последовательные `if`, даже если условия проверяют разные свойства. Правило действует в исходниках, скриптах и тестах на TypeScript и JavaScript.
 - Перед изменением интерфейса прочитай [руководство по React](docs/agent-guides/react-best-practices.md). Ориентируйся на [документацию React](https://react.dev/) и [рекомендации Vercel](https://vercel.com/blog/introducing-react-best-practices). Внутри Twitch следуй оформлению и поведению аналогичных элементов чата, включая темы, отступы, меню и управление с клавиатуры.
 - Для состояния интерфейса и загрузки данных используй [руководство по Zustand](docs/agent-guides/zustand-best-practices.md) и [документацию Zustand](https://zustand.docs.pmnd.rs/).
 - При изменении моста Twitch, фонового скрипта, обмена сообщениями, Chrome Storage, превью или кеша смайлов следуй [руководству по расширению Chrome](docs/agent-guides/chrome-extension-best-practices.md).
