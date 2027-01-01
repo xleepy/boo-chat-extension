@@ -692,8 +692,12 @@ async function exercisePinnedUpdates(root: HTMLElement): Promise<void> {
   nested.row.classList.add('vod-message');
   await waitFor(() => pinnedLink()?.href === nested.text.data, 'Claim a queued class-only row');
   expect(pin.querySelectorAll('.tcl-chat-link').length === 1, 'Release the wrapper on class gain');
+  const innerLink = pinnedLink();
   nested.row.classList.remove('vod-message');
-  await waitFor(() => pinnedLink()?.href === nested.text.data, 'Return ownership on class loss');
+  await waitFor(
+    () => pinnedLink() !== innerLink && pinnedLink()?.href === nested.text.data,
+    'Return ownership on class loss',
+  );
   expect(pin.innerText === nested.text.data, 'Display the restored wrapper text once');
 }
 
