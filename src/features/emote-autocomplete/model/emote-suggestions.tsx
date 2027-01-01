@@ -29,10 +29,10 @@ interface SuggestionOptions {
   signal: AbortSignal;
   settings: () => Settings;
   catalog: () => EmoteCatalog;
-  textBeforeCaret: () => string;
+  tokenBeforeCaret: () => string;
   insert: (
     emote: EmoteSelection,
-    replaceLength: number,
+    replaceToken: string,
     event: MouseEvent | KeyboardEvent,
   ) => boolean;
 }
@@ -226,7 +226,7 @@ export class EmoteSuggestions {
   }
 
   private get query(): CompletionQuery | undefined {
-    return completionQuery(this.options.textBeforeCaret());
+    return completionQuery(this.options.tokenBeforeCaret());
   }
 
   refresh(): void {
@@ -382,7 +382,7 @@ export class EmoteSuggestions {
     if (!token || token !== this.query?.token) {
       return this.dismiss();
     }
-    if (!this.options.insert(item, token.length, event)) {
+    if (!this.options.insert(item, token, event)) {
       this.dismiss();
     }
   };
@@ -478,7 +478,7 @@ export class EmoteSuggestions {
     if (!first) {
       return;
     }
-    if (this.options.insert(first, query.token.length, event)) {
+    if (this.options.insert(first, query.token, event)) {
       consume(event);
     }
   }

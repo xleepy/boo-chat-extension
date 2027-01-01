@@ -1,6 +1,7 @@
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { SettingsForm } from '../ui/settings-form';
+import { replacesSave } from './form';
 import type { SettingsNotice, SettingsTab } from './form';
 import { createSettingsPanelStore } from './settings-panel-store';
 import { watchChatPause } from './chat-pause';
@@ -107,6 +108,7 @@ export function mountSettingsPanel(
   let noticeTimeout = 0;
   let writeId = 0;
   const pendingWrites = new Map<SettingKey, PendingWrite>();
+  const pendingSiteWrites = new Set<PreviewSiteChange>();
 
   function selectTab(selected: SettingsTab): void {
     flushSync(() => store.setState({ tab: selected }));
@@ -178,9 +180,11 @@ export function mountSettingsPanel(
       if (readControl(control) === value) {
         writeControl(control, current.unconfirmed[key] ?? current.settings?.[key] ?? settings[key]);
       }
-      showStatus(operation, 'saveFailed');
+      current.reportSave(operation, key, 'saveFailed');
+      showStatus(operation);
       return;
     }
+    current.reportSave(operation, key);
     if (write.confirmed) {
       showStatus(operation, 'saved');
       return;
@@ -199,13 +203,25 @@ export function mountSettingsPanel(
 
   async function saveSite(change: PreviewSiteChange): Promise<boolean> {
     const operation = ++writeId;
+    for (const previous of pendingSiteWrites) {
+      if (replacesSave(change, previous)) {
+        pendingSiteWrites.delete(previous);
+      }
+    }
+    pendingSiteWrites.add(change);
     const result = await getSaveStatus(changePreviewSite(change));
-    if (result !== 'saved' && change.action === 'forget') {
-      showStatus(operation, 'forgetFailed');
+    if (!pendingSiteWrites.delete(change) || signal?.aborted) {
       return false;
     }
-    showStatus(operation, result);
-    return result === 'saved';
+    const { reportSave } = store.getState();
+    if (result !== 'saved') {
+      reportSave(operation, change, change.action === 'forget' ? 'forgetFailed' : result);
+      showStatus(operation);
+      return false;
+    }
+    reportSave(operation, change);
+    showStatus(operation, 'saved');
+    return true;
   }
 
   async function allowHeaderSite(input: string): Promise<boolean> {
