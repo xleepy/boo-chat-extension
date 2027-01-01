@@ -1,11 +1,12 @@
 import { createStore } from 'zustand/vanilla';
+import { languageNames } from './languages';
 import type { InterfaceLanguage, LanguagePreference } from './languages';
-import belarusian from './locales/be.json';
-import english from './locales/en.json';
-import russian from './locales/ru.json';
-import ukrainian from './locales/uk.json';
+import belarusian, * as be from './locales/be.json';
+import english, * as en from './locales/en.json';
+import russian, * as ru from './locales/ru.json';
+import ukrainian, * as uk from './locales/uk.json';
 
-export { languageNames } from './languages';
+export { languageNames };
 export type { LanguagePreference } from './languages';
 
 export type MessageKey = Exclude<keyof typeof english, 'interfaceLanguage'>;
@@ -33,14 +34,17 @@ const catalogs: Record<InterfaceLanguage, Record<MessageKey, CatalogMessage>> = 
   be: belarusian,
 };
 
-function getBrowserLanguage(): InterfaceLanguage {
+function resolveLanguage(preference: LanguagePreference): InterfaceLanguage {
+  if (preference !== 'auto') {
+    return preference;
+  }
   // Chrome offers Belarusian as a preferred language for sites.
   if (/^be(?:-|$)/i.test(navigator.language)) {
     return 'be';
   }
 
   const chromeLanguage = chrome.i18n.getMessage('interfaceLanguage');
-  if (!Object.hasOwn(catalogs, chromeLanguage)) {
+  if (!Object.hasOwn(languageNames, chromeLanguage)) {
     return 'en';
   }
   return chromeLanguage as InterfaceLanguage;
@@ -67,11 +71,22 @@ function format(
   });
 }
 
+// Static JSON exports let esbuild omit the other messages from the popup.
+const popupMessages = {
+  en: [en.extensionDescription, en.settingsVersion],
+  ru: [ru.extensionDescription, ru.settingsVersion],
+  uk: [uk.extensionDescription, uk.settingsVersion],
+  be: [be.extensionDescription, be.settingsVersion],
+} satisfies Record<InterfaceLanguage, [CatalogMessage, CatalogMessage]>;
+
+export function getPopupText(preference: LanguagePreference, version: string) {
+  const language = resolveLanguage(preference);
+  const [description, versionLabel] = popupMessages[language];
+  return { language, description: format(description), version: format(versionLabel, version) };
+}
+
 export function getLocale(preference: LanguagePreference): Locale {
-  let language = preference;
-  if (language === 'auto') {
-    language = getBrowserLanguage();
-  }
+  const language = resolveLanguage(preference);
   const catalog = catalogs[language];
   return { language, message: (key, substitutions) => format(catalog[key], substitutions) };
 }
