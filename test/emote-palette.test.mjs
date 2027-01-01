@@ -752,6 +752,34 @@ async function checkEmoteReplacement(input) {
     assert.equal(changedDraft, 'old words ChannelAlias ', 'Keep new text after ' + change);
   }
 
+  await evaluate("recentEmotesFixture.reset('old draft', 4)");
+  await clickRecentEmoteTarget(input, opener);
+  await evaluate("document.querySelector('textarea').setRangeText('words', 4, 9, 'preserve')");
+  await evaluate('recentEmotesFixture.addSecondComposer(false)');
+  await clickRecentEmoteTarget(input, recentTile);
+  const afterMount = await evaluate('recentEmotesFixture.read().draft');
+  assert.equal(
+    afterMount,
+    'old words ChannelAlias ',
+    'Keep the changed draft when another editor appears while the picker is open',
+  );
+  await evaluate("document.execCommand('undo')");
+  const undone = await evaluate('recentEmotesFixture.read().draft');
+  assert.equal(undone, 'old words');
+  await evaluate("document.getElementById('second-picker').parentElement.remove()");
+  await evaluate("recentEmotesFixture.reset('old draft', 4)");
+  await clickRecentEmoteTarget(input, opener);
+  await clickRecentEmoteTarget(input, opener);
+  await evaluate("document.querySelector('textarea').setSelectionRange(0, 4)");
+  await clickRecentEmoteTarget(input, opener);
+  await clickRecentEmoteTarget(input, recentTile);
+  const reopened = await evaluate('recentEmotesFixture.read().draft');
+  assert.equal(
+    reopened,
+    'ChannelAlias draft',
+    'Discard the cancelled selection before reopening the menu',
+  );
+
   await evaluate("recentEmotesFixture.focusSlate({ prefix: 'old draft', selectFrom: 4 })");
   await clickRecentEmoteTarget(input, opener);
   await evaluate("recentEmotesFixture.replaceSlateText('old draft')");

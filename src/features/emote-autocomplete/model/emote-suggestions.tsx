@@ -182,6 +182,7 @@ export class EmoteSuggestions {
       childList: true,
       characterData: true,
       attributes: true,
+      attributeOldValue: true,
       attributeFilter: [
         'alt',
         'src',

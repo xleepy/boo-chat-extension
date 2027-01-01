@@ -12,16 +12,20 @@ import {
   previewTwitchDraftEmote,
   refreshTwitchDraftEmotes,
 } from '@/shared/lib/twitch';
+import type { DraftImage } from '@/shared/lib/twitch';
 import { runFixture } from './browser-fixture';
 
 const result = document.querySelector<HTMLOutputElement>('#result')!;
 const image = 'https://cdn.7tv.app/emote/0123456789abcdef01234567/2x.webp';
 const bttv = 'https://cdn.betterttv.net/emote/0123456789abcdef01234567/2x';
 const ffz = 'https://cdn.frankerfacez.com/emote/739826/';
+const sevenImage: DraftImage = { provider: 'sevenTV', url: image };
+const betterImage: DraftImage = { provider: 'betterTTV', url: bttv };
 const isEmote = (node: SlateElement) => 'type' in node && node.type === 'emote';
 
 interface EmoteNode extends SlateElement {
   emoteName: string;
+  tclDraftProvider?: string;
   emoteData?: { content: { images: { sources: { '1x': string } } } };
 }
 
@@ -33,16 +37,12 @@ function check(condition: boolean, message: string): void {
 
 const lifetime = new AbortController();
 
-function draftInput(editor: Editor): HTMLElement {
+function draftInput(editor: Editor) {
   const input = document.createElement('div');
   input.dataset.aTarget = 'chat-input';
   input.dataset.slateEditor = 'true';
-  Object.defineProperty(input, '__reactFiber$fixture', {
-    enumerable: true,
-    value: { memoizedProps: { editor } },
-  });
   document.body.append(input);
-  return input;
+  return Object.assign(input, { __reactFiber$fixture: { memoizedProps: { editor } } });
 }
 
 function draftEditor(text: string, offset = text.length) {
@@ -78,16 +78,51 @@ function draftEditor(text: string, offset = text.length) {
 
 function draft(text: string, offset = text.length) {
   const instance = draftEditor(text, offset);
-  let catalog: ReadonlyMap<string, string> = new Map([['peepoHappy', image]]);
+  let catalog: ReadonlyMap<string, DraftImage> = new Map([['peepoHappy', sevenImage]]);
   connectTwitchDraftEmotes(instance.input, lifetime.signal, (code) => catalog.get(code));
   return {
     ...instance,
-    setCatalog(images: Record<string, string>) {
+    setCatalog(images: Record<string, DraftImage>) {
       catalog = new Map(Object.entries(images));
     },
     setPreview: (enabled: boolean) =>
       refreshTwitchDraftEmotes(instance.input, { enabled, loadingProviders: [] }),
   };
+}
+
+async function checkSlateReplacement(
+  composer: EmoteComposer,
+  previous: ReturnType<typeof draftEditor>,
+) {
+  const { input } = previous;
+  const next = draftEditor('fallDamage');
+  next.input.remove();
+  input.__reactFiber$fixture.memoizedProps.editor = next.editor;
+  composer.syncEditor([]);
+  composer.refresh();
+  previous.checkDetached();
+  next.editor.insertText(' ');
+  check(next.emotes().length === 1, 'preview in a replacement Slate editor on the same input');
+  await Promise.resolve();
+  next.editor.undo();
+  check(next.editor.string([]) === 'fallDamage', 'keep undo on the replacement editor');
+  next.editor.redo();
+  check(next.emotes().length === 1, 'restore the replacement preview on redo');
+
+  input.dispatchEvent(new CompositionEvent('compositionstart'));
+  const composing = draftEditor('fallDamage');
+  composing.input.remove();
+  input.__reactFiber$fixture.memoizedProps.editor = composing.editor;
+  composer.refresh('catalog');
+  next.checkDetached();
+  composing.editor.insertText(' ');
+  check(!composing.emotes().length, 'keep composition active across an editor swap');
+  input.dispatchEvent(new CompositionEvent('compositionend'));
+  composing.editor.deleteBackward('character');
+  composing.editor.insertText(' ');
+  check(composing.emotes().length === 1, 'preview after the composition ends');
+  composer.mount(undefined);
+  composing.checkDetached();
 }
 
 async function testCatalogRefresh(): Promise<void> {
@@ -134,13 +169,15 @@ async function testCatalogRefresh(): Promise<void> {
       retryFailed() {},
     },
   });
-  const { editor, input, emotes } = draftEditor('hey fallDamage');
+  const original = draftEditor('hey fallDamage');
+  const { editor, input, emotes } = original;
   const root = document.body.appendChild(document.createElement('div'));
   root.append(input);
   composer.mount(root);
-  function expectImage(url: string) {
+  function expectImage(url: string, provider: DraftImage['provider'] = 'ffz') {
     const [node] = emotes();
     check(node?.emoteData?.content.images.sources['1x'] === url, 'expected draft image ' + url);
+    check(node?.tclDraftProvider === provider, 'expected draft provider ' + provider);
   }
   editor.insertText(' ');
   expectImage(channel.image);
@@ -163,11 +200,11 @@ async function testCatalogRefresh(): Promise<void> {
   expectImage(channel.image);
   settings = { ...settings, ffz: false };
   composer.refresh();
-  expectImage(image);
+  expectImage(image, 'sevenTV');
   sets = { ...sets, sevenTV: { ...sets.sevenTV, global: { emotes: [] } } };
   status = { ...ready, sevenTV: { ...ready.sevenTV, global: 'loading' } };
   composer.refresh();
-  expectImage(image);
+  expectImage(image, 'sevenTV');
   status = ready;
   composer.refresh('catalog');
   check(
@@ -219,26 +256,26 @@ async function testCatalogRefresh(): Promise<void> {
   editor.redo();
   editor.redo();
   check(editor.string([]) === 'hey fa!llDamage ', 'replay the edit inside the code');
-  composer.mount(undefined);
+  await checkSlateReplacement(composer, original);
   root.remove();
 }
 
 async function testPartialRefresh(): Promise<void> {
   const { editor, setCatalog, emotes, setPreview } = draft('peepoHappy');
-  setCatalog({ peepoHappy: image, Wave: bttv });
+  setCatalog({ peepoHappy: sevenImage, Wave: betterImage });
   editor.insertText(' ');
   await Promise.resolve();
   editor.insertText('Wave');
   editor.insertText(' ');
   await Promise.resolve();
   check(emotes().length === 2, 'both providers should preview');
-  setCatalog({ Wave: bttv });
+  setCatalog({ Wave: betterImage });
   setPreview(true);
   check(
     emotes().length === 1 && editor.string([]) === 'peepoHappy  ',
     'only the unavailable code becomes text',
   );
-  setCatalog({ Wave: bttv + '.png' });
+  setCatalog({ Wave: { provider: 'betterTTV', url: bttv + '.png' } });
   setPreview(true);
   check(
     emotes()[0]?.emoteData?.content.images.sources['1x'] === bttv + '.png',
@@ -288,7 +325,7 @@ function testPasteSeparators(): void {
 
 async function pasteEmotePair(separator: string) {
   const pair = draft('');
-  pair.setCatalog({ peepoHappy: image, Wave: bttv });
+  pair.setCatalog({ peepoHappy: sevenImage, Wave: betterImage });
   const fragment = { type: 'text', text: 'peepoHappy' + separator + 'Wave' };
   pair.editor.insertFragment([fragment]);
   await Promise.resolve();
@@ -320,7 +357,7 @@ async function testPastedEmoteImages(): Promise<void> {
 
 async function testPickerAfterPaste(): Promise<void> {
   const { input, editor, emotes, setCatalog, setPreview } = draft('');
-  setCatalog({ peepoHappy: image, Wave: bttv });
+  setCatalog({ peepoHappy: sevenImage, Wave: betterImage });
   const code = { type: 'text', text: 'peepoHappy' };
   editor.insertFragment([code]);
   await Promise.resolve();
@@ -395,7 +432,7 @@ async function testSelectionBesideRestoredText(): Promise<void> {
 
 async function testUndoAfterCatalogSwap(): Promise<void> {
   const { editor, emotes, setCatalog, setPreview } = await pasteEmotePair(' ');
-  setCatalog({ Wave: bttv });
+  setCatalog({ Wave: betterImage });
   setPreview(true);
   check(
     emotes()[0]?.emoteName === 'Wave' && editor.string([]) === 'peepoHappy ',
@@ -405,7 +442,7 @@ async function testUndoAfterCatalogSwap(): Promise<void> {
   editor.select({ path: [0, 0], offset: 'peepoHappy'.length });
   editor.insertText('X');
   await Promise.resolve();
-  setCatalog({ peepoHappy: image });
+  setCatalog({ peepoHappy: sevenImage });
   setPreview(true);
   await Promise.resolve();
   editor.undo();
@@ -427,7 +464,7 @@ async function testUndoAfterCatalogSwap(): Promise<void> {
 async function testReconnectWithHiddenPreview(): Promise<void> {
   const { editor, input, emotes, checkDetached } = draftEditor('');
   const first = new AbortController();
-  const findImage = (code: string) => (code === 'catDespair' ? image : undefined);
+  const findImage = (code: string) => (code === 'catDespair' ? sevenImage : undefined);
   const settings = { enabled: false, loadingProviders: [] };
   connectTwitchDraftEmotes(input, first.signal, findImage);
   const fragment = { type: 'text', text: 'hi catDespair' };
@@ -491,7 +528,7 @@ async function testRedoAfterBlur(): Promise<void> {
 
 async function draftAtStartWithPreviewsOff() {
   const message = draft('');
-  message.setCatalog({ o7: image });
+  message.setCatalog({ o7: sevenImage });
   const fragment = { type: 'text', text: 'hi o7' };
   message.editor.insertFragment([fragment]);
   await Promise.resolve();
@@ -575,7 +612,7 @@ async function testPasteHistory(): Promise<void> {
   const replacement = { type: 'text', text: 'Wave ' };
   changed.editor.insertFragment([messageBefore]);
   await Promise.resolve();
-  changed.setCatalog({ Wave: ffz + '2' });
+  changed.setCatalog({ Wave: { provider: 'ffz', url: ffz + '2' } });
   changed.setPreview(true);
   changed.editor.select(changed.editor.start([]));
   changed.editor.insertFragment([replacement]);
@@ -588,7 +625,7 @@ async function testPasteHistory(): Promise<void> {
   );
 
   const dense = draft('');
-  dense.setCatalog({ o7: image });
+  dense.setCatalog({ o7: sevenImage });
   const message = { type: 'text', text: Array(167).fill('o7').join(' ') };
   dense.editor.insertFragment([message]);
   check(dense.emotes().length === 167, 'preview every code in a 500-character draft');
@@ -624,7 +661,7 @@ async function testPasteHistory(): Promise<void> {
 
 async function testPastedEmotes(): Promise<void> {
   const { editor, emotes, setCatalog, setPreview } = draft('');
-  setCatalog({ catDespair: image });
+  setCatalog({ catDespair: sevenImage });
   const line = 'Никогда не кончится catDespair';
   const text = [line, line, line].join('\n');
   // Twitch passes the entire clipboard text, including line breaks, as an inline fragment.
@@ -681,7 +718,7 @@ async function testPastedEmotes(): Promise<void> {
   );
 
   const replacement = draft('');
-  replacement.setCatalog({ peepoHappy: image, Wave: ffz + '2' });
+  replacement.setCatalog({ peepoHappy: sevenImage, Wave: { provider: 'ffz', url: ffz + '2' } });
   const pair = { type: 'text', text: 'peepoHappy peepoHappy' };
   const second = { type: 'text', text: ' Wave' };
   replacement.editor.insertFragment([pair]);
@@ -733,6 +770,7 @@ async function testDraftEmotes() {
         type: 'emote',
         emoteName: 'peepoHappy',
         tclDraftText: { type: 'text', text: 'peepoHappy' },
+        tclDraftProvider: 'sevenTV',
         emoteData: {
           type: 6,
           content: { alt: 'peepoHappy', images: { themed: false, sources: { '1x': image } } },
@@ -829,22 +867,39 @@ async function testDraftEmotes() {
   const picked = draft('');
   picked.editor.insertText('peepoHappy ');
   check(!picked.emotes().length, 'ordinary multi-character insertion must stay text');
-  picked.setCatalog({ peepoHappy: 'https://example.com/emote.webp' });
+  picked.setCatalog({ peepoHappy: { provider: 'sevenTV', url: 'https://example.com/emote.webp' } });
   previewTwitchDraftEmote(picked.input, 'peepoHappy');
   check(!picked.emotes().length, 'draft images must come from an emote CDN');
-  picked.setCatalog({ peepoHappy: image });
+  picked.setCatalog({ peepoHappy: { provider: 'ffz', url: image } });
+  previewTwitchDraftEmote(picked.input, 'peepoHappy');
+  check(!picked.emotes().length, 'reject a valid CDN URL paired with another provider');
+  picked.setCatalog({ peepoHappy: sevenImage });
   previewTwitchDraftEmote(picked.input, 'peepoHappy');
   check(picked.emotes().length === 1, 'a picked emote must preview immediately');
 
-  for (const path of ['2', 'animated/2']) {
+  for (const variant of ['2x.webp', '2x_static.webp', '4x.webp', '4x_static.webp']) {
+    const preview = draft('Wave');
+    const url = image.replace('2x.webp', variant);
+    preview.setCatalog({ Wave: { provider: 'sevenTV', url } });
+    preview.editor.insertText(' ');
+    check(preview.emotes().length === 1, 'allow 7TV variant ' + variant);
+  }
+  for (const variant of ['2x', '2x.png', '3x', '3x.png']) {
+    const preview = draft('Wave');
+    const url = bttv.replace('2x', variant);
+    preview.setCatalog({ Wave: { provider: 'betterTTV', url } });
+    preview.editor.insertText(' ');
+    check(preview.emotes().length === 1, 'allow BetterTTV variant ' + variant);
+  }
+  for (const path of ['1', '2', '4', 'animated/1', 'animated/2', 'animated/4']) {
     const preview = draft('fallDamage');
-    preview.setCatalog({ fallDamage: ffz + path });
+    preview.setCatalog({ fallDamage: { provider: 'ffz', url: ffz + path } });
     preview.editor.insertText(' ');
     check(preview.emotes().length === 1, 'allow static and animated FFZ draft images');
   }
   for (const path of ['animated/3', '2?redirect=1', '../2']) {
     const invalid = draft('fallDamage');
-    invalid.setCatalog({ fallDamage: ffz + path });
+    invalid.setCatalog({ fallDamage: { provider: 'ffz', url: ffz + path } });
     invalid.editor.insertText(' ');
     check(!invalid.emotes().length, 'reject unsupported FFZ draft URLs');
   }

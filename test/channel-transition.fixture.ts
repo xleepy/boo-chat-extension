@@ -294,6 +294,17 @@ async function exercisePickerCancellation(): Promise<void> {
 
     // Some Twitch dialogs only have a toggle in the input toolbar.
     close.remove();
+    const other = root.appendChild(document.createElement('div'));
+    other.className = 'chat-input';
+    const foreign = other.appendChild(document.createElement('button'));
+    foreign.dataset.aTarget = 'emote-picker-button';
+    let foreignClicks = 0;
+    foreign.onclick = () => {
+      foreignClicks++;
+    };
+    const owner = root.appendChild(document.createElement('div'));
+    owner.className = 'chat-input';
+    owner.append(opener);
     const toggle = document.createElement('button');
     toggle.dataset.aTarget = 'emote-picker-button';
     let toggles = 0;
@@ -306,7 +317,19 @@ async function exercisePickerCancellation(): Promise<void> {
     opener.replaceWith(toggle);
     root.append(picker);
     await lateDialog;
+    expect(foreignClicks === 0, 'Leave the earlier picker button of another input alone');
     expect(toggles === 1 && picker.hidden, 'Dismiss a late dialog with the replacement toggle');
+
+    picker.remove();
+    picker.hidden = false;
+    toggle.replaceWith(opener);
+    const ambiguous = cancelRead();
+    opener.replaceWith(toggle);
+    owner.append(foreign);
+    root.append(picker);
+    await ambiguous;
+    expect(toggles === 1 && foreignClicks === 0, 'Do not guess between two replacement buttons');
+    foreign.remove();
 
     picker.remove();
     picker.hidden = false;

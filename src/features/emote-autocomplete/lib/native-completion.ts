@@ -1,8 +1,13 @@
 import type { EmoteThumbnail } from '@/entities/emote';
+import { chatInputScope } from '@/shared/lib/twitch';
 import { EMOTE_CODE } from './completion-query';
 
-const NATIVE_LIST =
-  '.autocomplete-match-list, [data-a-target="chat-input-autocomplete"], .chat-autocomplete-list, .chat-autocomplete';
+const LIST_CLASSES = ['autocomplete-match-list', 'chat-autocomplete-list', 'chat-autocomplete'];
+const LIST_TARGET = 'chat-input-autocomplete';
+const NATIVE_LIST = [
+  ...LIST_CLASSES.map((name) => '.' + name),
+  `[data-a-target="${LIST_TARGET}"]`,
+].join(', ');
 const NATIVE_OPTION = ':is(button, [role="option"])';
 const SELECTABLE_OPTION = `${NATIVE_OPTION}:not(:disabled, [aria-disabled="true"])`;
 const SUPPRESSION_ATTRIBUTE = 'data-tcl-hide-native-suggestions';
@@ -13,10 +18,10 @@ function isVisible(element: HTMLElement): boolean {
   return !element.closest('[hidden]') && element.checkVisibility({ visibilityProperty: true });
 }
 
-function visibleNativeOptions(scope: HTMLElement, selector: string): HTMLElement[] {
+function* visibleNativeOptions(scope: HTMLElement, selector: string) {
   const options = scope.querySelectorAll<HTMLElement>(`:scope :is(${NATIVE_LIST}) ${selector}`);
   if (!options.length) {
-    return [];
+    return;
   }
 
   // Read Twitch's own visibility by briefly removing Boo's CSS suppression.
@@ -26,19 +31,17 @@ function visibleNativeOptions(scope: HTMLElement, selector: string): HTMLElement
     scope.removeAttribute(SUPPRESSION_ATTRIBUTE);
   }
   try {
-    return [...options].filter(isVisible);
+    for (const option of options) {
+      const owner = chatInputScope(option, scope);
+      if ((!owner || owner === scope) && isVisible(option)) {
+        yield option;
+      }
+    }
   } finally {
     if (suppressed) {
       scope.toggleAttribute(SUPPRESSION_ATTRIBUTE, true);
     }
   }
-}
-
-function hasEmoteImage(option: HTMLElement): boolean {
-  return option
-    .querySelectorAll('img')
-    .values()
-    .some((image) => isVisible(image) && twitchImage(image) !== undefined);
 }
 
 export class NativeCompletionSuppression {
@@ -58,8 +61,8 @@ export class NativeCompletionSuppression {
 
     // Read Twitch's own styles before deciding which rows still need hiding.
     this.scope.removeAttribute(SUPPRESSION_ATTRIBUTE);
-    const options = visibleNativeOptions(this.scope, NATIVE_OPTION);
-    const emotes = new Set(options.filter(hasEmoteImage));
+    const options = [...visibleNativeOptions(this.scope, NATIVE_OPTION)];
+    const emotes = new Set(options.filter((option) => visibleEmoteImage(option)));
     if (!emotes.size) {
       return;
     }
@@ -92,7 +95,7 @@ export class NativeCompletionSuppression {
 }
 
 export function hasNativeCompletion(scope: HTMLElement): boolean {
-  return visibleNativeOptions(scope, SELECTABLE_OPTION).length > 0;
+  return visibleNativeOptions(scope, SELECTABLE_OPTION).some(() => true);
 }
 
 function twitchImage(image: HTMLImageElement): string | undefined {
@@ -125,29 +128,34 @@ export interface TwitchMatch {
   startsWithPrefix: boolean;
 }
 
-export function* readTwitchMatches(scope: HTMLElement, prefix: string): Iterable<TwitchMatch> {
-  for (const option of visibleNativeOptions(scope, SELECTABLE_OPTION)) {
-    const image = option.querySelector('img');
-    if (!image) {
+function visibleEmoteImage(option: HTMLElement, prefix?: string) {
+  const replacement = option.dataset.aTarget?.trim();
+  for (const image of option.querySelectorAll('img')) {
+    if (!isVisible(image)) {
       continue;
     }
     let code = image.alt.trim();
-    const replacement = option.dataset.aTarget?.trim();
     if (replacement && replacement === option.textContent?.trim()) {
       code = replacement;
     }
-    if (!EMOTE_CODE.test(code)) {
-      continue;
-    }
     // Twitch can still show options for the previous query. Skip their images entirely.
-    const index = code.toLowerCase().indexOf(prefix);
-    if (index < 0) {
+    if (prefix !== undefined && (!EMOTE_CODE.test(code) || !code.toLowerCase().includes(prefix))) {
       continue;
     }
     const source = twitchImage(image);
-    if (!source) {
+    if (source) {
+      return { code, source };
+    }
+  }
+}
+
+export function* readTwitchMatches(scope: HTMLElement, prefix: string): Iterable<TwitchMatch> {
+  for (const option of visibleNativeOptions(scope, SELECTABLE_OPTION)) {
+    const visible = visibleEmoteImage(option, prefix);
+    if (!visible) {
       continue;
     }
+    const { code, source } = visible;
     const emote = {
       code,
       image: source,
@@ -155,8 +163,18 @@ export function* readTwitchMatches(scope: HTMLElement, prefix: string): Iterable
       width: 28,
       height: 28,
     };
-    yield { emote, startsWithPrefix: index === 0 };
+    yield { emote, startsWithPrefix: code.toLowerCase().startsWith(prefix) };
   }
+}
+
+function wasNativeList({ attributeName, oldValue }: MutationRecord): boolean {
+  if (attributeName === 'data-a-target') {
+    return oldValue === LIST_TARGET;
+  }
+  if (attributeName === 'class' && oldValue) {
+    return oldValue.split(/\s+/u).some((name) => LIST_CLASSES.includes(name));
+  }
+  return false;
 }
 
 export function nativeCompletionChanged(record: MutationRecord): boolean {
@@ -164,7 +182,7 @@ export function nativeCompletionChanged(record: MutationRecord): boolean {
   if (record.target instanceof Element) {
     target = record.target;
   }
-  if (target?.closest(NATIVE_LIST)) {
+  if (target?.closest(NATIVE_LIST) || wasNativeList(record)) {
     return true;
   }
   if (record.type === 'attributes' && target?.querySelector(NATIVE_LIST)) {

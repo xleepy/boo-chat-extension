@@ -177,7 +177,7 @@ Object.assign(globalThis, {
       root.querySelector('.tcl-composer')!.remove();
       composer.syncEditor([]);
     },
-    addSecondComposer() {
+    addSecondComposer(disabled = true) {
       editor.blur();
       opener.id = 'original-picker';
       const box = document.createElement('div');
@@ -185,7 +185,7 @@ Object.assign(globalThis, {
       const input = box.appendChild(document.createElement('textarea'));
       input.dataset.aTarget = 'chat-input';
       input.value = 'second';
-      input.disabled = true;
+      input.disabled = disabled;
       const button = box.appendChild(document.createElement('button'));
       button.dataset.aTarget = 'emote-picker-button';
       button.id = 'second-picker';

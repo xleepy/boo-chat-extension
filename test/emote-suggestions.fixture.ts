@@ -157,6 +157,82 @@ async function exerciseSuggestions(): Promise<void> {
     composer.syncEditor([]);
   }
 
+  function checkNestedLists(): void {
+    const nested = root.appendChild(document.createElement('div'));
+    nested.className = 'chat-input';
+    const inner = nested.appendChild(document.createElement('textarea'));
+    inner.dataset.aTarget = 'chat-input';
+    const innerTray = nested.appendChild(document.createElement('div'));
+    innerTray.className = tray.className;
+    const innerList = innerTray.appendChild(document.createElement('div'));
+    innerList.className = 'autocomplete-match-list';
+    innerList.append(twitchOption('FixtureInner', CDN + '1/default/dark/1.0'));
+    native.replaceChildren();
+    type(':fixtureinner');
+    expect(!codes(), 'Ignore native options in a nested input');
+    expect(getComputedStyle(innerList).visibility === 'visible', 'Keep the nested list visible');
+    expect(getComputedStyle(innerTray).visibility === 'visible', 'Keep the nested tray visible');
+    type('fi');
+    expect(press('Tab').defaultPrevented, 'A nested list cannot claim Tab in the outer input');
+    expect(String(editor.value) === 'FixtureWave ', 'Complete the word in the outer input');
+    native.append(twitch);
+    inner.focus();
+    inner.value = ':fixture';
+    inner.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(
+      codes() === 'FixtureInner FixtureWave FixtureClap',
+      'Ignore the outer list in the nested input',
+    );
+    expect(getComputedStyle(native).visibility === 'visible', 'Keep the outer native list visible');
+    expect(getComputedStyle(innerList).visibility === 'hidden', 'Hide only the active list');
+    editor.focus();
+    nested.remove();
+  }
+
+  async function checkNativeListChanges(): Promise<void> {
+    const reused = twitchOption('FixtureOld', CDN + '1/default/dark/1.0');
+    delete reused.dataset.aTarget;
+    reused.querySelector('img')!.hidden = true;
+    const fresh = new Image();
+    fresh.src = CDN + '2/default/dark/1.0';
+    fresh.alt = 'FixtureFresh';
+    reused.append(fresh);
+    native.replaceChildren(reused);
+    type(':fixture');
+    expect(
+      codes() === 'FixtureFresh FixtureWave FixtureClap',
+      'Skip the hidden image on a reused option',
+    );
+    press('Enter');
+    expect(String(editor.value) === 'FixtureFresh ', 'Insert the visible replacement image');
+
+    native.replaceChildren(twitch);
+    for (const [attribute, value] of [
+      ['class', 'autocomplete-match-list'],
+      ['data-a-target', 'chat-input-autocomplete'],
+    ]) {
+      native.setAttribute(attribute, value);
+      type(':fixturetw');
+      expect(codes() === 'FixtureTwitch', 'Show a native option identified by ' + attribute);
+      native.removeAttribute(attribute);
+      await nextSuggestionsFrame();
+      expect(!codes(), 'Drop the former native list after removing ' + attribute);
+      press('Enter');
+      expect(String(editor.value) === ':fixturetw', 'Never accept the former native option');
+    }
+    native.className = 'autocomplete-match-list';
+    native.append(reused);
+    type(':fixture');
+    press('ArrowDown');
+    native.prepend(reused);
+    await nextSuggestionsFrame();
+    press('Enter');
+    expect(
+      String(editor.value) === 'FixtureFresh ',
+      'Preserve keyboard selection after reordering',
+    );
+  }
+
   async function checkAriaOnEscape(expectedControls: string | null): Promise<void> {
     await nextSuggestionsFrame();
     expect(
@@ -529,6 +605,8 @@ async function exerciseSuggestions(): Promise<void> {
         );
       }
     }
+    checkNestedLists();
+    await checkNativeListChanges();
     const hiddenMatch = { ...externalEmote('sevenTV', 'LimitHidden'), hidden: true };
     const visible = Array.from({ length: 9 }, (_, i) => externalEmote('sevenTV', 'Limit' + i));
     current = {

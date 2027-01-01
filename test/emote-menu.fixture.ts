@@ -50,7 +50,7 @@ const menu = new EmoteMenu({
     },
     retryFailed() {},
   },
-  insert() {},
+  prepareInsertion: () => () => {},
 });
 menu.connect(document.body, new AbortController().signal);
 Object.assign(globalThis, {
