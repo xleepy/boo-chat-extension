@@ -782,6 +782,11 @@ testInBrowser(
           'missed-grant-once',
           'missed-grant-access',
           'remember-removed',
+          'site-restored',
+          'site-known',
+          'site-revoked',
+          'site-failed',
+          'site-closed',
         ],
       });
       await checkAnimationPlayback(input);

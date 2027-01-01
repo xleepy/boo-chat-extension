@@ -2218,6 +2218,95 @@ async function checkRevokedUnobservedGrant(png: Uint8Array<ArrayBuffer>): Promis
   });
 }
 
+async function checkMissedHeaderSite(outcome: 'restored' | 'revoked' | 'failed' | 'closed') {
+  const { mountSettingsPanel } = await import('@/widgets/settings-panel');
+  const host = 'existing.example.test';
+  const site = 'https://' + host;
+  await changePreviewSite({ action: 'allow', purpose: 'headers', site });
+  const panel = document.createElement('div');
+  const lifetime = new AbortController();
+  const release = Promise.withResolvers<void>();
+  const { local } = chrome.storage;
+  const { get, set } = local;
+  let snapshots = 0;
+  let captured = false;
+  let writes = 0;
+  Object.assign(local, {
+    async get(keys: string | string[]) {
+      if (
+        !Array.isArray(keys) ||
+        !keys.includes('previewHeaderSites') ||
+        !keys.includes('previewSites')
+      ) {
+        return get(keys);
+      }
+      snapshots++;
+      if (snapshots === 1) {
+        throw new Error('Lost initial preview site snapshot');
+      }
+      const snapshot = await get(keys);
+      captured = true;
+      await release.promise;
+      if (outcome === 'failed') {
+        throw new Error('Lost refreshed preview site snapshot');
+      }
+      return snapshot;
+    },
+    async set(patch: Record<string, unknown>) {
+      writes++;
+      await set(patch);
+    },
+  });
+  document.body.append(panel);
+  try {
+    mountSettingsPanel(panel, { locale: createLocaleStore('en'), signal: lifetime.signal });
+    panel.querySelector<HTMLButtonElement>('#tab-media')?.click();
+    panel.querySelector<HTMLElement>('#media summary')?.click();
+    const input = panel.querySelector<HTMLInputElement>('[name="previewHeaderSite"]');
+    const add = panel.querySelector<HTMLButtonElement>('.tcl-allow-preview-site button');
+    expect(input && add && !siteRow(panel, site), 'Start without the previously saved site');
+    input.value = host;
+    input.focus();
+    result.dataset.previewConsent = 'site-' + outcome;
+    await waitFor(() => captured, 'Refresh an existing site after missing its initial snapshot');
+    expect(writes === 0, 'An already saved site needs no storage write');
+
+    if (outcome === 'closed') {
+      lifetime.abort();
+      release.resolve();
+      await nextFrames(1);
+      expect(!panel.childElementCount && input.value === host, 'Leave the closed panel alone');
+      return;
+    }
+    if (outcome === 'revoked') {
+      await changePreviewSite({ action: 'forget', purpose: 'headers', site });
+    }
+    if (outcome === 'restored') {
+      input.value = 'new.example.test';
+    }
+    release.resolve();
+    await waitFor(() => add.ariaDisabled === 'false', 'Finish adding the site');
+    if (outcome === 'restored') {
+      expect(siteRow(panel, site), 'Show the saved permission so it can be revoked');
+      expect(input.value === 'new.example.test', 'Preserve a newer address');
+      input.value = host;
+      result.dataset.previewConsent = 'site-known';
+      await waitFor(() => input.value === '', 'A matching list confirms the entry immediately');
+    } else {
+      expect(!siteRow(panel, site), 'Never infer a grant after a revocation or a failed read');
+      expect(input.value === host, 'Keep the address when the permission is still missing');
+    }
+    expect(snapshots === 2, 'Read again only for a missing site');
+    expect(writes === (outcome === 'revoked' ? 1 : 0), 'Only the concurrent revocation writes');
+  } finally {
+    lifetime.abort();
+    release.resolve();
+    panel.remove();
+    Object.assign(local, { get, set });
+    await changePreviewSite({ action: 'forget', purpose: 'headers', site });
+  }
+}
+
 async function checkRemovedSitePrompt(png: Uint8Array<ArrayBuffer>): Promise<void> {
   const site = 'https://saved.example.test';
   const first = chatLink(site + '/first.png');
@@ -2776,6 +2865,9 @@ async function exercisePreviews(): Promise<void> {
   await checkFailedRestoreFocus('both');
   await checkFailedRestoreFocus('preview');
   await checkRemovedSitePrompt(png);
+  for (const outcome of ['restored', 'revoked', 'failed', 'closed'] as const) {
+    await checkMissedHeaderSite(outcome);
+  }
   await checkOffscreenPreviews('both');
   await checkOffscreenPreviews('preview');
   await checkOversizedDecodedPreview(png);

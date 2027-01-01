@@ -6,7 +6,12 @@ import type { SettingsNotice, SettingsTab } from './form';
 import { createSettingsPanelStore } from './settings-panel-store';
 import { watchChatPause } from './chat-pause';
 import type { ChatPauseControl } from './chat-pause';
-import { changePreviewSite, previewSite, watchPreviewSites } from '@/entities/preview-site';
+import {
+  changePreviewSite,
+  previewSite,
+  refreshPreviewSites,
+  watchPreviewSites,
+} from '@/entities/preview-site';
 import type { PreviewSiteChange, PreviewSites } from '@/entities/preview-site';
 import { defaults, normalizeSettings, saveSettings, watchSettings } from '@/entities/settings';
 import type { SettingKey, Settings } from '@/entities/settings';
@@ -238,7 +243,16 @@ export function mountSettingsPanel(
       showStatus(operation, 'invalid');
       return false;
     }
-    return saveSite({ action: 'allow', purpose: 'headers', site });
+    const saved = await saveSite({ action: 'allow', purpose: 'headers', site });
+    if (!saved || signal?.aborted) {
+      return false;
+    }
+    if (store.getState().previewSites.headers.has(site)) {
+      return true;
+    }
+    // A confirmed no-op sends no event. Keep the address until the site is visible.
+    await refreshPreviewSites();
+    return !signal?.aborted && store.getState().previewSites.headers.has(site);
   }
 
   function updatePreviewSites(patch: Partial<PreviewSites>): void {
