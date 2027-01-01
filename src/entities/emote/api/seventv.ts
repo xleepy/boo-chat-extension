@@ -26,6 +26,17 @@ function dimensions(files: unknown): [number, number] {
   return [28, 28];
 }
 
+// 7TV v3 uses a signed mask for the active emote and an unsigned one for its defaults.
+function isFlagMask(value: unknown, type: 'i32' | 'u32'): value is number {
+  if (typeof value !== 'number' || !Number.isInteger(value)) {
+    return false;
+  }
+  if (type === 'i32') {
+    return value >= -0x8000_0000 && value <= 0x7fff_ffff;
+  }
+  return value >= 0 && value <= 0xffff_ffff;
+}
+
 function normalizeEmote(value: unknown): Emote | undefined {
   if (!isRecord(value) || !isRecord(value.data) || !isRecord(value.data.host)) {
     return;
@@ -50,10 +61,9 @@ function normalizeEmote(value: unknown): Emote | undefined {
     stillImage = sevenTVImageUrl(assetId, 'static');
   }
   const listed = data.listed !== false;
-  let overlay = Boolean(Number(flags) & 1);
-  if (!overlay) {
-    overlay = Boolean(Number(data.flags) & 256);
-  }
+  const overlay =
+    (isFlagMask(flags, 'i32') && (flags & 1) !== 0) ||
+    (isFlagMask(data.flags, 'u32') && (data.flags & 256) !== 0);
 
   return {
     provider: 'sevenTV',
@@ -125,6 +135,13 @@ export async function fetchSevenTVEmotes(channelId?: string): Promise<EmoteSet> 
   }
   if (!isRecord(connection)) {
     throw new Error('Invalid 7TV connection');
+  }
+
+  if (connection.id !== undefined && connection.id !== channelId) {
+    throw new Error('Unexpected 7TV channel');
+  }
+  if (connection.platform !== undefined && connection.platform !== 'TWITCH') {
+    throw new Error('Unexpected 7TV platform');
   }
 
   const sevenTVChannel = readChannel(connection);
